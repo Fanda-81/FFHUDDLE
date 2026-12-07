@@ -16,6 +16,7 @@ import {
   TacticEditor,
   type Announcement,
   type EditableTactic,
+  type ReplayView,
   type SettlementRow,
 } from '../logic';
 import type { CaptureResult } from '../app/performance';
@@ -234,6 +235,17 @@ export class MatchHud {
   onShare = (isFinal: boolean) => {
     void isFinal;
   };
+  onEnterReplay = () => {};
+  onReplayToggle = () => {};
+  onReplayRestart = () => {};
+  onReplaySpeed = () => {};
+  onReplayCamera = (view: ReplayView) => {
+    void view;
+  };
+  onReplaySeek = (progress: number) => {
+    void progress;
+  };
+  onExitReplay = () => {};
   onShowStats = () => {};
   onSfxVolume = (v: number) => {
     void v;
@@ -266,6 +278,7 @@ export class MatchHud {
         <small id="down-label">1st & 20</small>
         <button type="button" class="playbook-quick-btn" id="playbook-quick-btn" aria-label="打开战术簿选择本档战术" title="打开战术簿选择本档战术">${icons[2]}<span id="playbook-btn-label">战术簿</span></button>
         <button type="button" class="auto-match-btn" id="auto-match-btn" aria-pressed="false" aria-label="开启或关闭自动比赛" title="AI 自动选战术并托管比赛"><span>🤖 自动比赛</span></button>
+        <button type="button" class="replay-entry-btn" id="replay-entry-btn" hidden aria-label="观看精彩回放" title="进入双视角精彩回放"><span>🎬 回放</span></button>
       </div>
     </div>
     <div class="right-rail">
@@ -287,6 +300,23 @@ export class MatchHud {
       </div>
       <span class="control-info" id="control-info"><em id="control-role">QB ★★★</em><span class="cd-meter" id="cd-meter" hidden><i id="cd-fill"></i></span></span>
       <div class="match-toast" id="match-toast" role="status">准备球场…</div>
+    </div>
+    <div class="replay-bar" id="replay-bar" hidden aria-label="精彩回放控制栏">
+      <div class="replay-bar-top">
+        <span class="replay-live-pill"><i></i>INSTANT REPLAY</span>
+        <input type="range" class="replay-scrub" id="replay-scrub" min="0" max="1000" value="0" aria-label="回放进度条">
+        <span class="replay-time" id="replay-time">0.0s / 0.0s</span>
+      </div>
+      <div class="replay-bar-actions">
+        <button type="button" class="rp-btn" id="replay-toggle">⏸ 暂停</button>
+        <button type="button" class="rp-btn" id="replay-restart">↺ 重播</button>
+        <button type="button" class="rp-btn" id="replay-speed">0.5x</button>
+        <span class="rp-sep" aria-hidden="true"></span>
+        <button type="button" class="rp-btn rp-cam active" id="replay-cam-1" data-rcam="broadcast">🎥 视角1 · 广角</button>
+        <button type="button" class="rp-btn rp-cam" id="replay-cam-2" data-rcam="cinematic">🎬 视角2 · 近景</button>
+        <span class="rp-sep" aria-hidden="true"></span>
+        <button type="button" class="rp-btn rp-exit" id="replay-exit">✕ 退出回放</button>
+      </div>
     </div>
     <div class="portrait-gate"><div class="rotate-phone">↻</div><h2>转动屏幕，进入球场。</h2><p>FF-HUDDLE 圣诞特别版仅支持横屏游玩</p></div>
     <div class="loading" id="loading"><div class="load-emblem">${FF_LOGO_SVG}</div><div class="load-title">FF-HUDDLE</div><h2>圣诞特别版 · 街头开战</h2><p id="load-detail">准备比赛…</p><div class="loader"></div></div>
@@ -335,6 +365,18 @@ export class MatchHud {
         this.onAutoPlay(this.autoPlayActive);
         this.syncAutoButton();
       },
+      { signal },
+    );
+    container.querySelector('#replay-entry-btn')!.addEventListener('click', () => this.onEnterReplay(), { signal });
+    container.querySelector('#replay-toggle')!.addEventListener('click', () => this.onReplayToggle(), { signal });
+    container.querySelector('#replay-restart')!.addEventListener('click', () => this.onReplayRestart(), { signal });
+    container.querySelector('#replay-speed')!.addEventListener('click', () => this.onReplaySpeed(), { signal });
+    container.querySelector('#replay-cam-1')!.addEventListener('click', () => this.onReplayCamera('broadcast'), { signal });
+    container.querySelector('#replay-cam-2')!.addEventListener('click', () => this.onReplayCamera('cinematic'), { signal });
+    container.querySelector('#replay-exit')!.addEventListener('click', () => this.onExitReplay(), { signal });
+    container.querySelector<HTMLInputElement>('#replay-scrub')!.addEventListener(
+      'input',
+      (e) => this.onReplaySeek(Number((e.target as HTMLInputElement).value) / 1000),
       { signal },
     );
     this.syncLangLabels();
@@ -628,6 +670,7 @@ export class MatchHud {
           </table>
         </div>
         <div class="panel-actions settlement-actions">
+          <button type="button" id="settlement-replay">🎬 ${zh ? '精彩回放' : 'Replay'}</button>
           <button type="button" id="settlement-share" class="primary">📸 ${zh ? '分享战报截图' : 'Share Highlight'}</button>
           <button type="button" id="settlement-restart">${zh ? '再来一局' : 'Play Again'}</button>
         </div>
@@ -677,6 +720,14 @@ export class MatchHud {
     }
 
     const signal = this.panelAbort!.signal;
+    this.container.querySelector('#settlement-replay')?.addEventListener(
+      'click',
+      () => {
+        this.close();
+        this.onEnterReplay();
+      },
+      { signal },
+    );
     this.container.querySelector('#settlement-share')!.addEventListener(
       'click',
       () => {
@@ -698,6 +749,35 @@ export class MatchHud {
   flashToast(text: string): void {
     const el = this.container.querySelector('#match-toast');
     if (el) el.textContent = text;
+  }
+
+  setReplayAvailable(available: boolean): void {
+    const btn = this.container.querySelector<HTMLButtonElement>('#replay-entry-btn');
+    if (btn) btn.hidden = !available;
+  }
+
+  setReplayOpen(open: boolean): void {
+    const bar = this.container.querySelector<HTMLElement>('#replay-bar');
+    if (bar) bar.hidden = !open;
+    this.left.hidden = open;
+    this.right.hidden = open;
+    const dock = this.container.querySelector<HTMLElement>('.bottom-hud-dock');
+    if (dock) dock.hidden = open;
+  }
+
+  updateReplayBar(state: { playing: boolean; speed: number; time: number; duration: number; progress: number }, view: ReplayView): void {
+    const toggle = this.container.querySelector('#replay-toggle');
+    if (toggle) toggle.textContent = state.playing ? '⏸ 暂停' : '▶ 播放';
+    const spd = this.container.querySelector('#replay-speed');
+    if (spd) spd.textContent = `${state.speed.toFixed(1)}x`;
+    const timeEl = this.container.querySelector('#replay-time');
+    if (timeEl) timeEl.textContent = `${state.time.toFixed(1)}s / ${state.duration.toFixed(1)}s`;
+    const scrub = this.container.querySelector<HTMLInputElement>('#replay-scrub');
+    if (scrub && document.activeElement !== scrub) {
+      scrub.value = String(Math.round(state.progress * 1000));
+    }
+    this.container.querySelector('#replay-cam-1')?.classList.toggle('active', view === 'broadcast');
+    this.container.querySelector('#replay-cam-2')?.classList.toggle('active', view === 'cinematic');
   }
 
   private bumpScore(el: HTMLElement): void {

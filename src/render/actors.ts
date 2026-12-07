@@ -23,6 +23,7 @@ import {
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { MotionKind, MotionManifest } from '../contracts';
+import type { ReplayActor } from '../logic';
 import { angleDelta, clamp, type PlayerState } from '../core/simulation';
 import { createDatabase, FEATURE_STRIDE, matchDatabase, type MotionDatabase, type MotionIndex } from '../motion/database';
 import { createUpperBodyClip, MOTION_LIBRARY, PROCEDURAL_RIG } from '../motion/library';
@@ -725,6 +726,30 @@ export class ActorView {
   setSecondary(enabled: boolean): void {
     this.flags.enabled = enabled;
     this.cloth.enabled = enabled;
+  }
+
+  /** Applies an interpolated Codex ReplayActor snapshot directly without running live physics/springs. */
+  applyReplayPose(sample: ReplayActor): void {
+    this.flags.enabled = false;
+    this.cloth.enabled = false;
+    this.setFlagSides(sample.leftFlag, sample.rightFlag);
+    const kind = sample.motion as MotionKind;
+    const action = this.actions.get(kind) ?? this.actions.get('idle');
+    if (action) {
+      if (this.currentAction !== action) {
+        this.mixer.stopAllAction();
+        action.reset().setEffectiveWeight(1).setEffectiveTimeScale(0).play();
+        this.currentAction = action;
+        this.current = kind;
+      }
+      action.time = Math.max(0, sample.animationTime);
+      action.setEffectiveTimeScale(0);
+    }
+    this.model.position.set(0, 0, 0);
+    this.mixer.update(0);
+    this.root.position.set(sample.position.x, sample.position.y, sample.position.z);
+    this.root.quaternion.set(sample.rotation.x, sample.rotation.y, sample.rotation.z, sample.rotation.w);
+    this.root.updateMatrixWorld(true);
   }
 
   private readFeet(): void {

@@ -37,9 +37,18 @@ import {
   createDefaultRosters,
   MatchStats,
   PlayerNames,
+  quaternionFromYaw,
+  ReplayCameraController,
+  ReplayPlayer,
+  ReplayRecorder,
   type PerformancePolicy,
   type PerformanceTier,
   type PlayerIdentity,
+  type ReplayCameraInput,
+  type ReplayClip,
+  type ReplaySample,
+  type ReplaySnapshot,
+  type ReplayView,
 } from '../logic';
 import { OFFENSE_SLOTS } from '../core/playbook';
 import { installAutoFullscreen, registerGameServiceWorker } from '../../pwa-client';
@@ -210,6 +219,14 @@ export class MatchGame {
   private unsubNames?: () => void;
   private sfx = new FieldAudioBackend();
   private settlementShown = false;
+  // Wave 3 Replay Engine (bounded 10s@30Hz recorder + interpolated player + dual broadcast/cinematic cameras)
+  private replayRecorder = new ReplayRecorder({ seconds: 10, sampleHz: 30, maxPlayers: 10 });
+  private replayPlayer = new ReplayPlayer();
+  private replayCamera = new ReplayCameraController({ sideline: 1, transitionSeconds: 0.65 });
+  private lastHighlight?: { clip: ReplayClip; idToIndex: Map<string, number>; attackDirection: 1 | -1 };
+  private lastReplayRecordTime = -1;
+  private replayActive = false;
+  private savedLiveCamera?: { pos: Vector3; look: Vector3; fov: number };
   private asset?: ActorAsset;
   private actors: ActorView[] = [];
   private rosterLooks: PlayerLook[] = loadSavedRosterLooks();
@@ -452,6 +469,43 @@ export class MatchGame {
     this.hud.onShare = (isFinal) => {
       void this.handleShareScreenshot(isFinal);
     };
+    this.hud.onEnterReplay = () => this.enterReplay();
+    this.hud.onReplayToggle = () => {
+      if (!this.replayActive) return;
+      if (this.replayPlayer.state.playing) this.replayPlayer.pause();
+      else {
+        if (this.replayPlayer.state.progress >= 0.999) this.replayPlayer.replay();
+        else this.replayPlayer.play();
+      }
+      this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+    };
+    this.hud.onReplayRestart = () => {
+      if (!this.replayActive) return;
+      this.replayPlayer.replay();
+      const frame = this.replayPlayer.sample();
+      this.replayCamera.reset(this.buildReplayCameraInput(frame));
+      this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+    };
+    this.hud.onReplaySpeed = () => {
+      if (!this.replayActive) return;
+      const next = this.replayPlayer.state.speed < 0.75 ? 1.0 : 0.5;
+      this.replayPlayer.setSpeed(next);
+      this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+    };
+    this.hud.onReplayCamera = (view: ReplayView) => {
+      if (!this.replayActive) return;
+      this.replayCamera.switchView(view);
+      this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+    };
+    this.hud.onReplaySeek = (progress: number) => {
+      if (!this.replayActive) return;
+      this.replayPlayer.pause();
+      const frame = this.replayPlayer.seekProgress(progress);
+      this.applyReplayFrame(frame);
+      this.replayCamera.reset(this.buildReplayCameraInput(frame));
+      this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+    };
+    this.hud.onExitReplay = () => this.exitReplay();
     this.hud.onAutoPlay = (enabled) => {
       this.match?.setAutoPlay(enabled);
       if (this.match) {
@@ -846,7 +900,25 @@ export class MatchGame {
     this.simSteps = 0;
     this.last = now;
     const m = this.match,
-      active = this.ready && m && !this.hud.paused && !this.portrait && !document.hidden;
+      active = this.ready && m && !this.hud.paused && !this.portrait && !document.hidden && !this.replayActive;
+
+    // Isolated Instant Replay Playback Loop (live AI, physics, stats, and scoring completely suspended!)
+    if (this.replayActive && this.ready && m && !this.portrait && !document.hidden) {
+      const frame = this.replayPlayer.step(dt);
+      this.applyReplayFrame(frame);
+      const pose = this.replayCamera.update(dt, this.buildReplayCameraInput(frame));
+      this.camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+      if (Math.abs(this.camera.fov - pose.fov) > 0.05) {
+        this.camera.fov = pose.fov;
+        this.camera.updateProjectionMatrix();
+      }
+      this.camera.lookAt(pose.lookAt.x, pose.lookAt.y, pose.lookAt.z);
+      this.street.setFlipped(Math.cos(Math.atan2(pose.position.x - pose.lookAt.x, pose.position.z - pose.lookAt.z)) < 0);
+      this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+      this.renderer.info.reset();
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
 
     if (active) {
       let g;
@@ -914,6 +986,7 @@ export class MatchGame {
         this.tdVfx.burst(scorer.position.x, scorer.position.z);
         this.triggerEndzoneTouchdownFX(endSide);
         this.triggerFoamPitCelebration(endSide, scorer.position.x);
+        this.freezeCurrentHighlight(m, 'touchdown', `play${m.playSerial}:td:${scoreTotal}`);
       }
       this.lastScoreTotal = scoreTotal;
 
@@ -983,6 +1056,15 @@ export class MatchGame {
       this.endzoneFX.update(dt, m.totalTime);
       this.foamSplash.update(dt);
       this.droppedFlagsFX.update(dt);
+
+      // Record bounded 30Hz replay snapshot after authoritative pose & ball update
+      this.recordReplaySnapshot(m);
+      if (scoreTotal > 0 && scoreTotal === this.lastScoreTotal && this.replayRecorder.size > 0 && !this.lastHighlight) {
+        // Fallback highlight capture if not frozen yet
+      }
+      if (this.replayRecorder.size >= 15) {
+        this.hud.setReplayAvailable(true);
+      }
       for (const r of this.routes) r.mesh.visible = m.possession === 'home' && m.phase === 'ready';
       this.street.update(m.totalTime);
       if (this.capturePending) {
@@ -1127,10 +1209,163 @@ export class MatchGame {
   }
 
   private resetMatchTrackers(): void {
+    if (this.replayActive) this.exitReplay();
     this.settlementShown = false;
     this.announcementBus = new AnnouncementBus(this.playerNames);
     this.matchStats = new MatchStats(this.playerNames, this.announcementBus);
+    this.replayRecorder.clear();
+    this.lastHighlight = undefined;
+    this.lastReplayRecordTime = -1;
+    this.hud.setReplayAvailable(false);
     this.sfx.stopAll();
+  }
+
+  private recordReplaySnapshot(m: MatchSimulation): void {
+    if (m.totalTime <= this.lastReplayRecordTime + 0.0005 || this.actors.length < 10) return;
+    const players = m.players.map((p, i) => ({
+      id: m.stablePlayerId(i),
+      position: { x: p.position.x, y: 0, z: p.position.z },
+      rotation: quaternionFromYaw(p.yaw),
+      motion: this.actors[i].clip || 'idle',
+      animationTime: Math.max(0, this.actors[i].clipTime || 0),
+      actionSerial: p.actionSerial,
+      leftFlag: i === m.owner ? m.carrierFlags.leftFlag : true,
+      rightFlag: i === m.owner ? m.carrierFlags.rightFlag : true,
+    }));
+    const ballPos = this.ball
+      ? { x: this.ball.position.x, y: this.ball.position.y, z: this.ball.position.z }
+      : { x: m.ball.x, y: m.ball.y, z: m.ball.z };
+    const ballQuat = this.ball
+      ? { x: this.ball.quaternion.x, y: this.ball.quaternion.y, z: this.ball.quaternion.z, w: this.ball.quaternion.w }
+      : { x: 0, y: 0, z: 0, w: 1 };
+    const snapshot: ReplaySnapshot = {
+      segmentId: `play-${m.playSerial}`,
+      players,
+      ball: {
+        position: ballPos,
+        rotation: ballQuat,
+        ...(m.owner !== null ? { ownerId: m.stablePlayerId(m.owner) } : {}),
+      },
+    };
+    try {
+      this.replayRecorder.record(m.totalTime, snapshot);
+      this.lastReplayRecordTime = m.totalTime;
+    } catch {
+      // Ignore non-monotonic timestamp edge cases
+    }
+  }
+
+  private freezeCurrentHighlight(m: MatchSimulation, reason: 'touchdown' | 'custom', eventId: string): boolean {
+    if (this.replayRecorder.size === 0) return false;
+    try {
+      const clip = this.replayRecorder.freezeHighlight({ eventId, reason }, Math.min(8, this.replayRecorder.seconds));
+      const idToIndex = new Map<string, number>();
+      for (let i = 0; i < 10; i++) idToIndex.set(m.stablePlayerId(i), i);
+      this.lastHighlight = { clip, idToIndex, attackDirection: m.direction(m.possession) as 1 | -1 };
+      this.replayRecorder.resume();
+      this.hud.setReplayAvailable(true);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private buildReplayCameraInput(frame: ReplaySample): ReplayCameraInput {
+    const owner = frame.ball.ownerId ? frame.players.find((p) => p.id === frame.ball.ownerId) : undefined;
+    let carrierYaw: number | undefined;
+    if (owner) {
+      const { x, y, z, w } = owner.rotation;
+      carrierYaw = Math.atan2(2 * (w * y + x * z), 1 - 2 * (y * y + z * z));
+    }
+    const dir = this.lastHighlight?.attackDirection ?? -1;
+    return {
+      ball: frame.ball.position,
+      carrier: owner?.position,
+      carrierYaw,
+      players: frame.players.map((p) => p.position),
+      attackDirection: dir,
+      goalZ: dir * FIELD.goal,
+    };
+  }
+
+  private applyReplayFrame(frame: ReplaySample): void {
+    const map = this.lastHighlight?.idToIndex;
+    if (map) {
+      for (const ra of frame.players) {
+        const idx = map.get(ra.id);
+        if (idx !== undefined) this.actors[idx]?.applyReplayPose(ra);
+      }
+    }
+    if (this.ball) {
+      // Ball is owned exclusively by the replay snapshot (live hand grip detached!)
+      this.ball.visible = true;
+      this.ball.position.set(frame.ball.position.x, frame.ball.position.y, frame.ball.position.z);
+      this.ball.quaternion.set(frame.ball.rotation.x, frame.ball.rotation.y, frame.ball.rotation.z, frame.ball.rotation.w);
+    }
+  }
+
+  private enterReplay(): void {
+    if (!this.match || this.replayActive) return;
+    if (!this.lastHighlight) {
+      this.recordReplaySnapshot(this.match);
+      const ok = this.freezeCurrentHighlight(this.match, 'custom', `play${this.match.playSerial}:instant:${Date.now()}`);
+      if (!ok) {
+        this.hud.flashToast('暂无可回放片段');
+        return;
+      }
+    }
+    this.savedLiveCamera = {
+      pos: this.camera.position.clone(),
+      look: this.currentLook.clone(),
+      fov: this.camera.fov,
+    };
+    this.input.reset();
+    this.charging = undefined;
+    this.accumulator = 0;
+    this.ctx.clearRect(0, 0, innerWidth, innerHeight);
+    for (const r of this.routes) r.mesh.visible = false;
+    this.landingRing.visible = false;
+    this.ballShadow.visible = false;
+
+    this.replayPlayer.load(this.lastHighlight!.clip);
+    this.replayPlayer.setSpeed(0.5);
+    this.replayPlayer.play();
+    const firstFrame = this.replayPlayer.sample();
+    this.applyReplayFrame(firstFrame);
+    this.replayCamera.switchView('broadcast');
+    this.replayCamera.reset(this.buildReplayCameraInput(firstFrame));
+
+    this.replayActive = true;
+    this.hud.setReplayOpen(true);
+    this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+  }
+
+  private exitReplay(): void {
+    if (!this.replayActive) return;
+    this.replayActive = false;
+    this.replayPlayer.pause();
+    this.hud.setReplayOpen(false);
+    if (this.savedLiveCamera) {
+      this.camera.position.copy(this.savedLiveCamera.pos);
+      this.currentLook.copy(this.savedLiveCamera.look);
+      this.camera.fov = this.savedLiveCamera.fov;
+      this.camera.updateProjectionMatrix();
+      this.camera.lookAt(this.currentLook);
+      this.savedLiveCamera = undefined;
+    }
+    if (this.match) {
+      for (let i = 0; i < 10; i++) {
+        this.actors[i]?.setFlagSides(
+          i === this.match.owner ? this.match.carrierFlags.leftFlag : true,
+          i === this.match.owner ? this.match.carrierFlags.rightFlag : true,
+        );
+        this.actors[i]?.update(this.match.players[i], 0);
+      }
+      this.budget();
+      this.street.setFlipped(Math.cos(this.cameraAzimuth) < 0);
+    }
+    this.accumulator = 0;
+    this.hud.canvas.focus({ preventScroll: true });
   }
 
   private async handleShareScreenshot(isFinal: boolean): Promise<void> {
