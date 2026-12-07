@@ -1,0 +1,37 @@
+{
+  "team": "成都 NOVA",
+  "visual_review_status": "inspected_in_browser_user_art_review_pending",
+  "inputs": [
+    {
+      "file": "NOVA正面.jpg",
+      "sha256": "e060ddf7685ee52e6c5a742a847bac2b434c6d905d921047e6d803aedd8d1bd2",
+      "size": [
+        2400,
+        1792
+      ]
+    },
+    {
+      "file": "NOVA背面.jpg",
+      "sha256": "10bbcf80eeb37395fede14f8930f7e67addba92ad0c5a6f57dc5a7725924cb13",
+      "size": [
+        2400,
+        1792
+      ]
+    },
+    {
+      "file": "4c22aac7959c8cd42f344eb72f5e1d85.jpg",
+      "sha256": "534d064b8ac7a3f19813f3692f80557a85ba39c473015aad2073ef70c2ef999c",
+      "size": [
+        1256,
+        1178
+      ]
+    }
+  ],
+  "observations": [
+    "male front/back and both shoulders checked",
+    "female front/back/side checked, back artwork width fitted independently",
+    "number changed 7 to 8; two-digit 52 viewed",
+    "scoreboard team name and round source logo viewed",
+    "source geometry, skin weights and animation files unchanged"
+  ]
+}

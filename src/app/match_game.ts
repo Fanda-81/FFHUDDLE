@@ -882,6 +882,7 @@ export class MatchGame {
 
   /** Applies Codex's contrast-checked AI uniform + greyish semi-transparent ghost look on players 5..9. */
   private applyAiContrastStyle(): void {
+    this.hud.setHomeTeamIdentity((OUTFIT_PRESETS[this.rosterLooks[0]?.outfit??0]??OUTFIT_PRESETS[0]).id);
     const homeOutfit = OUTFIT_PRESETS[this.rosterLooks[0]?.outfit ?? 0] ?? OUTFIT_PRESETS[0];
     const aiColors = chooseAiUniform({ primary: homeOutfit.jerseyBg, secondary: homeOutfit.accent });
     for (let i = 5; i < 10; i++) {
