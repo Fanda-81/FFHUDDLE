@@ -2,7 +2,6 @@ import {
   ACESFilmicToneMapping,
   AmbientLight,
   CircleGeometry,
-  Color,
   DirectionalLight,
   HemisphereLight,
   Mesh,
@@ -15,6 +14,9 @@ import {
 } from 'three';
 import type { MotionKind } from '../contracts';
 import { ActorView, type ActorAsset } from '../render/actors';
+import { buildLockerBackdropScene } from '../render/locker_backdrop';
+import { disposeTree } from '../render/resources';
+import { getStadiumMeta, type StadiumId } from './stadiums';
 import {
   applyRosterLookChange,
   BOTTOM_STYLES,
@@ -43,6 +45,11 @@ const ARROW_RIGHT_SVG = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M1
  */
 export class LockerRoomOverlay {
   private root: HTMLElement;
+  private bgCanvas: HTMLCanvasElement;
+  private bgRenderer?: WebGLRenderer;
+  private bgScene?: Scene;
+  private bgCamera?: PerspectiveCamera;
+  private stadiumId: StadiumId = 'xmas';
   private canvas: HTMLCanvasElement;
   private renderer?: WebGLRenderer;
   private scene?: Scene;
@@ -73,8 +80,11 @@ export class LockerRoomOverlay {
     this.root.hidden = true;
     this.root.setAttribute('aria-label', 'FF-HUDDLE 更衣室 3D 定制');
     this.root.innerHTML = `
+      <canvas class="locker-bg-canvas" id="locker-bg-canvas" aria-hidden="true"></canvas>
+      <div class="locker-bg-veil" aria-hidden="true"></div>
       <canvas class="locker-canvas" id="locker-canvas"></canvas>
       <div class="locker-top">
+        <span class="locker-stadium-pill" id="locker-stadium-pill">圣诞特别场</span>
         <div class="locker-roster" id="locker-roster">
           ${SLOT_TITLES.map((t, i) => `<button type="button" data-slot="${i}" class="${i === 0 ? 'active' : ''}">${t}</button>`).join('')}
         </div>
@@ -156,6 +166,7 @@ export class LockerRoomOverlay {
       </div>
     `;
     parent.appendChild(this.root);
+    this.bgCanvas = this.root.querySelector<HTMLCanvasElement>('#locker-bg-canvas')!;
     this.canvas = this.root.querySelector<HTMLCanvasElement>('#locker-canvas')!;
     this.bindEvents();
   }
@@ -280,16 +291,46 @@ export class LockerRoomOverlay {
     );
   }
 
+  setStadium(stadiumId: StadiumId): void {
+    this.stadiumId = stadiumId;
+    const pill = this.root.querySelector('#locker-stadium-pill');
+    if (pill) pill.textContent = getStadiumMeta(stadiumId).name.zh;
+    if (this.bgRenderer) {
+      if (this.bgScene) {
+        disposeTree(this.bgScene);
+        this.bgScene.clear();
+      }
+      this.bgScene = buildLockerBackdropScene(stadiumId);
+      this.renderBackdrop();
+    }
+  }
+
+  private renderBackdrop(): void {
+    if (!this.bgRenderer || !this.bgScene || !this.bgCamera) return;
+    this.bgRenderer.render(this.bgScene, this.bgCamera);
+  }
+
   private ensureStage(): void {
     if (this.renderer || !this.asset) return;
-    this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+    // Low-cost blurred stadium backdrop renderer (0.45x resolution -> smooth Gaussian DOF via CSS blur)
+    this.bgRenderer = new WebGLRenderer({ canvas: this.bgCanvas, antialias: false, alpha: false, powerPreference: 'low-power' });
+    this.bgRenderer.outputColorSpace = SRGBColorSpace;
+    this.bgRenderer.toneMapping = ACESFilmicToneMapping;
+    this.bgRenderer.toneMappingExposure = 1.02;
+    this.bgCamera = new PerspectiveCamera(42, 1, 0.2, 80);
+    this.bgCamera.position.set(0, 3.2, 4.2);
+    this.bgCamera.lookAt(0, 1.9, -18);
+    this.bgScene = buildLockerBackdropScene(this.stadiumId);
+
+    // Foreground sharp character renderer (alpha: true so blurred stadium shows cleanly behind player!)
+    this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
 
     this.scene = new Scene();
-    this.scene.background = new Color('#dcd0f8');
+    this.scene.background = null;
 
     this.camera = new PerspectiveCamera(34, 1, 0.1, 30);
     this.camera.position.set(0, 1.06, 4.55);
@@ -344,6 +385,13 @@ export class LockerRoomOverlay {
     this.camera.aspect = w / Math.max(1, h);
     this.camera.fov = h <= 500 ? 39 : 34;
     this.camera.updateProjectionMatrix();
+    if (this.bgRenderer && this.bgCamera) {
+      this.bgRenderer.setPixelRatio(0.45);
+      this.bgRenderer.setSize(w, h, false);
+      this.bgCamera.aspect = w / Math.max(1, h);
+      this.bgCamera.updateProjectionMatrix();
+      this.renderBackdrop();
+    }
   }
 
   private pickRandomRevealClip(): void {
@@ -507,6 +555,11 @@ export class LockerRoomOverlay {
     this.previewActor?.dispose();
     this.scene?.clear();
     this.renderer?.dispose();
+    if (this.bgScene) {
+      disposeTree(this.bgScene);
+      this.bgScene.clear();
+    }
+    this.bgRenderer?.dispose();
     this.root.remove();
   }
 }
