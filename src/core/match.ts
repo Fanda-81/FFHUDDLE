@@ -187,6 +187,7 @@ export class MatchSimulation {
   private returning = false;
   private halfPending = false;
   private aiPassAt = 2.3;
+  private prevHumanStickActive = false;
   private aiIntents: PlayerIntent[] = Array.from({ length: 10 }, () => ({ move: { x: 0, z: 0 }, sprint: true }));
 
   constructor(readonly specs: ReadonlyMap<MotionKind, ClipSpec>, seed = 20261206) {
@@ -198,7 +199,7 @@ export class MatchSimulation {
         bounds: { x: FIELD.halfWidth + 0.7, z: FIELD.halfLength + 0.7 },
         gestureWindowUntil: 0,
         slot: i % 5,
-        stars: (i % 5 === 0 ? 3 : (i % 3) + 1) as 1 | 2 | 3,
+        stars: 3 as 1 | 2 | 3,
         evadeUntil: 0,
         duck: false,
         duckClock: 0,
@@ -797,36 +798,19 @@ export class MatchSimulation {
         };
         const res = pullFlag(this.carrierFlags, { defender: flagDefender, carrier: flagCarrier, config: cfg });
         this.carrierFlags = res.state;
-        let deadByFlags = false;
+        let pulledAny = false;
         for (const ev of res.events) {
           if (ev.type === 'flag_pulled') {
+            pulledAny = true;
             this.droppedFlags.push({ side: ev.side, x: ev.dropPosition.x, y: ev.dropPosition.y, z: ev.dropPosition.z });
             this.flagPullSeq++;
             this.onStatEvent?.({ id: `play${this.playSerial}:fp${this.flagPullSeq}:${ev.side}`, type: 'flag_pull', playerId: this.stablePlayerId(a.player) });
             this.onAudioCue?.('flag', a.player);
-          } else if (ev.type === 'dead_ball') {
-            deadByFlags = true;
           }
         }
-        // Point-blank tackle (<=0.95m) or dive rips both flags cleanly; medium-range reach pulls one side first!
-        if (!deadByFlags && (distance <= 0.95 || a.dive) && (this.carrierFlags.leftFlag || this.carrierFlags.rightFlag)) {
-          const res2 = pullFlag(this.carrierFlags, { defender: flagDefender, carrier: flagCarrier, config: cfg });
-          this.carrierFlags = res2.state;
-          for (const ev of res2.events) {
-            if (ev.type === 'flag_pulled') {
-              this.droppedFlags.push({ side: ev.side, x: ev.dropPosition.x, y: ev.dropPosition.y, z: ev.dropPosition.z });
-              this.flagPullSeq++;
-              this.onStatEvent?.({ id: `play${this.playSerial}:fp${this.flagPullSeq}:${ev.side}`, type: 'flag_pull', playerId: this.stablePlayerId(a.player) });
-              this.onAudioCue?.('flag', a.player);
-            } else if (ev.type === 'dead_ball') {
-              deadByFlags = true;
-            }
-          }
-        }
-        if (deadByFlags || (!this.carrierFlags.leftFlag && !this.carrierFlags.rightFlag)) {
+        // Single-flag dead-ball rule: pulling either side's flag immediately ends the play!
+        if (pulledAny) {
           this.endPlay('拔旗', carrier.position.z);
-        } else {
-          this.message = this.carrierFlags.leftFlag ? '右腰旗被拔！' : '左腰旗被拔！';
         }
       } else {
         // 44047200 Ankle-Breaker reaction: whiffed defender briefly stumbles!
@@ -1451,6 +1435,22 @@ export class MatchSimulation {
         input.brake = human.brake;
         input.skill = undefined;
         input.faceTarget = undefined;
+        // Pushing the left stick again cancels any active skill/action/visual and switches straight into running!
+        const stickMag = Math.hypot(human.move.x, human.move.z);
+        const stickActive = stickMag > 0.25;
+        const freshStickPush = stickActive && !this.prevHumanStickActive;
+        this.prevHumanStickActive = stickActive;
+        const canCancelIntoRun =
+          !p.duck &&
+          !(i === this.quarterback && (this.pendingPass || this.snapElapsed < SNAP_RECEIVE_SECONDS));
+        if (freshStickPush && canCancelIntoRun) {
+          p.action = undefined;
+          p.visual = undefined;
+          p.attempt = undefined;
+          p.recovery = 0;
+          p.hardStopping = false;
+          p.reverseBraking = false;
+        }
         p.role = 'runner';
         p.defenseBackpedal = false;
         p.recoveryChase = false;

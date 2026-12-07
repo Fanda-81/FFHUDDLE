@@ -75,6 +75,7 @@ import {
 import { FrameCapture, type FrameInfo } from './performance';
 import { LockerRoomOverlay } from '../ui/locker_room';
 import { MatchHud } from '../ui/match_hud';
+import { OnboardingOverlay } from '../ui/onboarding';
 import { getStadiumMeta, loadSelectedStadium, loadUiLang, saveSelectedStadium, type StadiumId } from '../ui/stadiums';
 import { WorldMapOverlay } from '../ui/world_map';
 
@@ -210,6 +211,8 @@ export class MatchGame {
   private hud: MatchHud;
   private locker: LockerRoomOverlay;
   private worldMap: WorldMapOverlay;
+  private onboarding: OnboardingOverlay;
+  private allowFirstTutorial = true;
   private stadiumId: StadiumId = loadSelectedStadium();
   private input: MatchInput;
   private street: StreetScene = buildStreet();
@@ -321,9 +324,19 @@ export class MatchGame {
     this.hud = new MatchHud(container);
     this.locker = new LockerRoomOverlay(container);
     this.worldMap = new WorldMapOverlay(container, this.stadiumId, loadUiLang());
+    this.onboarding = new OnboardingOverlay(container);
+    this.allowFirstTutorial = !params.has('capture') && !params.has('noTutorial');
+    this.onboarding.onComplete = () => {
+      this.hud.paused = false;
+      this.hud.canvas.focus({ preventScroll: true });
+    };
     const skipMap = params.has('skipMap') || params.has('side') || params.has('capture');
     if (skipMap) {
       this.worldMap.close();
+      if (this.allowFirstTutorial && OnboardingOverlay.shouldShowOnFirstVisit()) {
+        this.hud.paused = true;
+        this.onboarding.open(0);
+      }
     } else {
       this.hud.paused = true;
     }
@@ -660,8 +673,20 @@ export class MatchGame {
     };
     this.worldMap.onEnterStadium = (id) => {
       this.applyStadium(id);
-      this.hud.paused = false;
-      this.hud.canvas.focus({ preventScroll: true });
+      if (this.allowFirstTutorial && OnboardingOverlay.shouldShowOnFirstVisit()) {
+        this.hud.paused = true;
+        this.onboarding.open(0);
+      } else {
+        this.hud.paused = false;
+        this.hud.canvas.focus({ preventScroll: true });
+      }
+    };
+    this.hud.onOpenTutorial = () => {
+      this.hud.paused = true;
+      this.input.reset();
+      this.charging = undefined;
+      this.accumulator = 0;
+      this.onboarding.open(0);
     };
     this.hud.onOpenLocker = () => {
       if (!this.asset || !this.match) return;
@@ -1646,6 +1671,7 @@ export class MatchGame {
     this.droppedFlagsFX.dispose();
     this.input.dispose();
     this.worldMap.dispose();
+    this.onboarding.dispose();
     this.locker.dispose();
     this.hud.dispose();
     for (const a of this.actors) a.dispose();

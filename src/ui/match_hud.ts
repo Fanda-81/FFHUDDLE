@@ -261,6 +261,7 @@ export class MatchHud {
   onCapture = () => {};
   onOpenLocker = () => {};
   onOpenWorldMap = () => {};
+  onOpenTutorial = () => {};
   onLangChange = (lang: UiLang) => {
     void lang;
   };
@@ -556,6 +557,7 @@ export class MatchHud {
         <label>${zh ? '画质' : 'Quality'}<select id="quality"><option value="1">${zh ? '省电 · DPR 1' : 'Eco · 1x'}</option><option value="1.5" selected>${zh ? '标准 · DPR 1.5' : 'Standard · 1.5x'}</option><option value="2">${zh ? '清晰 · DPR 2' : 'High · 2x'}</option></select></label>
         <div class="panel-actions">
           <button id="open-manual-from-menu">${zh ? '📖 游戏说明书' : '📖 Manual'}</button>
+          <button id="open-tutorial-from-menu">${zh ? '🎓 新手讲解' : '🎓 Tutorial'}</button>
           <button id="open-stats-from-menu">${zh ? '本场数据' : 'Stats'}</button>
           <button id="open-map-from-menu">${zh ? '世界地图' : 'World Map'}</button>
           <button id="restart" class="primary">${zh ? '重新开赛' : 'Restart'}</button>
@@ -592,6 +594,14 @@ export class MatchHud {
       this.container.querySelector('#open-manual-from-menu')!.addEventListener(
         'click',
         () => this.menu(2),
+        { signal },
+      );
+      this.container.querySelector('#open-tutorial-from-menu')!.addEventListener(
+        'click',
+        () => {
+          this.close();
+          this.onOpenTutorial();
+        },
         { signal },
       );
       this.container.querySelector('#bgm-track')!.addEventListener(
@@ -740,7 +750,7 @@ export class MatchHud {
     }
   }
 
-  /** Renders the post-match / live settlement statistics panel with player-by-player rows & share button. */
+  /** Renders the expanded current-match stats panel with YOU / AI team toggle (no share button). */
   showSettlement(rows: readonly SettlementRow[], score: { home: number; away: number }, isFinal = true): void {
     const zh = this.lang === 'zh';
     const sorted = [...rows].sort(
@@ -749,17 +759,23 @@ export class MatchHud {
         (a.touchdowns * 100 + a.advancementYards + a.passingYards * 0.6 + a.flagPulls * 12 + a.interceptions * 25),
     );
     const mvp = sorted[0];
+    let activeTeam: 'home' | 'away' = 'home';
 
-    this.open(`
-      <div class="settlement-panel">
+    this.open(
+      `
+      <div class="settlement-panel settlement-wide">
         <div class="settlement-head">
-          <span class="eyebrow">${isFinal ? (zh ? '终场数据结算' : 'FINAL STATS') : (zh ? '实时数据统计' : 'LIVE STATS')}</span>
+          <span class="eyebrow">${isFinal ? (zh ? '本场终场数据' : 'FINAL MATCH STATS') : (zh ? '本场实时数据' : 'CURRENT MATCH STATS')}</span>
           <div class="settlement-score">
             <span class="st-team home">YOU <b>${score.home}</b></span>
             <span class="st-vs">:</span>
             <span class="st-team away"><b>${score.away}</b> AI</span>
           </div>
           <div class="settlement-mvp" id="settlement-mvp"></div>
+          <div class="settlement-tabs" role="tablist">
+            <button type="button" class="settlement-tab active" data-steam="home">${zh ? '己方球员 (10人)' : 'YOUR TEAM (10)'}</button>
+            <button type="button" class="settlement-tab" data-steam="away">${zh ? 'AI 球员 (10人)' : 'AI TEAM (10)'}</button>
+          </div>
         </div>
         <div class="settlement-table-wrap">
           <table class="settlement-table">
@@ -779,69 +795,64 @@ export class MatchHud {
           </table>
         </div>
         <div class="panel-actions settlement-actions">
-          <button type="button" id="settlement-share" class="primary">📸 ${zh ? '分享战报截图' : 'Share Highlight'}</button>
-          <button type="button" id="settlement-restart">${zh ? '再来一局' : 'Play Again'}</button>
+          <button type="button" id="settlement-restart" class="primary">${isFinal ? (zh ? '再来一局' : 'Play Again') : (zh ? '重新开赛' : 'Restart Match')}</button>
+          <button type="button" id="settlement-close">${zh ? '关闭' : 'Close'}</button>
         </div>
       </div>
-    `);
+    `,
+      true,
+    );
 
     const mvpEl = this.container.querySelector('#settlement-mvp')!;
     if (mvp) {
-      mvpEl.textContent = `🏆 MVP · #${mvp.number} ${mvp.name} (${mvp.touchdowns} TD · ${Math.round(mvp.advancementYards)} 码 · ${mvp.flagPulls} 拔旗)`;
+      mvpEl.textContent = `🏆 本场 MVP · #${mvp.number} ${mvp.name} (${mvp.touchdowns} TD · ${Math.round(mvp.advancementYards)} 码 · ${mvp.flagPulls} 拔旗)`;
     }
 
     const tbody = this.container.querySelector('#settlement-tbody')!;
-    const activeRows = sorted.filter(
-      (r) =>
-        r.team === 'home' ||
-        r.passAttempts > 0 ||
-        r.receptions > 0 ||
-        Math.abs(r.advancementYards) > 0.1 ||
-        r.touchdowns > 0 ||
-        r.flagPulls > 0 ||
-        r.interceptions > 0,
-    );
-    for (const r of activeRows) {
-      const tr = document.createElement('tr');
-      tr.className = r.team === 'home' ? 'row-home' : 'row-away';
-      const tdName = document.createElement('td');
-      tdName.className = 'col-name';
-      // Safe plain textContent for session-renamed player names!
-      tdName.textContent = `${r.team === 'home' ? '★ ' : ''}#${r.number} ${r.name}`;
-      tr.appendChild(tdName);
+    const renderRows = () => {
+      tbody.replaceChildren();
+      const teamRows = sorted.filter((r) => r.team === activeTeam);
+      for (const r of teamRows) {
+        const tr = document.createElement('tr');
+        tr.className = r.team === 'home' ? 'row-home' : 'row-away';
+        const tdName = document.createElement('td');
+        tdName.className = 'col-name';
+        const unitTag = r.id.includes('-O-') ? '攻' : '防';
+        tdName.textContent = `[${unitTag}] #${r.number} ${r.name}`;
+        tr.appendChild(tdName);
 
-      const vals = [
-        r.passAttempts > 0 ? `${r.passCompletions}/${r.passAttempts}` : '-',
-        r.passingYards ? `${Math.round(r.passingYards)}` : '0',
-        String(r.receptions),
-        `${Math.round(r.advancementYards)}`,
-        String(r.touchdowns),
-        String(r.flagPulls),
-        String(r.interceptions),
-      ];
-      for (const v of vals) {
-        const td = document.createElement('td');
-        td.textContent = v;
-        tr.appendChild(td);
+        const vals = [
+          r.passAttempts > 0 ? `${r.passCompletions}/${r.passAttempts}` : '-',
+          r.passingYards ? `${Math.round(r.passingYards)}` : '0',
+          String(r.receptions),
+          `${Math.round(r.advancementYards)}`,
+          String(r.touchdowns),
+          String(r.flagPulls),
+          String(r.interceptions),
+        ];
+        for (const v of vals) {
+          const td = document.createElement('td');
+          td.textContent = v;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
       }
-      tbody.appendChild(tr);
-    }
+    };
+    renderRows();
 
     const signal = this.panelAbort!.signal;
-    this.container.querySelector('#settlement-replay')?.addEventListener(
-      'click',
-      () => {
-        this.close();
-        this.onEnterReplay();
-      },
-      { signal },
-    );
-    this.container.querySelector('#settlement-share')!.addEventListener(
-      'click',
-      () => {
-        this.onShare(isFinal);
-      },
-      { signal },
+    this.container.querySelectorAll<HTMLButtonElement>('[data-steam]').forEach((btn) =>
+      btn.addEventListener(
+        'click',
+        () => {
+          activeTeam = btn.dataset.steam === 'away' ? 'away' : 'home';
+          this.container.querySelectorAll<HTMLButtonElement>('[data-steam]').forEach((b) =>
+            b.classList.toggle('active', b === btn),
+          );
+          renderRows();
+        },
+        { signal },
+      ),
     );
     this.container.querySelector('#settlement-restart')!.addEventListener(
       'click',
@@ -849,6 +860,11 @@ export class MatchHud {
         this.close();
         this.onReset();
       },
+      { signal },
+    );
+    this.container.querySelector('#settlement-close')!.addEventListener(
+      'click',
+      () => this.close(),
       { signal },
     );
   }
@@ -925,7 +941,6 @@ export class MatchHud {
           <div class="paper-tabs" role="tablist">
             <button type="button" class="paper-tab ${isOff ? 'active' : ''}" data-ptab="offense">进攻 9 战术</button>
             <button type="button" class="paper-tab ${!isOff ? 'active' : ''}" data-ptab="defense">防守 9 阵型</button>
-            <button type="button" class="paper-tab paper-edit-btn" id="open-tactic-editor">✏️ 编辑战术</button>
           </div>
         </div>
         <div class="paper-grid">${cards}</div>
@@ -964,11 +979,6 @@ export class MatchHud {
         { signal },
       ),
     );
-    this.container.querySelector('#open-tactic-editor')?.addEventListener(
-      'click',
-      () => this.openTacticEditor(),
-      { signal },
-    );
     this.container.querySelectorAll<HTMLButtonElement>('[data-def]').forEach((b) =>
       b.addEventListener(
         'click',
@@ -990,7 +1000,7 @@ export class MatchHud {
    * fromOffensePlay, and clampTacticPoint! Supports dragging waypoints, dragging formation spots,
    * adding/removing route nodes, and saving directly onto the live match pitch.
    */
-  private openTacticEditor(): void {
+  openTacticEditor(): void {
     const play = getOffensePlay(this.currentOffenseId);
     const slotIds: Record<OffenseSlot, string> = {
       QB: 'home-O-QB',

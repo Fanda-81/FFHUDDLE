@@ -2202,3 +2202,202 @@ dialog::backdrop {
   background: rgba(18, 12, 34, 0.62);
   backdrop-filter: blur(4px);
 }
+
+
+/* Expanded Current-Match Stats Modal with YOU / AI Team Switcher */
+.settlement-panel.settlement-wide {
+  min-width: min(740px, 88vw);
+  max-width: 860px;
+}
+.settlement-panel.settlement-wide .settlement-table-wrap {
+  max-height: min(440px, 56vh);
+}
+.settlement-panel.settlement-wide .settlement-table {
+  font-size: 13px;
+}
+.settlement-panel.settlement-wide .settlement-table th,
+.settlement-panel.settlement-wide .settlement-table td {
+  padding: 7px 10px;
+}
+.settlement-tabs {
+  display: inline-flex;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 4px;
+  background: #ede4ff;
+  border: 2px solid var(--bf-ink);
+  border-radius: 10px;
+}
+.settlement-tab {
+  padding: 6px 16px;
+  border: 2px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--bf-ink);
+  font-size: 12.5px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: background-color 0.14s, transform 0.14s;
+}
+.settlement-tab.active {
+  background: var(--bf-ink);
+  color: #ffffff;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+}
+
+/* First-Time Player Onboarding Dialogue with FF-HUDDLE Black-Jersey Portraits */
+.onboarding-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 18px 24px 22px;
+  background: radial-gradient(circle at 50% 42%, rgba(16, 12, 34, 0.45), rgba(10, 8, 22, 0.78));
+  backdrop-filter: blur(4px);
+}
+.onboarding-overlay[hidden] {
+  display: none;
+}
+.onboarding-stage {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  width: min(920px, 96vw);
+  max-height: 92vh;
+}
+.onboarding-portrait-wrap {
+  flex: 0 0 auto;
+  width: clamp(185px, 26vw, 290px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.55));
+}
+.onboarding-portrait {
+  width: 100%;
+  max-height: min(460px, 72vh);
+  object-fit: contain;
+  display: block;
+}
+.onboarding-portrait.pop {
+  animation: obPortraitPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes obPortraitPop {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.onboarding-card {
+  flex: 1 1 auto;
+  background: linear-gradient(180deg, #fffdf7 0%, #f6efe0 100%);
+  border: 3px solid var(--bf-ink);
+  border-radius: 18px;
+  padding: 18px 22px 16px;
+  box-shadow:
+    6px 8px 0 var(--bf-ink),
+    0 18px 40px rgba(10, 6, 28, 0.5);
+  color: var(--bf-ink);
+}
+.onboarding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.onboarding-speaker-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  background: var(--bf-ink);
+  color: #ffffff;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.onboarding-speaker-pill span {
+  font-size: 11px;
+  font-weight: 800;
+  color: #ff9c42;
+}
+.onboarding-counter {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #ede4ff;
+  border: 2px solid var(--bf-ink);
+  font-size: 12px;
+  font-weight: 900;
+}
+.onboarding-title {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 900;
+  color: #1b1230;
+}
+.onboarding-body {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.65;
+  font-weight: 700;
+  color: #31254a;
+}
+.onboarding-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ob-btn {
+  padding: 8px 15px;
+  border-radius: 10px;
+  border: 2.5px solid var(--bf-ink);
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.12s, background-color 0.12s;
+}
+.ob-btn:hover {
+  transform: translateY(-1px);
+}
+.ob-skip-all {
+  margin-right: auto;
+  background: #f1f5f9;
+  color: #475569;
+}
+.ob-skip-step {
+  background: #ffffff;
+  color: var(--bf-ink);
+}
+.ob-next {
+  background: #f75e0c;
+  color: #ffffff;
+  box-shadow: 3px 3px 0 var(--bf-ink);
+}
+@media (max-height: 520px) {
+  .onboarding-overlay {
+    padding: 8px 14px 10px;
+  }
+  .onboarding-portrait-wrap {
+    width: clamp(135px, 22vw, 185px);
+  }
+  .onboarding-card {
+    padding: 12px 14px;
+  }
+  .onboarding-title {
+    font-size: 15px;
+  }
+  .onboarding-body {
+    font-size: 12.5px;
+    margin-bottom: 10px;
+  }
+}
