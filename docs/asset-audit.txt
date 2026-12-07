@@ -1,0 +1,75 @@
+FF / FIRST STEP ASSET AUDIT
+Generated from actual files. Geometry totals include mutually exclusive options.
+
+Formats: {'.blend': 17, '.glb': 86, '.scn': 76, '.fbx': 10}
+Active football clips: 39; source files present: 39; matching hashes: 39
+
+ACTIVE CLIP LIST: id | label | duration | selected take | root policy | event frame (0=estimated)
+FB_00b57a5063 | 外接手开球前姿势 QB在右 | 1.333s | 27 | stationary | 0
+FB_08d1874c40 | 接球控制脚步倒地（1帧接球） | 1.667s | 24 | travel | 1
+FB_13f7cb4a00 | 向左转髋躲旗 | 1.467s | 37 | travel | 0
+FB_166123860d | 角卫起始姿势 | 1.233s | 14 | stationary | 0
+FB_1fc97f6a3c | 接低球2 | 1.467s | 21 | travel | 0
+FB_2593c2affb | 向前传中球（32帧出手） | 1.167s | 33 | travel | 32
+FB_2b57ec8783 | 接低球 | 1.067s | 20 | travel | 0
+FB_30dd9eb407 | 后撤步转身追击2 | 1.867s | 18 | travel | 0
+FB_3521a79ef0 | 向左转髋躲旗2 | 1.767s | 38 | travel | 0
+FB_37009e5d28 | 鸭子步 | 2.067s | 0 | travel | 0
+FB_3e98a25fd4 | 接中球转身（5帧接球） | 1.433s | 25 | travel | 5
+FB_51b318213e | 后撤步 | 2.000s | 2 | travel | 0
+FB_523efcb621 | 向右传中球（25帧出手） | 1.133s | 31 | travel | 25
+FB_55afe667e3 | 中锋开球（70帧开始开球动作，80帧球出手，最后一帧起身开始跑路线） | 3.333s | 36 | travel | 80
+FB_56ec9f2b73 | 向左90度变向 | 1.533s | 7 | travel | 0
+FB_65b60a9a88 | 外接手开球前姿势 QB在左 | 1.333s | 28 | stationary | 0
+FB_780c48fb34 | QB呼叫motion | 2.333s | 19 | stationary | 0
+FB_78f26af128 | 传高球 | 1.367s | 11 | travel | 0
+FB_858c245eec | 接高球（39帧接球） | 2.033s | 31 | travel | 39
+FB_8b9b03dfa0 | 鸭子步2 | 1.967s | 1 | travel | 0
+FB_8d395916ea | 向左90度变向接球（最后一帧接球） | 1.767s | 5 | travel | 54
+FB_8ec8bae549 | 边线接球控制 | 1.767s | 10 | travel | 0
+FB_924e0b904c | QB3步后撤2 | 1.633s | 8 | travel | 0
+FB_9425e3b118 | 正面拔旗（31帧摸到旗） | 1.300s | 34 | travel | 31
+FB_9915edcb18 | 向右90度变向接球（最后一帧接球） | 1.667s | 4 | travel | 51
+FB_9efcf12f72 | 接高球（16帧接球） | 1.933s | 23 | travel | 16
+FB_a0f568e6b4 | 空位接高球（21帧接球） | 1.867s | 22 | travel | 21
+FB_a766667203 | 向右跳步躲旗 | 1.133s | 29 | travel | 0
+FB_adf55c6405 | 向左转跳步躲旗 | 1.167s | 39 | travel | 0
+FB_b767d5ef55 | 飞扑下旗（第20帧摸到腰旗） | 2.133s | 15 | travel | 20
+FB_c54ec52c82 | sidearm | 1.500s | 9 | travel | 0
+FB_c68d164d43 | 单手接高球 | 1.867s | 30 | travel | 0
+FB_ccd85c47bb | 传高球2 | 1.333s | 12 | travel | 0
+FB_d50c33de3e | QB拍手开球（25帧接球） | 2.433s | 26 | travel | 25
+FB_e30bf01403 | 开球前QB指出冲传 | 3.267s | 35 | stationary | 0
+FB_f5620f4b24 | 向左传中球（16帧出手） | 0.767s | 32 | travel | 16
+FB_f619aa91b2 | 后撤步转身追击 | 1.767s | 17 | travel | 0
+FB_fd0355fbe5 | 向右90度变向 | 1.600s | 6 | travel | 0
+FB_ff0ce4123c | 倒地起身 | 2.000s | 13 | travel | 0
+
+MODEL SUMMARY: path | skin joints | triangles (all options) | materials | embedded clips
+assets/models/football.glb | [] | 141536 | ['材质'] | []
+assets/models/anims/BlueBlitz.glb | [88] | 1 | [] | ['Armature|mixamo.com|Layer0']
+assets/models/anims/BlueCarry.glb | [88] | 1 | [] | ['Armature|mixamo.com|Layer0']
+assets/models/anims/BlueFake.glb | [88] | 1 | [] | ['Armature|mixamo.com|Layer0']
+assets/models/anims/BlueHuddle1.glb | [88] | 1 | [] | ['Armature|mixamo.com|Layer0']
+assets/models/anims/BlueHuddle2.glb | [88] | 1 | [] | ['Armature|mixamo.com|Layer0']
+assets/models/anims/BlueHuddle3.glb | [88] | 1 | [] | ['Armature|mixamo.com|Layer0']
+assets/models/anims/BlueJog.glb | [88] | 1 | [] | ['Armature|mixamo.com|Layer0']
+assets/models/anims/BlueJumpMiss.glb | [88] | 1 | [] | ['Armature|mixamo.com|Layer0']
+assets/models/anims/BlueRB.glb | [88] | 1 | [] | ['Armature|mixamo.com|Layer0']
+assets/models/anims/BlueRB2.glb | [88] | 1 | [] | ['Armature|mixamo.com|Layer0']
+assets/models/anims/BlueRun.glb | [88] | 1 | [] | ['Armature|mixamo.com|Layer0']
+assets/models/anims/CenterSnap.glb | [22] | 50000 | ['DefaultMaterial'] | ['mixamo.com']
+assets/models/anims/carry_run_blender/carry_run_male.glb | [79] | 531406 | ['hair', 'Material.001', 'skin', 'eyes', 'Matte_Plastic.001', 'Shiny_Black_Plastic.001', 'Transparent_Plastic.001', 'Lenses.001', 'Speakers.001', 'Inner_Lenses.001', 'Logo_Oakley.001', 'Shinier_Black.001', 'Camera_Glass.001', 'Chargers.001', 'LensesEdge.001', 'Transitions.001', 'GreyMetal.001', 'Red_Plastic.001', 'White_Plastic.001', 'glasses', 'sides', 'star1', 'star2', 'hair06', 'hair07', 'hair08', 'hair09', 'hair10', 'hair11', 'hair12', 'hair9cap', 'Stud Tips.001', 'Left Boot', 'Right Boot', '长袖', 'hair01', 'hair03', 'hair4', 'hair05', 'hair02', 'lips', 'makeup', '右长袜', '左长袜', '手套', 'pupils', '短裤', 'FABRIC_1_FRONT_229518', 'Material_003', 'Knitted-Ski-Mask_SKVORSOW', '材质'] | ['carry_run_Player_male', 'GripBall']
+assets/models/anims/duck_blender/DuckStep_female.glb | [88] | 302273 | ['hair', 'skin', 'eyes', 'Hair18_mtl', '材质.001', '材质', 'tank', 'lips', 'makeup', '连裤袜右', '连裤袜左', 'gloves', 'pupil', 'long sleeve', 'compression leggings', 'short socks', '材质.002'] | ['DuckStep_Player_female', 'GripBall']
+assets/models/anims/duck_blender/DuckStep_male.glb | [79] | 531406 | ['hair', 'Material.001', 'skin', 'eyes', 'Matte_Plastic.001', 'Shiny_Black_Plastic.001', 'Transparent_Plastic.001', 'Lenses.001', 'Speakers.001', 'Inner_Lenses.001', 'Logo_Oakley.001', 'Shinier_Black.001', 'Camera_Glass.001', 'Chargers.001', 'LensesEdge.001', 'Transitions.001', 'GreyMetal.001', 'Red_Plastic.001', 'White_Plastic.001', 'glasses', 'sides', 'star1', 'star2', 'hair06', 'hair07', 'hair08', 'hair09', 'hair10', 'hair11', 'hair12', 'hair9cap', 'Stud Tips.001', 'Left Boot', 'Right Boot', '长袖', 'hair01', 'hair03', 'hair4', 'hair05', 'hair02', 'lips', 'makeup', '右长袜', '左长袜', '手套', 'pupils', '短裤', 'FABRIC_1_FRONT_229518', 'Material_003', 'Knitted-Ski-Mask_SKVORSOW', '材质'] | ['DuckStep_Player_male', 'GripBall']
+assets/models/anims/flag_evade_blender/flag_evade_male.glb | [79] | 531406 | ['hair', 'Material.001', 'skin', 'eyes', 'Matte_Plastic.001', 'Shiny_Black_Plastic.001', 'Transparent_Plastic.001', 'Lenses.001', 'Speakers.001', 'Inner_Lenses.001', 'Logo_Oakley.001', 'Shinier_Black.001', 'Camera_Glass.001', 'Chargers.001', 'LensesEdge.001', 'Transitions.001', 'GreyMetal.001', 'Red_Plastic.001', 'White_Plastic.001', 'glasses', 'sides', 'star1', 'star2', 'hair06', 'hair07', 'hair08', 'hair09', 'hair10', 'hair11', 'hair12', 'hair9cap', 'Stud Tips.001', 'Left Boot', 'Right Boot', '长袖', 'hair01', 'hair03', 'hair4', 'hair05', 'hair02', 'lips', 'makeup', '右长袜', '左长袜', '手套', 'pupils', '短裤', 'FABRIC_1_FRONT_229518', 'Material_003', 'Knitted-Ski-Mask_SKVORSOW', '材质'] | ['flag_evade_Player_male', 'GripBall']
+assets/models/characters/blue_player.glb | [88] | 160737 | ['hair', 'pupil', 'eyes', 'skin', 'makeup', 'lips', 'long sleeve', 'tank', 'gloves', 'compression leggings', 'short socks', '连裤袜左', '连裤袜右', 'Hair18_mtl', '材质.001', '材质'] | []
+assets/models/characters/FastRun.glb | [] | 0 | [] | ['mixamo.com']
+assets/models/characters/FFfemale.glb | [22, 9, 6, 8, 4, 10, 6, 2, 5] | 28308 | ['DefaultMaterial'] | ['mixamo.com']
+assets/models/characters/Idle.glb | [] | 0 | [] | ['mixamo.com']
+assets/models/characters/male_player.glb | [25] | 85539 | ['Cube_base', 'Left_Boot_base', 'Left_Stud_Tips_base', 'Right_Boot_base', 'Right_Stud_Tips_base', 'Sphere_base', 'Sphere_001_base', '上衣抹胸_base', '发型1_base', '发型3_base', '发型4_base', '发型5_base', '右侧腰旗_base', '右手护臂_base', '头发01_base', '左侧腰旗_base', '左手护臂_base', '帽子_base', '手套_base', '护膝右_base', '护膝左_base', '短袖_base', '短裤_base', '长袜主色_base', '长袜副色_base', '长袜右_base', '长袜左_base'] | ['HIFER|mixamo.com|Layer0']
+assets/models/characters/morra.glb | [3, 3, 8, 9, 10, 20, 6, 5, 5, 3, 3, 2, 4] | 78388 | ['DefaultMaterial'] | ['mixamo.com']
+assets/models/characters/new_male_player.glb | [79] | 389870 | ['hair', 'Material.001', 'eyes', 'pupils', 'Matte_Plastic.001', 'Shiny_Black_Plastic.001', 'Transparent_Plastic.001', 'Lenses.001', 'Speakers.001', 'Inner_Lenses.001', 'Logo_Oakley.001', 'Shinier_Black.001', 'Camera_Glass.001', 'Chargers.001', 'LensesEdge.001', 'Transitions.001', 'GreyMetal.001', 'Red_Plastic.001', 'White_Plastic.001', 'glasses', 'sides', 'star1', 'star2', 'hair01', 'hair02', 'hair03', 'hair4', 'hair05', 'hair06', 'hair07', 'hair08', 'hair09', 'hair10', 'hair11', 'hair12', 'hair9cap', 'Stud Tips.001', 'Left Boot', 'skin', 'lips', 'makeup', '短裤', '右长袜', '左长袜', '长袖', '手套', 'Right Boot', 'FABRIC_1_FRONT_229518', 'Material_003', 'Knitted-Ski-Mask_SKVORSOW'] | []
+assets/models/characters/promo1121.glb | [106, 106] | 0 | [] | ['Armature.001_视频动作.003', 'Armature.001_视频动作.001']
+assets/models/environment/SKYDome.glb | [] | 1056 | ['sky', 'ground'] | []
+assets/models/generated/wardrobe/reference_default/wardrobe.glb | [120] | 60792 | ['WD_Belt', 'WD_Skin', 'Mat_Eye.002', 'Mat_Eye.003', 'WD_FlagFabric', 'Mat_Gloves.001_Baked.012', 'Mat_Head_Baked.001', 'WD_Fabric', 'WD_JerseyFront', 'WD_JerseyBack', 'WD_Pants', 'Mat_Cleats.003_Baked.001', 'Mat_Cleats.002_Baked.001', 'WD_Tights'] | []

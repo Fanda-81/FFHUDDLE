@@ -1,0 +1,159 @@
+import type { Vec2 } from '../contracts';
+
+/**
+ * Ported verbatim from FF scripts/pass_charge.gd & scripts/pass_tuning.gd:
+ *   charge = 0 (quick tap)  -> Lob (20 m/s, high arc 2.1x, clears underneath coverage)
+ *   charge = 1 (full hold)  -> Bullet (36 m/s, flat fast arc 1.0x, fires into tight windows)
+ *   0 < charge < 1          -> Smooth Touch Pass interpolation
+ */
+export const PASS_CHARGE = {
+  tapMs: 120,
+  maxMs: 750,
+  minFlightLob: 0.55,
+  minFlightBullet: 0.12,
+  maxFlight: 2.2,
+  lobSpeed: 20.0,
+  bulletSpeed: 36.0,
+  lobArc: 2.1,
+  bulletArc: 1.0,
+  leadIterations: 2,
+  leadScale: 0.92,
+} as const;
+
+export interface PassTrajectorySolution {
+  target: Vec2;
+  duration: number;
+  high: boolean;
+  arcHeight: number;
+  charge: number;
+}
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+export function chargeFromHoldMs(holdMs: number): number {
+  if (holdMs <= PASS_CHARGE.tapMs) return 0;
+  return clamp01((holdMs - PASS_CHARGE.tapMs) / Math.max(1, PASS_CHARGE.maxMs - PASS_CHARGE.tapMs));
+}
+
+export function passFlightTime(distance: number, charge: number): number {
+  const c = clamp01(charge);
+  const speed = lerp(PASS_CHARGE.lobSpeed, PASS_CHARGE.bulletSpeed, c);
+  const minT = lerp(PASS_CHARGE.minFlightLob, PASS_CHARGE.minFlightBullet, c);
+  return Math.max(minT, Math.min(PASS_CHARGE.maxFlight, distance / Math.max(1, speed)));
+}
+
+/**
+ * Iterative lead-target solver matching FF PassCharge.solve():
+ * Converges landing point to receiverPos + receiverVelocity * flightTime(distance, charge).
+ */
+export function solvePassTrajectory(
+  start: Vec2,
+  receiverPos: Vec2,
+  receiverVel: Vec2,
+  charge: number,
+  bounds: { x: number; z: number },
+): PassTrajectorySolution {
+  const c = clamp01(charge);
+  const vx = receiverVel.x * PASS_CHARGE.leadScale;
+  const vz = receiverVel.z * PASS_CHARGE.leadScale;
+  let dist = Math.hypot(receiverPos.x - start.x, receiverPos.z - start.z);
+  let duration = passFlightTime(dist, c);
+  let tx = receiverPos.x + vx * duration;
+  let tz = receiverPos.z + vz * duration;
+
+  for (let i = 0; i < PASS_CHARGE.leadIterations; i++) {
+    dist = Math.hypot(tx - start.x, tz - start.z);
+    duration = passFlightTime(dist, c);
+    tx = receiverPos.x + vx * duration;
+    tz = receiverPos.z + vz * duration;
+  }
+
+  tx = Math.max(-bounds.x, Math.min(bounds.x, tx));
+  tz = Math.max(-bounds.z, Math.min(bounds.z, tz));
+  const finalDist = Math.hypot(tx - start.x, tz - start.z);
+  duration = passFlightTime(finalDist, c);
+
+  const high = c < 0.5;
+  const arcScale = lerp(PASS_CHARGE.lobArc, PASS_CHARGE.bulletArc, c);
+  const arcHeight = Math.min(4.2, (0.55 + duration * 1.15) * arcScale);
+
+  return {
+    target: { x: tx, z: tz },
+    duration,
+    high,
+    arcHeight,
+    charge: c,
+  };
+}
+
+/**
+ * Receiver pass-window openness score in [0, 1] (FF 0.3.5 pass_icon_layer >= 0.6 = open green!).
+ * Combines nearest defender separation, throwing-lane clearance, route-break lookback bonus, and distance.
+ */
+export function computeReceiverOpenness(
+  qbPos: Vec2,
+  receiverPos: Vec2,
+  defenders: readonly { position: Vec2; velocity: Vec2 }[],
+  lookbackBonus = false,
+): number {
+  let minSep = 12;
+  let laneClearance = 12;
+  const dx = receiverPos.x - qbPos.x;
+  const dz = receiverPos.z - qbPos.z;
+  const distSq = dx * dx + dz * dz;
+  const dist = Math.sqrt(distSq);
+
+  for (let i = 0; i < defenders.length; i++) {
+    const d = defenders[i].position;
+    const sep = Math.hypot(d.x - receiverPos.x, d.z - receiverPos.z);
+    if (sep < minSep) minSep = sep;
+    if (distSq > 1.0) {
+      const t = Math.max(0.15, Math.min(0.95, ((d.x - qbPos.x) * dx + (d.z - qbPos.z) * dz) / distSq));
+      const px = qbPos.x + dx * t;
+      const pz = qbPos.z + dz * t;
+      const gap = Math.hypot(d.x - px, d.z - pz);
+      if (gap < laneClearance) laneClearance = gap;
+    }
+  }
+
+  const sepScore = clamp01((minSep - 0.85) / 3.4);
+  const laneScore = clamp01((laneClearance - 0.6) / 2.6);
+  const distPenalty = clamp01((dist - 24) / 22) * 0.25;
+  const bonus = lookbackBonus ? 0.14 : 0;
+  return clamp01(sepScore * 0.68 + laneScore * 0.32 + bonus - distPenalty);
+}
+
+/**
+ * Ported verbatim from FF scripts/flag_contact.gd:
+ * Swept segment-to-point check in the horizontal waist plane for reliable flag pulls at sprint speed.
+ */
+export function sweptFlagContact(
+  relative: Vec2,
+  velocity: Vec2,
+  radius: number,
+  frameSeconds: number,
+  predictionSeconds = 0.08,
+): boolean {
+  const clampLen = (x: number, z: number, maxLen: number): [number, number] => {
+    const len = Math.hypot(x, z);
+    if (len <= maxLen || len < 1e-6) return [x, z];
+    return [(x / len) * maxLen, (z / len) * maxLen];
+  };
+  const dtBack = Math.min(frameSeconds, 0.05);
+  const dtFwd = Math.max(0, Math.min(0.12, predictionSeconds));
+  const [bxOff, bzOff] = clampLen(velocity.x * dtBack, velocity.z * dtBack, 0.35);
+  const [axOff, azOff] = clampLen(velocity.x * dtFwd, velocity.z * dtFwd, 0.35);
+  const bx = relative.x - bxOff;
+  const bz = relative.z - bzOff;
+  const ax = relative.x + axOff;
+  const az = relative.z + azOff;
+
+  const abx = ax - bx;
+  const abz = az - bz;
+  const abLenSq = abx * abx + abz * abz;
+  const t = abLenSq > 1e-6 ? Math.max(0, Math.min(1, -(bx * abx + bz * abz) / abLenSq)) : 0;
+  const cx = bx + abx * t;
+  const cz = bz + abz * t;
+  return cx * cx + cz * cz <= radius * radius;
+}

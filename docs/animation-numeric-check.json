@@ -1,0 +1,209 @@
+{
+  "height": 1.9038590820198855,
+  "clips": [
+    {
+      "name": "back_turn",
+      "duration": 1.7666666507720947,
+      "minSoleY": -0.02022083367670502,
+      "maxSoleY": 0.0280455445838715,
+      "varyingTracks": 53
+    },
+    {
+      "name": "backpedal",
+      "duration": 2,
+      "minSoleY": 0.16916286455190482,
+      "maxSoleY": 0.19232392959554423,
+      "varyingTracks": 53
+    },
+    {
+      "name": "catch",
+      "duration": 1.4333332777023315,
+      "minSoleY": 0.02017348550644936,
+      "maxSoleY": 0.06945606882581469,
+      "varyingTracks": 53
+    },
+    {
+      "name": "cb_stance",
+      "duration": 1.2333333492279053,
+      "minSoleY": 0.07494420495662438,
+      "maxSoleY": 0.07846761768034402,
+      "varyingTracks": 51
+    },
+    {
+      "name": "celebrate",
+      "duration": 17.53333282470703,
+      "minSoleY": 0.011005603141330547,
+      "maxSoleY": 0.1352926779542538,
+      "varyingTracks": 53
+    },
+    {
+      "name": "cut_left",
+      "duration": 1.5333333015441895,
+      "minSoleY": 0.017714908710225574,
+      "maxSoleY": 0.06119411654259123,
+      "varyingTracks": 53
+    },
+    {
+      "name": "cut_right",
+      "duration": 1.600000023841858,
+      "minSoleY": 0.04400900733815884,
+      "maxSoleY": 0.0952488421900684,
+      "varyingTracks": 53
+    },
+    {
+      "name": "dive",
+      "duration": 2.133333444595337,
+      "minSoleY": 0.28706487036545447,
+      "maxSoleY": 0.4978730683440444,
+      "varyingTracks": 53
+    },
+    {
+      "name": "duck",
+      "duration": 2.066666603088379,
+      "minSoleY": -0.010598112496074369,
+      "maxSoleY": 0.02118706689027383,
+      "varyingTracks": 53
+    },
+    {
+      "name": "flag",
+      "duration": 1.2999999523162842,
+      "minSoleY": 0.3477929031826262,
+      "maxSoleY": 0.39331653089016894,
+      "varyingTracks": 53
+    },
+    {
+      "name": "hop_right",
+      "duration": 1.1333333253860474,
+      "minSoleY": -0.03352590089527568,
+      "maxSoleY": 0.026310068827445868,
+      "varyingTracks": 53
+    },
+    {
+      "name": "idle",
+      "duration": 8.333333015441895,
+      "minSoleY": 0.007436876272051588,
+      "maxSoleY": 0.00953635166015176,
+      "varyingTracks": 20
+    },
+    {
+      "name": "jog",
+      "duration": 2.566666603088379,
+      "minSoleY": -0.045230585470733914,
+      "maxSoleY": 0.12289984640932128,
+      "varyingTracks": 50
+    },
+    {
+      "name": "juke",
+      "duration": 1.1666666269302368,
+      "minSoleY": -0.0005555183335216735,
+      "maxSoleY": 0.033838131439434344,
+      "varyingTracks": 53
+    },
+    {
+      "name": "jump_catch",
+      "duration": 1.9333332777023315,
+      "minSoleY": -0.3830052803387693,
+      "maxSoleY": -0.09160468369461033,
+      "varyingTracks": 53
+    },
+    {
+      "name": "lob_pass",
+      "duration": 1.3666666746139526,
+      "minSoleY": -0.01580233241815506,
+      "maxSoleY": -0.0021184081385917514,
+      "varyingTracks": 53
+    },
+    {
+      "name": "low_catch",
+      "duration": 1.0666667222976685,
+      "minSoleY": 0.24643014141600028,
+      "maxSoleY": 0.2758102077030525,
+      "varyingTracks": 53
+    },
+    {
+      "name": "one_hand",
+      "duration": 1.8666666746139526,
+      "minSoleY": -0.028942082389200145,
+      "maxSoleY": 0.21652839157308174,
+      "varyingTracks": 53
+    },
+    {
+      "name": "pass",
+      "duration": 1.1666666269302368,
+      "minSoleY": -0.020404212097394667,
+      "maxSoleY": -0.015326421150052977,
+      "varyingTracks": 53
+    },
+    {
+      "name": "quick_pass",
+      "duration": 1.5,
+      "minSoleY": 0.07135954897480883,
+      "maxSoleY": 0.07795256803791792,
+      "varyingTracks": 52
+    },
+    {
+      "name": "recover",
+      "duration": 2,
+      "minSoleY": -0.022754409600442643,
+      "maxSoleY": 0.2328341814326402,
+      "varyingTracks": 53
+    },
+    {
+      "name": "reveal_1",
+      "duration": 7.4666666984558105,
+      "minSoleY": 0.18564275065174182,
+      "maxSoleY": 0.33420556060016166,
+      "varyingTracks": 52
+    },
+    {
+      "name": "reveal_2",
+      "duration": 8.866666793823242,
+      "minSoleY": 0.0038886196863218356,
+      "maxSoleY": 0.013701753525896521,
+      "varyingTracks": 53
+    },
+    {
+      "name": "reveal_3",
+      "duration": 5.833333492279053,
+      "minSoleY": 0.0029867841510308243,
+      "maxSoleY": 0.009773648294241256,
+      "varyingTracks": 52
+    },
+    {
+      "name": "run",
+      "duration": 0.5333333611488342,
+      "minSoleY": 0.028023749336003767,
+      "maxSoleY": 0.15022947939257134,
+      "varyingTracks": 22
+    },
+    {
+      "name": "snap",
+      "duration": 1.0333333015441895,
+      "minSoleY": 0.1450378506527745,
+      "maxSoleY": 0.17937824283931814,
+      "varyingTracks": 51
+    },
+    {
+      "name": "spin_left",
+      "duration": 1.4666666984558105,
+      "minSoleY": -0.007682236190175898,
+      "maxSoleY": 0.039597586519533795,
+      "varyingTracks": 53
+    },
+    {
+      "name": "spin_right",
+      "duration": 1.7666666507720947,
+      "minSoleY": 0.014511310820752146,
+      "maxSoleY": 0.09058690789036536,
+      "varyingTracks": 53
+    },
+    {
+      "name": "wr_stance",
+      "duration": 1.3333333730697632,
+      "minSoleY": 0.008112221879486348,
+      "maxSoleY": 0.0101387054347159,
+      "varyingTracks": 51
+    }
+  ],
+  "note": "Numeric source/skin checks only; not a visual naturalness or mobile FPS acceptance."
+}

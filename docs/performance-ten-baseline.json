@@ -1,0 +1,31 @@
+{
+  "durationSeconds": 15.0066,
+  "frames": 2161,
+  "p50": 6.900000095367432,
+  "p95": 7.099999904632568,
+  "p99": 7.099999904632568,
+  "cpuP95": 5.599999904632568,
+  "over50ms": 0,
+  "longTasks": 0,
+  "maxCalls": 275,
+  "maxTriangles": 448120,
+  "memoryStart": {
+    "geometries": 59,
+    "textures": 268
+  },
+  "memoryEnd": {
+    "geometries": 59,
+    "textures": 268
+  },
+  "actors": 10,
+  "dpr": 1.0000000208406377,
+  "maxPoseUpdates": 10,
+  "maxSimSteps": 1,
+  "note": "Desktop/browser frame intervals and JS submission time. CPU timing excludes asynchronous GPU completion; resource counters are not VRAM bytes. Not mobile device FPS acceptance.",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "build": "Vite development server, warmed scene",
+  "counterScope": "Initial baseline counted color pass only; final recording after counter correction includes shadows. Do not compare draw counts directly."
+}

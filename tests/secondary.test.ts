@@ -1,0 +1,12 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Bone,Group} from 'three';
+import {FlagSprings} from '../src/render/flag_springs.ts';
+import {ClothSprings} from '../src/render/cloth_springs.ts';
+function flagModel(){const model=new Group(),hips=new Bone();hips.name='mixamorig_Hips';hips.position.y=1;model.add(hips);for(const side of ['L','R']){const root=new Bone(),mid=new Bone(),tip=new Bone();root.name='WD_Flag_'+side;mid.name=root.name+'_Mid';tip.name=root.name+'_Tip';root.position.x=side==='L'?.18:-.18;root.rotation.z=Math.PI;mid.position.y=.08;tip.position.y=.08;hips.add(root);root.add(mid);mid.add(tip);}model.updateMatrixWorld(true);return {model,hips};}
+test('world-space flags retain 24cm chains during motion and upside-down hips; reset handles teleports',()=>{const {model,hips}=flagModel(),rig=new FlagSprings(model),points=new Float32Array(24);assert.equal(rig.count,2);let trailing=false;
+ for(let frame=0;frame<180;frame++){rig.prepare();model.position.x=frame*.025;hips.rotation.z=frame>90?Math.PI:0;model.updateMatrixWorld(true);rig.step(1/60);rig.writePoints(points);
+  for(let flag=0;flag<2;flag++){const start=flag*12;let length=0;for(let i=0;i<3;i++)length+=Math.hypot(points[start+(i+1)*3]-points[start+i*3],points[start+(i+1)*3+1]-points[start+i*3+1],points[start+(i+1)*3+2]-points[start+i*3+2]);assert.ok(Math.abs(length-.24)<1e-5);if(frame>160)assert.ok(points[start+10]<points[start+1]+.05);if(Math.abs(points[start+9]-points[start])>.02)trailing=true;}
+ }assert.ok(trailing);rig.reset();model.position.x=100;rig.prepare();model.updateMatrixWorld(true);rig.step(0);rig.writePoints(points);assert.ok(points.every(Number.isFinite));assert.ok(Math.abs(points[0]-100)<.3);rig.enabled=false;rig.prepare();rig.step(.1);
+});
+test('cloth offsets stay within four millimeters and disabling restores the rest position',()=>{const model=new Group(),hips=new Bone(),hem=new Bone();hips.name='mixamorig_Hips';hem.name='WD_Vest_L_0';hem.position.set(.1,0,0);hips.add(hem);model.add(hips);const rig=new ClothSprings(model,[{name:hem.name,driver:'mixamorig:Hips',maxOffsetM:.004}]);let observed=0;for(let i=0;i<120;i++){rig.prepare();model.position.x=Math.sin(i*.1);model.rotation.z=i>.5?1:0;model.updateMatrixWorld(true);rig.step(1/60);observed=Math.max(observed,rig.maxOffset);assert.ok(rig.maxOffset<=.004001);}assert.ok(observed>.0001);rig.enabled=false;rig.prepare();rig.step(.1);assert.equal(rig.maxOffset,0);assert.ok(Math.abs(hem.position.x-.1)<1e-9);});

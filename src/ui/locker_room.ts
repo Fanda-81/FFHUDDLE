@@ -1,0 +1,512 @@
+import {
+  ACESFilmicToneMapping,
+  AmbientLight,
+  CircleGeometry,
+  Color,
+  DirectionalLight,
+  HemisphereLight,
+  Mesh,
+  MeshBasicMaterial,
+  PerspectiveCamera,
+  Scene,
+  ShadowMaterial,
+  SRGBColorSpace,
+  WebGLRenderer,
+} from 'three';
+import type { MotionKind } from '../contracts';
+import { ActorView, type ActorAsset } from '../render/actors';
+import {
+  applyRosterLookChange,
+  BOTTOM_STYLES,
+  GLOVE_STYLES,
+  HAIR_COLORS,
+  hairStylesForGender,
+  OUTFIT_PRESETS,
+  SHOE_STYLES,
+  TOP_STYLES,
+  type PlayerGender,
+  type PlayerLook,
+} from '../render/wardrobe';
+
+const SLOT_TITLES = ['QB / LB', 'C / CB1', 'X / CB2', 'Y / SS', 'Z / FS'] as const;
+
+const ARROW_LEFT_SVG = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M29 6L9 20L29 34L24 20Z" fill="currentColor" stroke="#1b1230" stroke-width="4" stroke-linejoin="round"/></svg>`;
+const ARROW_RIGHT_SVG = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M11 6L31 20L11 34L16 20Z" fill="currentColor" stroke="#1b1230" stroke-width="4" stroke-linejoin="round"/></svg>`;
+
+/**
+ * Full-screen BFCM-inspired 3D Locker Room customizer:
+ * - Pastel lavender studio stage (#dcd0f8) + centered rotatable 3D player (Male/Female real wardrobe.blend models)
+ * - 4 flanking comic < > arrow rows (Hair & Santa Hat, Top Style, Bottom & Socks, Shoes)
+ * - Right-hand compact inspector for Team Outfit Color (syncs all 5 home players, includes original FLAMES & LUG),
+ *   independent Jersey Number (0–99), expanded 14 Hair Colors, and Gloves
+ * - Bottom RANDOM + 恢复默认 (RESET) + DONE buttons, persisting live to localStorage & 3D pitch!
+ */
+export class LockerRoomOverlay {
+  private root: HTMLElement;
+  private canvas: HTMLCanvasElement;
+  private renderer?: WebGLRenderer;
+  private scene?: Scene;
+  private camera?: PerspectiveCamera;
+  private previewActor?: ActorView;
+  private previewGender?: PlayerGender;
+  private previewClip: MotionKind = 'reveal_1';
+  private asset?: ActorAsset;
+  private looks: PlayerLook[] = [];
+  private selectedSlot = 0;
+  private activeRow = 0;
+  private yaw = 0.08;
+  private dragging = false;
+  private lastPointerX = 0;
+  private raf = 0;
+  private lastFrame = 0;
+  private visible = false;
+  private abort = new AbortController();
+
+  onChange: (slot: number, look: PlayerLook, teamOutfitChanged: boolean) => void = () => {};
+  onResetDefaults: () => PlayerLook[] = () => [];
+  onStarsChange: (stars: 1 | 2 | 3) => void = () => {};
+  onClose: () => void = () => {};
+
+  constructor(parent: HTMLElement) {
+    this.root = document.createElement('section');
+    this.root.className = 'locker-overlay';
+    this.root.hidden = true;
+    this.root.setAttribute('aria-label', 'FF-HUDDLE 更衣室 3D 定制');
+    this.root.innerHTML = `
+      <canvas class="locker-canvas" id="locker-canvas"></canvas>
+      <div class="locker-top">
+        <div class="locker-roster" id="locker-roster">
+          ${SLOT_TITLES.map((t, i) => `<button type="button" data-slot="${i}" class="${i === 0 ? 'active' : ''}">${t}</button>`).join('')}
+        </div>
+        <div class="locker-gender" id="locker-gender">
+          <button type="button" data-gender="male" class="active">男球员</button>
+          <button type="button" data-gender="female">女球员</button>
+        </div>
+        <label class="locker-stars">星级
+          <select id="locker-stars-select">
+            <option value="1">1★ 基础</option>
+            <option value="2">2★ 进阶</option>
+            <option value="3" selected>3★ 花式</option>
+          </select>
+        </label>
+      </div>
+      <div class="locker-stage-ui">
+        ${[0, 1, 2, 3]
+          .map(
+            (row) => `
+          <div class="locker-row ${row === 0 ? 'active' : ''}" data-row="${row}">
+            <button type="button" class="comic-arrow left" data-dir="-1" data-row="${row}" aria-label="上一项">${ARROW_LEFT_SVG}</button>
+            <span class="locker-row-tag" id="locker-tag-${row}"></span>
+            <button type="button" class="comic-arrow right" data-dir="1" data-row="${row}" aria-label="下一项">${ARROW_RIGHT_SVG}</button>
+          </div>`,
+          )
+          .join('')}
+      </div>
+      <aside class="locker-side-card" aria-label="队服颜色与配饰设置">
+        <div class="side-block">
+          <div class="side-head"><b>球衣套装</b><span class="badge-team">全队同步</span></div>
+          <div class="stepper-row">
+            <button type="button" class="mini-step" data-field="outfit" data-dir="-1" aria-label="上一套球衣">◀</button>
+            <span class="step-val" id="locker-outfit-val"></span>
+            <button type="button" class="mini-step" data-field="outfit" data-dir="1" aria-label="下一套球衣">▶</button>
+          </div>
+          <div class="swatch-grid" id="locker-outfit-swatches">
+            ${OUTFIT_PRESETS.map(
+              (o, i) =>
+                `<button type="button" class="dot-swatch ${o.kind !== 'custom' ? 'orig-badge' : ''}" data-outfit="${i}" title="${o.name}" style="background:${o.accent}">${o.kind === 'original_flames' ? 'F' : o.kind === 'original_lug' ? 'L' : ''}</button>`,
+            ).join('')}
+          </div>
+        </div>
+        <div class="side-block">
+          <div class="side-head"><b>球衣号码</b><span class="badge-solo">独立</span></div>
+          <div class="stepper-row">
+            <button type="button" class="mini-step" data-field="number" data-dir="-1" aria-label="号码减一">◀</button>
+            <span class="step-val num-big" id="locker-number-val">#7</span>
+            <button type="button" class="mini-step" data-field="number" data-dir="1" aria-label="号码加一">▶</button>
+          </div>
+        </div>
+        <div class="side-block">
+          <div class="side-head"><b>发色</b><span class="badge-solo" id="locker-haircolor-name">墨黑</span></div>
+          <div class="swatch-grid hair-grid" id="locker-hair-swatches">
+            ${HAIR_COLORS.map((c, i) => `<button type="button" class="dot-swatch" data-haircolor="${i}" title="${c.name}" style="background:${c.hex}"></button>`).join('')}
+          </div>
+        </div>
+        <div class="side-block">
+          <div class="side-head"><b>手套</b><span class="badge-solo">独立</span></div>
+          <div class="stepper-row">
+            <button type="button" class="mini-step" data-field="glove" data-dir="-1" aria-label="上一款手套">◀</button>
+            <span class="step-val" id="locker-glove-val"></span>
+            <button type="button" class="mini-step" data-field="glove" data-dir="1" aria-label="下一款手套">▶</button>
+          </div>
+        </div>
+      </aside>
+      <div class="locker-bottom">
+        <button type="button" class="locker-btn locker-random" id="locker-random">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.4" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.4" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.4" fill="currentColor"/></svg>
+          RANDOM
+        </button>
+        <button type="button" class="locker-btn locker-reset" id="locker-reset">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          恢复默认
+        </button>
+        <button type="button" class="locker-btn locker-done" id="locker-done">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+          DONE
+        </button>
+      </div>
+    `;
+    parent.appendChild(this.root);
+    this.canvas = this.root.querySelector<HTMLCanvasElement>('#locker-canvas')!;
+    this.bindEvents();
+  }
+
+  private bindEvents(): void {
+    const signal = this.abort.signal;
+    this.root.querySelectorAll<HTMLButtonElement>('[data-slot]').forEach((btn) =>
+      btn.addEventListener(
+        'click',
+        () => {
+          this.selectedSlot = Number(btn.dataset.slot);
+          this.yaw = 0.08;
+          this.syncUI();
+          this.applyPreview(true);
+        },
+        { signal },
+      ),
+    );
+    this.root.querySelectorAll<HTMLButtonElement>('[data-gender]').forEach((btn) =>
+      btn.addEventListener(
+        'click',
+        () => {
+          const look = this.looks[this.selectedSlot];
+          const g = btn.dataset.gender as PlayerGender;
+          if (!look || look.gender === g) return;
+          look.gender = g;
+          look.hairStyle = 0;
+          this.commitCurrent(false, true);
+        },
+        { signal },
+      ),
+    );
+    this.root.querySelectorAll<HTMLButtonElement>('.comic-arrow').forEach((btn) =>
+      btn.addEventListener(
+        'click',
+        () => {
+          const row = Number(btn.dataset.row);
+          const dir = Number(btn.dataset.dir);
+          this.activeRow = row;
+          this.stepMainRow(row, dir);
+        },
+        { signal },
+      ),
+    );
+    this.root.querySelectorAll<HTMLButtonElement>('.mini-step').forEach((btn) =>
+      btn.addEventListener(
+        'click',
+        () => {
+          const field = btn.dataset.field!;
+          const dir = Number(btn.dataset.dir);
+          this.stepSideField(field, dir);
+        },
+        { signal },
+      ),
+    );
+    this.root.querySelectorAll<HTMLButtonElement>('[data-outfit]').forEach((btn) =>
+      btn.addEventListener(
+        'click',
+        () => {
+          const look = this.looks[this.selectedSlot];
+          if (!look) return;
+          const idx = Number(btn.dataset.outfit);
+          if (look.outfit === idx) return;
+          look.outfit = idx;
+          this.commitCurrent(true);
+        },
+        { signal },
+      ),
+    );
+    this.root.querySelectorAll<HTMLButtonElement>('[data-haircolor]').forEach((btn) =>
+      btn.addEventListener(
+        'click',
+        () => {
+          const look = this.looks[this.selectedSlot];
+          if (!look) return;
+          look.hairColor = Number(btn.dataset.haircolor);
+          this.commitCurrent(false);
+        },
+        { signal },
+      ),
+    );
+
+    this.root.querySelector('#locker-random')!.addEventListener('click', () => this.randomizeCurrent(), { signal });
+    this.root.querySelector('#locker-reset')!.addEventListener('click', () => this.resetAllDefaults(), { signal });
+    this.root.querySelector('#locker-done')!.addEventListener('click', () => this.close(), { signal });
+    this.root.querySelector<HTMLSelectElement>('#locker-stars-select')!.addEventListener(
+      'change',
+      (e) => this.onStarsChange(Number((e.target as HTMLSelectElement).value) as 1 | 2 | 3),
+      { signal },
+    );
+
+    // Drag anywhere on the lavender stage to rotate the 3D character 360°
+    this.canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        this.dragging = true;
+        this.lastPointerX = e.clientX;
+        this.canvas.setPointerCapture(e.pointerId);
+      },
+      { signal },
+    );
+    this.canvas.addEventListener(
+      'pointermove',
+      (e) => {
+        if (!this.dragging) return;
+        const dx = e.clientX - this.lastPointerX;
+        this.lastPointerX = e.clientX;
+        this.yaw += dx * 0.012;
+      },
+      { signal },
+    );
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      this.canvas.addEventListener(ev, () => (this.dragging = false), { signal });
+    }
+    window.addEventListener('resize', () => this.resize(), { signal });
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (this.visible && e.code === 'Escape') this.close();
+      },
+      { signal },
+    );
+  }
+
+  private ensureStage(): void {
+    if (this.renderer || !this.asset) return;
+    this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+    this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true;
+
+    this.scene = new Scene();
+    this.scene.background = new Color('#dcd0f8');
+
+    this.camera = new PerspectiveCamera(34, 1, 0.1, 30);
+    this.camera.position.set(0, 1.06, 4.55);
+    this.camera.lookAt(0, 0.94, 0);
+
+    this.scene.add(new HemisphereLight(0xffffff, 0x8f7bc9, 1.45), new AmbientLight(0xefe8ff, 0.4));
+    const key = new DirectionalLight(0xfff6e5, 2.15);
+    key.position.set(2.4, 4.2, 3.2);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    Object.assign(key.shadow.camera, { left: -2.2, right: 2.2, top: 2.6, bottom: -1.6, near: 0.5, far: 12 });
+    key.shadow.bias = -0.0005;
+    this.scene.add(key);
+
+    const shadowFloor = new Mesh(
+      new CircleGeometry(2.6, 36),
+      new ShadowMaterial({ color: 0x624da6, opacity: 0.34 }),
+    );
+    shadowFloor.rotation.x = -Math.PI / 2;
+    shadowFloor.receiveShadow = true;
+    this.scene.add(shadowFloor);
+
+    const disc = new Mesh(new CircleGeometry(0.65, 32), new MeshBasicMaterial({ color: 0xcab8f0, transparent: true, opacity: 0.45 }));
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.y = -0.002;
+    this.scene.add(disc);
+    this.resize();
+  }
+
+  private ensurePreviewActor(gender: PlayerGender): void {
+    if (!this.scene || !this.asset) return;
+    if (this.previewActor && this.previewGender === gender) return;
+    if (this.previewActor) {
+      this.scene.remove(this.previewActor.root);
+      this.previewActor.dispose();
+    }
+    this.previewGender = gender;
+    this.previewActor = new ActorView(this.asset, 0x35e4ff, 0, 0.0085, gender);
+    this.previewActor.setRingVisible(false);
+    this.previewActor.setOutline(true);
+    this.previewActor.setShadows(true);
+    this.previewActor.setSecondary(true);
+    this.scene.add(this.previewActor.root);
+  }
+
+  private resize(): void {
+    if (!this.renderer || !this.camera || !this.visible) return;
+    const w = this.root.clientWidth || innerWidth;
+    const h = this.root.clientHeight || innerHeight;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.fov = h <= 500 ? 39 : 34;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private pickRandomRevealClip(): void {
+    const pool = this.previewActor?.availableRevealClips() ?? ['idle'];
+    this.previewClip = pool[Math.floor(Math.random() * pool.length)] ?? 'idle';
+  }
+
+  private commitCurrent(teamOutfitChanged: boolean, rerollReveal = false): void {
+    const updated = { ...this.looks[this.selectedSlot] };
+    applyRosterLookChange(this.looks, this.selectedSlot, updated);
+    this.syncUI();
+    this.applyPreview(rerollReveal);
+    this.onChange(this.selectedSlot, { ...this.looks[this.selectedSlot] }, teamOutfitChanged);
+  }
+
+  private stepMainRow(row: number, dir: number): void {
+    const look = this.looks[this.selectedSlot];
+    if (!look) return;
+    if (row === 0) {
+      const list = hairStylesForGender(look.gender);
+      look.hairStyle = (look.hairStyle + dir + list.length) % list.length;
+    } else if (row === 1) {
+      const idx = TOP_STYLES.findIndex((t) => t.id === look.topStyle);
+      look.topStyle = TOP_STYLES[(Math.max(0, idx) + dir + TOP_STYLES.length) % TOP_STYLES.length].id;
+    } else if (row === 2) {
+      const idx = BOTTOM_STYLES.findIndex((b) => b.id === look.bottomStyle);
+      look.bottomStyle = BOTTOM_STYLES[(Math.max(0, idx) + dir + BOTTOM_STYLES.length) % BOTTOM_STYLES.length].id;
+    } else if (row === 3) {
+      look.shoeStyle = (look.shoeStyle + dir + SHOE_STYLES.length) % SHOE_STYLES.length;
+    }
+    this.commitCurrent(false);
+  }
+
+  private stepSideField(field: string, dir: number): void {
+    const look = this.looks[this.selectedSlot];
+    if (!look) return;
+    let outfitChanged = false;
+    if (field === 'outfit') {
+      look.outfit = (look.outfit + dir + OUTFIT_PRESETS.length) % OUTFIT_PRESETS.length;
+      outfitChanged = true;
+    } else if (field === 'number') {
+      look.number = (look.number + dir + 100) % 100;
+    } else if (field === 'glove') {
+      look.gloveStyle = (look.gloveStyle + dir + GLOVE_STYLES.length) % GLOVE_STYLES.length;
+    }
+    this.commitCurrent(outfitChanged);
+  }
+
+  private randomizeCurrent(): void {
+    const look = this.looks[this.selectedSlot];
+    if (!look) return;
+    const hairList = hairStylesForGender(look.gender);
+    look.hairStyle = Math.floor(Math.random() * hairList.length);
+    look.hairColor = Math.floor(Math.random() * HAIR_COLORS.length);
+    look.topStyle = TOP_STYLES[Math.floor(Math.random() * TOP_STYLES.length)].id;
+    look.bottomStyle = BOTTOM_STYLES[Math.floor(Math.random() * BOTTOM_STYLES.length)].id;
+    look.shoeStyle = Math.floor(Math.random() * SHOE_STYLES.length);
+    look.gloveStyle = Math.floor(Math.random() * GLOVE_STYLES.length);
+    look.number = Math.floor(Math.random() * 100);
+    // Keep team jersey color consistent across teammates unless explicitly changed via 球衣套装!
+    this.commitCurrent(false);
+  }
+
+  private resetAllDefaults(): void {
+    const fresh = this.onResetDefaults();
+    if (fresh.length === 5) {
+      this.looks = fresh.map((l) => ({ ...l }));
+    }
+    this.syncUI();
+    this.applyPreview();
+  }
+
+  private applyPreview(rerollReveal = false): void {
+    const look = this.looks[this.selectedSlot];
+    if (!look) return;
+    const genderChanged = this.previewGender !== look.gender || !this.previewActor;
+    this.ensurePreviewActor(look.gender);
+    this.previewActor?.applyLook(look);
+    if (rerollReveal || genderChanged) this.pickRandomRevealClip();
+  }
+
+  private syncUI(): void {
+    const look = this.looks[this.selectedSlot];
+    if (!look) return;
+    this.root.querySelectorAll<HTMLButtonElement>('[data-slot]').forEach((b) =>
+      b.classList.toggle('active', Number(b.dataset.slot) === this.selectedSlot),
+    );
+    this.root.querySelectorAll<HTMLButtonElement>('[data-gender]').forEach((b) =>
+      b.classList.toggle('active', b.dataset.gender === look.gender),
+    );
+    this.root.querySelectorAll<HTMLElement>('.locker-row').forEach((r) =>
+      r.classList.toggle('active', Number(r.dataset.row) === this.activeRow),
+    );
+
+    const hairList = hairStylesForGender(look.gender);
+    const hair = hairList[look.hairStyle % hairList.length] ?? hairList[0];
+    const color = HAIR_COLORS[look.hairColor % HAIR_COLORS.length] ?? HAIR_COLORS[0];
+    const top = TOP_STYLES.find((t) => t.id === look.topStyle) ?? TOP_STYLES[0];
+    const bottom = BOTTOM_STYLES.find((b) => b.id === look.bottomStyle) ?? BOTTOM_STYLES[0];
+    const shoe = SHOE_STYLES[look.shoeStyle % SHOE_STYLES.length] ?? SHOE_STYLES[0];
+    const glove = GLOVE_STYLES[look.gloveStyle % GLOVE_STYLES.length] ?? GLOVE_STYLES[0];
+    const outfit = OUTFIT_PRESETS[look.outfit % OUTFIT_PRESETS.length] ?? OUTFIT_PRESETS[0];
+
+    this.root.querySelector('#locker-tag-0')!.innerHTML = `<em>发型</em> <b>${hair.label}</b>`;
+    this.root.querySelector('#locker-tag-1')!.innerHTML = `<em>上衣</em> <b>${top.label}</b>`;
+    this.root.querySelector('#locker-tag-2')!.innerHTML = `<em>下装</em> <b>${bottom.label}</b>`;
+    this.root.querySelector('#locker-tag-3')!.innerHTML = `<em>球鞋</em> <i class="swatch" style="background:${shoe.accent}"></i><b>${shoe.name}</b>`;
+
+    this.root.querySelector('#locker-outfit-val')!.textContent = outfit.name;
+    this.root.querySelector('#locker-number-val')!.textContent = `#${look.number}`;
+    this.root.querySelector('#locker-haircolor-name')!.textContent = color.name;
+    this.root.querySelector('#locker-glove-val')!.textContent = glove.name;
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-outfit]').forEach((b) =>
+      b.classList.toggle('active', Number(b.dataset.outfit) === look.outfit),
+    );
+    this.root.querySelectorAll<HTMLButtonElement>('[data-haircolor]').forEach((b) =>
+      b.classList.toggle('active', Number(b.dataset.haircolor) === look.hairColor),
+    );
+  }
+
+  open(asset: ActorAsset, looks: PlayerLook[], initialSlot = 0): void {
+    this.asset = asset;
+    this.looks = looks.map((l) => ({ ...l }));
+    this.selectedSlot = Math.max(0, Math.min(4, initialSlot));
+    this.yaw = 0.08;
+    this.visible = true;
+    this.root.hidden = false;
+    this.ensureStage();
+    this.resize();
+    this.syncUI();
+    this.applyPreview(true);
+    this.lastFrame = performance.now();
+    cancelAnimationFrame(this.raf);
+    this.raf = requestAnimationFrame((t) => this.tick(t));
+  }
+
+  close(): void {
+    if (!this.visible) return;
+    this.visible = false;
+    this.root.hidden = true;
+    cancelAnimationFrame(this.raf);
+    this.onClose();
+  }
+
+  private tick(now: number): void {
+    if (!this.visible) return;
+    this.raf = requestAnimationFrame((t) => this.tick(t));
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrame) / 1000));
+    this.lastFrame = now;
+    // No auto-rotation in Locker Room (manual drag-to-rotate still supported); plays real card-reveal animation!
+    this.previewActor?.updatePreview(dt, this.yaw, this.previewClip);
+    if (this.renderer && this.scene && this.camera) {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  dispose(): void {
+    cancelAnimationFrame(this.raf);
+    this.abort.abort();
+    this.previewActor?.dispose();
+    this.scene?.clear();
+    this.renderer?.dispose();
+    this.root.remove();
+  }
+}

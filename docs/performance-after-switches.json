@@ -1,0 +1,31 @@
+{
+  "durationSeconds": 30.006400000000003,
+  "frames": 4321,
+  "p50": 6.900000095367432,
+  "p95": 7.099999904632568,
+  "p99": 7.099999904632568,
+  "cpuP95": 3.5,
+  "over50ms": 0,
+  "longTasks": 0,
+  "maxCalls": 378,
+  "maxTriangles": 625192,
+  "memoryStart": {
+    "geometries": 59,
+    "textures": 38
+  },
+  "memoryEnd": {
+    "geometries": 59,
+    "textures": 38
+  },
+  "actors": 10,
+  "dpr": 1.0000000208406377,
+  "maxPoseUpdates": 10,
+  "maxSimSteps": 1,
+  "note": "Main color + shadow passes, renderer.info autoReset=false/reset once per frame. CPU timing excludes asynchronous GPU completion; resource counters are not VRAM bytes. Not mobile device FPS acceptance.",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "countSwitchesBeforeCapture": 6,
+  "build": "Vite development server, warmed scene"
+}

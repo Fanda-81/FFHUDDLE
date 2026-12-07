@@ -1,0 +1,31 @@
+{
+  "width": 1280,
+  "height": 720,
+  "secondaryActors": 3,
+  "shadowBudget": 1,
+  "role": "match-home",
+  "modelSha256": "ab4dc708bbf07ff5221760bc50f3f3c8ba6efd02363a7aa72b4a99dc4f9916cb",
+  "durationSeconds": 10.0068,
+  "frames": 1441,
+  "p50": 6.900000095367432,
+  "p95": 7.099999904632568,
+  "p99": 7.199999809265137,
+  "cpuP95": 5.099999904632568,
+  "over50ms": 0,
+  "longTasks": 0,
+  "maxCalls": 207,
+  "maxTriangles": 775942,
+  "memoryStart": {
+    "geometries": 48,
+    "textures": 41
+  },
+  "memoryEnd": {
+    "geometries": 48,
+    "textures": 41
+  },
+  "actors": 10,
+  "dpr": 1,
+  "maxPoseUpdates": 10,
+  "maxSimSteps": 1,
+  "note": "Main color + shadow passes, renderer.info autoReset=false/reset once per frame. CPU timing excludes asynchronous GPU completion; resource counters are not VRAM bytes. Not mobile device FPS acceptance."
+}

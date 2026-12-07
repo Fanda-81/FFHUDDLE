@@ -1,0 +1,825 @@
+import {
+  BackSide,
+  BufferGeometry,
+  CanvasTexture,
+  Float32BufferAttribute,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  SphereGeometry,
+  SRGBColorSpace,
+  TorusGeometry,
+  Vector3,
+  type Material,
+  type Texture,
+} from 'three';
+
+export type PlayerGender = 'male' | 'female';
+export type TopStyle = 'short_sleeve' | 'vest';
+export type BottomStyle = 'pants' | 'shorts_short' | 'shorts_long';
+
+export interface PlayerLook {
+  gender: PlayerGender;
+  hairStyle: number;
+  hairColor: number;
+  topStyle: TopStyle;
+  bottomStyle: BottomStyle;
+  shoeStyle: number;
+  gloveStyle: number;
+  outfit: number;
+  number: number;
+}
+
+export interface HairStyleOption {
+  id: string;
+  label: string;
+  mesh?: string;
+  santaHat?: 'classic' | 'emerald';
+}
+
+/** Male built-in hairstyles from male model + realistic Santa hats (zero hair underneath hat = zero clipping). */
+export const MALE_HAIR_STYLES: readonly HairStyleOption[] = [
+  { id: 'male_h1', label: '潮流短发', mesh: 'WD_MaleHair1' },
+  { id: 'male_h2', label: '街头蓬松卷', mesh: 'WD_MaleHair2' },
+  { id: 'male_h3', label: '利落侧分', mesh: 'WD_MaleHair3' },
+  { id: 'male_h4', label: '层次微卷', mesh: 'WD_MaleHair4' },
+  { id: 'male_h5', label: '时尚背头', mesh: 'WD_MaleHair5' },
+  { id: 'male_h6', label: '动感刺猬', mesh: 'WD_MaleHair6' },
+  { id: 'native_short', label: '原生寸头' },
+  { id: 'santa_classic', label: '圣诞帽 · 经典红', santaHat: 'classic' },
+  { id: 'santa_emerald', label: '圣诞帽 · 圣诞绿', santaHat: 'emerald' },
+];
+
+/** Female built-in hairstyles from female wardrobe.blend + realistic Santa hats (NO bald option; bald under hat prevents clipping). */
+export const FEMALE_HAIR_STYLES: readonly HairStyleOption[] = [
+  { id: 'bob', label: '短卷发', mesh: 'WD_HairBob' },
+  { id: 'fluffy', label: '半扎丸子头', mesh: 'WD_HairFluffy' },
+  { id: 'wave', label: '中短卷发', mesh: 'WD_HairWave' },
+  { id: 'ponytail', label: '高马尾', mesh: 'WD_HairPonytail' },
+  { id: 'long', label: '飘逸长发', mesh: 'WD_HairLong' },
+  { id: 'santa_classic', label: '圣诞帽 · 经典红', santaHat: 'classic' },
+  { id: 'santa_emerald', label: '圣诞帽 · 圣诞绿', santaHat: 'emerald' },
+];
+
+export function hairStylesForGender(gender: PlayerGender): readonly HairStyleOption[] {
+  return gender === 'female' ? FEMALE_HAIR_STYLES : MALE_HAIR_STYLES;
+}
+
+/** Expanded 14 natural + street neon hair colors. */
+export const HAIR_COLORS = [
+  { name: '墨黑', hex: '#1d1824' },
+  { name: '深棕', hex: '#3e271c' },
+  { name: '栗棕', hex: '#6e3f24' },
+  { name: '奶茶棕', hex: '#a67b5b' },
+  { name: '亚麻金', hex: '#d8b46a' },
+  { name: '铂金', hex: '#f4e095' },
+  { name: '霜雪银', hex: '#dce5f2' },
+  { name: '酒红', hex: '#7f1d3a' },
+  { name: '烈焰红', hex: '#e63946' },
+  { name: '樱花粉', hex: '#f472b6' },
+  { name: '电光蓝', hex: '#2e7cf6' },
+  { name: '薄荷青', hex: '#2dd4bf' },
+  { name: '霓虹紫', hex: '#a855f7' },
+  { name: '日落橙', hex: '#f97316' },
+] as const;
+
+export const TOP_STYLES: readonly { id: TopStyle; label: string }[] = [
+  { id: 'short_sleeve', label: '短袖' },
+  { id: 'vest', label: '背心' },
+];
+
+export const BOTTOM_STYLES: readonly { id: BottomStyle; label: string }[] = [
+  { id: 'pants', label: '长裤' },
+  { id: 'shorts_short', label: '短裤短袜' },
+  { id: 'shorts_long', label: '短裤长袜' },
+];
+
+export const SHOE_STYLES = [
+  { id: 'original', name: '原版球鞋', tint: null as string | null, accent: '#e2e8f0' },
+  { id: 'xmas_red', name: '圣诞红白', tint: '#e11d48', accent: '#e11d48' },
+  { id: 'ice_blue', name: '冰蓝电光', tint: '#2563eb', accent: '#38bdf8' },
+  { id: 'obsidian_gold', name: '暗黑金钉', tint: '#27272a', accent: '#facc15' },
+  { id: 'neon_lime', name: '荧光霓虹', tint: '#a3e635', accent: '#a3e635' },
+  { id: 'sakura', name: '樱花粉白', tint: '#f472b6', accent: '#f472b6' },
+] as const;
+
+export const GLOVE_STYLES = [
+  { id: 'original', name: '原版手套', visible: true, tint: null as string | null, accent: '#cbd5e1' },
+  { id: 'xmas_red', name: '圣诞烈焰红', visible: true, tint: '#dc2626', accent: '#dc2626' },
+  { id: 'ice_cyan', name: '极光冰蓝', visible: true, tint: '#0ea5e9', accent: '#0ea5e9' },
+  { id: 'carbon', name: '暗黑碳纤', visible: true, tint: '#27272a', accent: '#27272a' },
+  { id: 'snow_white', name: '纯白战术', visible: true, tint: '#f8fafc', accent: '#f8fafc' },
+  { id: 'bare', name: '不戴手套', visible: false, tint: null as string | null, accent: '#d6a488' },
+] as const;
+
+export interface OutfitPreset {
+  id: string;
+  name: string;
+  /** 'original_flames' and 'original_lug' preserve the two model original uniform artworks untouched! */
+  kind: 'original_flames' | 'original_lug' | 'custom';
+  jerseyBg: string;
+  jerseyStripe: string;
+  numFill: string;
+  numStroke: string;
+  pants: string;
+  sleeves: string;
+  socks: string;
+  accent: string;
+}
+
+export const OUTFIT_PRESETS: readonly OutfitPreset[] = [
+  {
+    id: 'orig_flames',
+    name: '原版 · FLAMES 火焰',
+    kind: 'original_flames',
+    jerseyBg: '#ffffff',
+    jerseyStripe: '#d91616',
+    numFill: '#1a1124',
+    numStroke: '#ffffff',
+    pants: '#c40606',
+    sleeves: '#f2f2f2',
+    socks: '#ffffff',
+    accent: '#e11d2a',
+  },
+  {
+    id: 'orig_lug',
+    name: '原版 · LUG 黑粉青',
+    kind: 'original_lug',
+    jerseyBg: '#0b0b10',
+    jerseyStripe: '#ec4899',
+    numFill: '#14d1e6',
+    numStroke: '#120b1f',
+    pants: '#111118',
+    sleeves: '#14141d',
+    socks: '#181822',
+    accent: '#ec4899',
+  },
+  {
+    id: 'ice_blue',
+    name: '冰蓝主场',
+    kind: 'custom',
+    jerseyBg: '#e4f5ff',
+    jerseyStripe: '#2656dc',
+    numFill: '#1b3fb5',
+    numStroke: '#150d26',
+    pants: '#2556d6',
+    sleeves: '#d4f2ff',
+    socks: '#ffffff',
+    accent: '#2556d6',
+  },
+  {
+    id: 'xmas_classic',
+    name: '圣诞红绿',
+    kind: 'custom',
+    jerseyBg: '#dc2626',
+    jerseyStripe: '#16a34a',
+    numFill: '#fef08a',
+    numStroke: '#1b1230',
+    pants: '#15803d',
+    sleeves: '#f8fafc',
+    socks: '#ffffff',
+    accent: '#dc2626',
+  },
+  {
+    id: 'street_dark',
+    name: '暗黑街头',
+    kind: 'custom',
+    jerseyBg: '#1b1629',
+    jerseyStripe: '#f97316',
+    numFill: '#f8fafc',
+    numStroke: '#f97316',
+    pants: '#171222',
+    sleeves: '#2a223d',
+    socks: '#f97316',
+    accent: '#f97316',
+  },
+  {
+    id: 'violet_gold',
+    name: '电光紫金',
+    kind: 'custom',
+    jerseyBg: '#6d28d9',
+    jerseyStripe: '#facc15',
+    numFill: '#fef08a',
+    numStroke: '#1b1230',
+    pants: '#3b0764',
+    sleeves: '#8b5cf6',
+    socks: '#fef08a',
+    accent: '#7c3aed',
+  },
+  {
+    id: 'mint_pine',
+    name: '薄荷雪松',
+    kind: 'custom',
+    jerseyBg: '#14b8a6',
+    jerseyStripe: '#0f172a',
+    numFill: '#ffffff',
+    numStroke: '#0f172a',
+    pants: '#0f172a',
+    sleeves: '#99f6e4',
+    socks: '#ffffff',
+    accent: '#14b8a6',
+  },
+  {
+    id: 'sunset_blaze',
+    name: '落日烈焰',
+    kind: 'custom',
+    jerseyBg: '#ffedd5',
+    jerseyStripe: '#ea580c',
+    numFill: '#c2410c',
+    numStroke: '#1f1229',
+    pants: '#ea580c',
+    sleeves: '#fed7aa',
+    socks: '#ffffff',
+    accent: '#ea580c',
+  },
+  {
+    id: 'aurora_white',
+    name: '雪白极光',
+    kind: 'custom',
+    jerseyBg: '#ffffff',
+    jerseyStripe: '#10b981',
+    numFill: '#047857',
+    numStroke: '#141124',
+    pants: '#0f766e',
+    sleeves: '#d1fae5',
+    socks: '#ffffff',
+    accent: '#10b981',
+  },
+  {
+    id: 'sakura_cyan',
+    name: '樱桃粉青',
+    kind: 'custom',
+    jerseyBg: '#ffe4ef',
+    jerseyStripe: '#ec4899',
+    numFill: '#db2777',
+    numStroke: '#1c102e',
+    pants: '#be185d',
+    sleeves: '#38bdf8',
+    socks: '#ffffff',
+    accent: '#ec4899',
+  },
+];
+
+export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
+  {
+    gender: 'male',
+    hairStyle: 0,
+    hairColor: 0,
+    topStyle: 'short_sleeve',
+    bottomStyle: 'pants',
+    shoeStyle: 0,
+    gloveStyle: 0,
+    outfit: 0,
+    number: 7,
+  },
+  {
+    gender: 'male',
+    hairStyle: 7, // 圣诞帽 · 经典红
+    hairColor: 0,
+    topStyle: 'vest',
+    bottomStyle: 'shorts_long',
+    shoeStyle: 0,
+    gloveStyle: 0,
+    outfit: 0,
+    number: 52,
+  },
+  {
+    gender: 'female',
+    hairStyle: 3, // 高马尾
+    hairColor: 2,
+    topStyle: 'short_sleeve',
+    bottomStyle: 'shorts_short',
+    shoeStyle: 0,
+    gloveStyle: 0,
+    outfit: 0,
+    number: 11,
+  },
+  {
+    gender: 'male',
+    hairStyle: 4, // 时尚背头
+    hairColor: 1,
+    topStyle: 'vest',
+    bottomStyle: 'pants',
+    shoeStyle: 0,
+    gloveStyle: 0,
+    outfit: 0,
+    number: 24,
+  },
+  {
+    gender: 'female',
+    hairStyle: 5, // 圣诞帽 · 经典红
+    hairColor: 0,
+    topStyle: 'short_sleeve',
+    bottomStyle: 'pants',
+    shoeStyle: 0,
+    gloveStyle: 0,
+    outfit: 0,
+    number: 88,
+  },
+];
+
+export function createDefaultRosterLooks(): PlayerLook[] {
+  return DEFAULT_ROSTER_LOOKS.map((p) => ({ ...p }));
+}
+
+const STORAGE_KEY = 'ff_huddle_xmas_roster_looks_v3';
+
+const VALID_TOPS = new Set<TopStyle>(['short_sleeve', 'vest']);
+const VALID_BOTTOMS = new Set<BottomStyle>(['pants', 'shorts_short', 'shorts_long']);
+
+export function sanitizeLook(raw: Partial<PlayerLook> | undefined, fallback: PlayerLook): PlayerLook {
+  const gender: PlayerGender = raw?.gender === 'female' ? 'female' : raw?.gender === 'male' ? 'male' : fallback.gender;
+  const hairCount = hairStylesForGender(gender).length;
+  return {
+    gender,
+    hairStyle: Math.max(0, Math.min(hairCount - 1, Math.floor(Number(raw?.hairStyle ?? fallback.hairStyle)) || 0)),
+    hairColor: Math.max(0, Math.min(HAIR_COLORS.length - 1, Math.floor(Number(raw?.hairColor ?? fallback.hairColor)) || 0)),
+    topStyle: VALID_TOPS.has(raw?.topStyle as TopStyle) ? (raw!.topStyle as TopStyle) : fallback.topStyle,
+    bottomStyle: VALID_BOTTOMS.has(raw?.bottomStyle as BottomStyle) ? (raw!.bottomStyle as BottomStyle) : fallback.bottomStyle,
+    shoeStyle: Math.max(0, Math.min(SHOE_STYLES.length - 1, Math.floor(Number(raw?.shoeStyle ?? fallback.shoeStyle)) || 0)),
+    gloveStyle: Math.max(0, Math.min(GLOVE_STYLES.length - 1, Math.floor(Number(raw?.gloveStyle ?? fallback.gloveStyle)) || 0)),
+    outfit: Math.max(0, Math.min(OUTFIT_PRESETS.length - 1, Math.floor(Number(raw?.outfit ?? fallback.outfit)) || 0)),
+    number: Math.max(0, Math.min(99, Math.round(Number(raw?.number ?? fallback.number)))),
+  };
+}
+
+export function loadSavedRosterLooks(): PlayerLook[] {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length === 5) {
+        const sanitized = parsed.map((p, i) => sanitizeLook(p, DEFAULT_ROSTER_LOOKS[i]));
+        // Enforce uniform team outfit color across all 5 home players
+        const teamOutfit = sanitized[0].outfit;
+        for (const p of sanitized) p.outfit = teamOutfit;
+        return sanitized;
+      }
+    }
+  } catch {
+    // Ignore storage read errors in restricted environments
+  }
+  return createDefaultRosterLooks();
+}
+
+export function saveRosterLooks(looks: readonly PlayerLook[]): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(looks));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function resetSavedRosterLooks(): PlayerLook[] {
+  const fresh = createDefaultRosterLooks();
+  saveRosterLooks(fresh);
+  return fresh;
+}
+
+/**
+ * Applies a Locker Room update for one home player:
+ * - Changing `outfit` (team jersey colorway / original uniform style) syncs across ALL 5 home players!
+ * - Changing hair, hair color, top/bottom style, shoes, gloves, gender, or jersey number stays independent per player!
+ */
+export function applyRosterLookChange(
+  roster: PlayerLook[],
+  slot: number,
+  updated: PlayerLook,
+): { teamOutfitChanged: boolean } {
+  const prevOutfit = roster[slot]?.outfit ?? 0;
+  const clean = sanitizeLook(updated, DEFAULT_ROSTER_LOOKS[slot] ?? DEFAULT_ROSTER_LOOKS[0]);
+  roster[slot] = clean;
+  const teamOutfitChanged = clean.outfit !== prevOutfit;
+  if (teamOutfitChanged) {
+    for (let i = 0; i < roster.length; i++) {
+      roster[i] = { ...roster[i], outfit: clean.outfit };
+    }
+  }
+  return { teamOutfitChanged };
+}
+
+export interface OriginalUniformImages {
+  flamesFront?: HTMLImageElement;
+  flamesBack?: HTMLImageElement;
+  lugFront?: HTMLImageElement;
+  lugBack?: HTMLImageElement;
+}
+
+function loadImg(url: string): Promise<HTMLImageElement | undefined> {
+  if (typeof Image === 'undefined') return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(undefined);
+    img.src = url;
+  });
+}
+
+export async function loadOriginalUniformImages(): Promise<OriginalUniformImages> {
+  const [flamesFront, flamesBack, lugFront, lugBack] = await Promise.all([
+    loadImg('/assets/uniforms/flames_front.png'),
+    loadImg('/assets/uniforms/flames_back.png'),
+    loadImg('/assets/uniforms/lug_front.png'),
+    loadImg('/assets/uniforms/lug_back.png'),
+  ]);
+  return { flamesFront, flamesBack, lugFront, lugBack };
+}
+
+/**
+ * Generates a crisp front/back jersey CanvasTexture with 0–99 numbering.
+ * When preset.kind is 'original_flames' or 'original_lug', preserves the exact original model artwork!
+ */
+export function createJerseyNumberTexture(
+  preset: OutfitPreset,
+  jerseyNumber: number,
+  isBack: boolean,
+  originals?: OriginalUniformImages,
+): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  const numText = String(Math.max(0, Math.min(99, Math.round(jerseyNumber))));
+
+  const originalImg =
+    preset.kind === 'original_flames'
+      ? isBack
+        ? originals?.flamesBack
+        : originals?.flamesFront
+      : preset.kind === 'original_lug'
+        ? isBack
+          ? originals?.lugBack
+          : originals?.lugFront
+        : undefined;
+
+  if (originalImg && originalImg.width > 0) {
+    // Draw authentic original team uniform artwork unaltered!
+    ctx.drawImage(originalImg, 0, 0, 512, 512);
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    if (preset.kind === 'original_flames') {
+      // Match generated_outfit_bridge.gd FLAMES placement: small crisp chest number top-left, bold back number center
+      if (!isBack) {
+        ctx.font = '900 58px "Arial Black", Impact, sans-serif';
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = '#ffffff';
+        ctx.fillStyle = '#d91616';
+        ctx.strokeText(numText, 86, 102);
+        ctx.fillText(numText, 86, 102);
+      } else {
+        ctx.font = numText.length >= 2 ? '900 185px "Arial Black", Impact, sans-serif' : '900 205px "Arial Black", Impact, sans-serif';
+        ctx.lineWidth = 14;
+        ctx.strokeStyle = '#181020';
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeText(numText, 256, 232);
+        ctx.fillText(numText, 256, 232);
+      }
+    } else {
+      // Match generated_outfit_bridge.gd LUG pink-to-cyan gradient number placement!
+      const fontSize = isBack ? (numText.length >= 2 ? 175 : 195) : numText.length >= 2 ? 128 : 148;
+      const yPos = isBack ? 235 : 272;
+      const grad = ctx.createLinearGradient(0, yPos - fontSize * 0.45, 0, yPos + fontSize * 0.45);
+      grad.addColorStop(0, '#f01391');
+      grad.addColorStop(1, '#14d1e6');
+      ctx.font = `900 ${fontSize}px "Arial Black", Impact, sans-serif`;
+      ctx.lineWidth = isBack ? 11 : 8;
+      ctx.strokeStyle = '#090710';
+      ctx.fillStyle = grad;
+      ctx.strokeText(numText, 256, yPos);
+      ctx.fillText(numText, 256, yPos);
+    }
+    ctx.restore();
+  } else {
+    // Custom BFCM athletic jersey layout
+    ctx.fillStyle = preset.jerseyBg;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Athletic shoulder yoke & side stripes
+    ctx.fillStyle = preset.jerseyStripe;
+    ctx.fillRect(0, 0, 512, 86);
+    ctx.fillRect(0, 444, 512, 34);
+    ctx.fillRect(0, 0, 32, 512);
+    ctx.fillRect(480, 0, 32, 512);
+
+    // Subtle fabric micro-mesh dots
+    ctx.fillStyle = 'rgba(20, 14, 38, 0.06)';
+    for (let y = 96; y < 440; y += 14) {
+      for (let x = 40; x < 476; x += 14) {
+        ctx.fillRect(x, y, 3, 3);
+      }
+    }
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = preset.jerseyStripe;
+    ctx.font = '900 32px "Arial Black", Impact, sans-serif';
+    ctx.fillText('FF-HUDDLE', 256, isBack ? 132 : 140);
+
+    const fontSize = isBack ? (numText.length >= 2 ? 196 : 220) : numText.length >= 2 ? 156 : 178;
+    ctx.font = `900 ${fontSize}px "Arial Black", Impact, sans-serif`;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = isBack ? 18 : 14;
+    ctx.strokeStyle = preset.numStroke;
+    ctx.strokeText(numText, 256, isBack ? 286 : 292);
+    ctx.fillStyle = preset.numFill;
+    ctx.fillText(numText, 256, isBack ? 286 : 292);
+  }
+
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.flipY = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Cached procedural velvet & plush shearling textures for realistic Santa Hat
+let cachedVelvetRed: CanvasTexture | null = null;
+let cachedVelvetGreen: CanvasTexture | null = null;
+let cachedFurTex: CanvasTexture | null = null;
+
+function getVelvetTexture(variant: 'classic' | 'emerald'): CanvasTexture {
+  if (variant === 'classic' && cachedVelvetRed) return cachedVelvetRed;
+  if (variant === 'emerald' && cachedVelvetGreen) return cachedVelvetGreen;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const base = variant === 'classic' ? '#c81426' : '#127a44';
+  const dark = variant === 'classic' ? '#8c0c19' : '#0b4f2b';
+  const hi = variant === 'classic' ? '#e82e3f' : '#22a35f';
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, dark);
+  grad.addColorStop(0.45, base);
+  grad.addColorStop(0.85, hi);
+  grad.addColorStop(1, dark);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  // Subtle vertical knitted velvet ribs & soft grain
+  for (let x = 0; x < 256; x += 4) {
+    ctx.fillStyle = x % 8 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)';
+    ctx.fillRect(x, 0, 2, 256);
+  }
+  for (let y = 0; y < 256; y += 6) {
+    ctx.fillStyle = 'rgba(0,0,0,0.04)';
+    ctx.fillRect(0, y, 256, 2);
+  }
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  if (variant === 'classic') cachedVelvetRed = tex;
+  else cachedVelvetGreen = tex;
+  return tex;
+}
+
+function getShearlingFurTexture(): CanvasTexture {
+  if (cachedFurTex) return cachedFurTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#fbf8f2';
+  ctx.fillRect(0, 0, 256, 256);
+  let s = 913;
+  const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 650; i++) {
+    const x = r() * 256;
+    const y = r() * 256;
+    const rad = 2 + r() * 5.5;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(225, 222, 236, 0.45)' : 'rgba(255, 255, 255, 0.72)';
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  cachedFurTex = tex;
+  return tex;
+}
+
+/**
+ * Builds a smooth curved, bent, pleated cloth Santa Hat cone using a multi-ring curved spine,
+ * so the hat naturally rises from the crown, arches over to the right-back, and droops with gravity!
+ */
+function buildCurvedSantaCrownGeo(): { geo: BufferGeometry; tip: Vector3 } {
+  const rings = 16;
+  const radial = 20;
+  const spine: { pos: Vector3; r: number }[] = [];
+
+  for (let i = 0; i <= rings; i++) {
+    const t = i / rings;
+    // Natural drooping arc: rises up from crown, bends gracefully to right (+X) and back (-Z), then droops down
+    const x = Math.pow(t, 1.85) * 0.165;
+    const y = 0.015 + Math.sin(t * Math.PI * 0.72) * 0.235 - Math.pow(Math.max(0, t - 0.58), 2) * 0.24;
+    const z = -0.01 - Math.pow(t, 1.5) * 0.115;
+    // Slight natural cloth bulge near base tapering softly to tip
+    const r = Math.max(0.008, 0.122 * Math.pow(1 - t, 0.92) + Math.sin(t * Math.PI) * 0.016);
+    spine.push({ pos: new Vector3(x, y, z), r });
+  }
+
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const tangent = new Vector3();
+  const upRef = new Vector3(0, 0, 1);
+  const binorm = new Vector3();
+  const norm = new Vector3();
+
+  for (let i = 0; i <= rings; i++) {
+    const prev = spine[Math.max(0, i - 1)].pos;
+    const next = spine[Math.min(rings, i + 1)].pos;
+    tangent.subVectors(next, prev).normalize();
+    upRef.set(0, 0, 1);
+    if (Math.abs(tangent.dot(upRef)) > 0.92) upRef.set(1, 0, 0);
+    binorm.crossVectors(tangent, upRef).normalize();
+    norm.crossVectors(binorm, tangent).normalize();
+
+    const { pos, r } = spine[i];
+    const t = i / rings;
+    for (let j = 0; j <= radial; j++) {
+      const a = (j / radial) * Math.PI * 2;
+      // Subtle cloth pleats along the cone length
+      const pleat = 1 + Math.sin(a * 5 + t * 2.4) * 0.045 * Math.sin(t * Math.PI);
+      const rad = r * pleat;
+      const ca = Math.cos(a) * rad;
+      const sa = Math.sin(a) * rad;
+      positions.push(
+        pos.x + binorm.x * ca + norm.x * sa,
+        pos.y + binorm.y * ca + norm.y * sa,
+        pos.z + binorm.z * ca + norm.z * sa,
+      );
+      uvs.push(j / radial, t);
+    }
+  }
+
+  const stride = radial + 1;
+  for (let i = 0; i < rings; i++) {
+    for (let j = 0; j < radial; j++) {
+      const a = i * stride + j;
+      const b = a + stride;
+      const c = a + 1;
+      const d = b + 1;
+      indices.push(a, b, c, c, b, d);
+    }
+  }
+
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return { geo, tip: spine[rings].pos.clone() };
+}
+
+/**
+ * Builds a realistic plush Christmas Santa Hat mounted on the Head bone:
+ * - Sculpted multi-puff shearling fur cuff
+ * - Curved drooping velvet cloth crown with pleats & dark comic outline
+ * - Multi-tuft fluffy pom-pom at the drooping tip
+ * - Festive holly leaf & crimson berry accent pin on the brim
+ */
+export function buildRealisticSantaHat(variant: 'classic' | 'emerald', gender: PlayerGender): Group {
+  const group = new Group();
+  group.name = '__santa_hat';
+
+  // Position naturally on the crown of the head (female head sits slightly lower/smaller than male)
+  const yBase = gender === 'female' ? 0.132 : 0.145;
+  const scaleAll = gender === 'female' ? 0.96 : 1.03;
+  group.position.set(0, yBase, -0.012);
+  group.rotation.x = -0.14;
+  group.scale.setScalar(scaleAll);
+
+  const inkMat = new MeshBasicMaterial({ color: 0x160e26, side: BackSide });
+  const velvetMat = new MeshStandardMaterial({
+    map: getVelvetTexture(variant),
+    roughness: 0.86,
+    metalness: 0.02,
+  });
+  const furMat = new MeshStandardMaterial({
+    map: getShearlingFurTexture(),
+    color: 0xffffff,
+    roughness: 0.96,
+    metalness: 0.0,
+  });
+  const goldTrimMat = new MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.45 });
+  const hollyLeafMat = new MeshStandardMaterial({ color: 0x15803d, roughness: 0.65 });
+  const hollyBerryMat = new MeshStandardMaterial({ color: 0xdc2626, roughness: 0.25 });
+
+  // 1. Curved drooping velvet cloth crown + dark outline
+  const { geo: crownGeo, tip } = buildCurvedSantaCrownGeo();
+  const crown = new Mesh(crownGeo, velvetMat);
+  crown.castShadow = true;
+  group.add(crown);
+  const crownOutline = new Mesh(crownGeo, inkMat);
+  crownOutline.scale.set(1.055, 1.04, 1.055);
+  group.add(crownOutline);
+
+  // 2. Thick inner fur band + 16 overlapping soft fur puffs for a genuinely plush cuff
+  const cuffCoreGeo = new TorusGeometry(0.118, 0.032, 10, 26);
+  const cuffCore = new Mesh(cuffCoreGeo, furMat);
+  cuffCore.rotation.x = Math.PI / 2;
+  cuffCore.scale.set(1.02, 1.08, 1.0);
+  cuffCore.castShadow = true;
+  group.add(cuffCore);
+  const cuffCoreOutline = new Mesh(cuffCoreGeo, inkMat);
+  cuffCoreOutline.rotation.x = Math.PI / 2;
+  cuffCoreOutline.scale.set(1.09, 1.15, 1.12);
+  group.add(cuffCoreOutline);
+
+  const puffGeo = new SphereGeometry(0.031, 8, 6);
+  const puffCount = 16;
+  for (let i = 0; i < puffCount; i++) {
+    const a = (i / puffCount) * Math.PI * 2;
+    const rx = 0.122 + (i % 2) * 0.006;
+    const rz = 0.129 + ((i + 1) % 2) * 0.006;
+    const puff = new Mesh(puffGeo, furMat);
+    puff.position.set(Math.cos(a) * rx, (i % 3 === 0 ? 0.007 : -0.004), Math.sin(a) * rz);
+    const ps = 0.88 + (i % 3) * 0.14;
+    puff.scale.set(ps, ps * 0.92, ps);
+    group.add(puff);
+  }
+
+  // Optional subtle metallic gold braid right above the fur cuff
+  const braid = new Mesh(new TorusGeometry(0.119, 0.007, 6, 28), goldTrimMat);
+  braid.rotation.x = Math.PI / 2;
+  braid.position.y = 0.028;
+  braid.scale.set(1.02, 1.07, 1);
+  group.add(braid);
+
+  // 3. Multi-tuft fluffy pom-pom at the drooping tip
+  const pomGroup = new Group();
+  pomGroup.position.copy(tip);
+  const pomCoreGeo = new SphereGeometry(0.042, 10, 8);
+  const pomCore = new Mesh(pomCoreGeo, furMat);
+  pomCore.castShadow = true;
+  pomGroup.add(pomCore);
+  const pomOut = new Mesh(pomCoreGeo, inkMat);
+  pomOut.scale.setScalar(1.16);
+  pomGroup.add(pomOut);
+  const tuftGeo = new SphereGeometry(0.024, 7, 6);
+  const tuftOffsets: [number, number, number][] = [
+    [0.024, 0.012, 0.012],
+    [-0.024, 0.01, -0.014],
+    [0.01, -0.024, 0.016],
+    [-0.012, -0.02, 0.02],
+    [0.018, 0.014, -0.022],
+    [-0.016, 0.022, 0.014],
+    [0, -0.014, -0.025],
+  ];
+  for (const [tx, ty, tz] of tuftOffsets) {
+    const tuft = new Mesh(tuftGeo, furMat);
+    tuft.position.set(tx, ty, tz);
+    pomGroup.add(tuft);
+  }
+  group.add(pomGroup);
+
+  // 4. Festive holly leaves + 3 red berries pinned on the front-left of the cuff
+  const pinGroup = new Group();
+  pinGroup.position.set(-0.088, 0.016, 0.105);
+  pinGroup.rotation.set(0.15, -0.58, 0.25);
+  const leafGeo = new SphereGeometry(0.018, 6, 5);
+  const leaf1 = new Mesh(leafGeo, hollyLeafMat);
+  leaf1.scale.set(1.6, 0.35, 0.72);
+  leaf1.position.set(-0.014, 0.004, 0);
+  leaf1.rotation.z = 0.45;
+  const leaf2 = new Mesh(leafGeo, hollyLeafMat);
+  leaf2.scale.set(1.6, 0.35, 0.72);
+  leaf2.position.set(0.014, -0.004, 0);
+  leaf2.rotation.z = -0.35;
+  pinGroup.add(leaf1, leaf2);
+  const berryGeo = new SphereGeometry(0.0075, 6, 5);
+  for (const [bx, by, bz] of [
+    [0, 0.006, 0.008],
+    [-0.008, -0.004, 0.008],
+    [0.008, -0.004, 0.008],
+  ] as const) {
+    const b = new Mesh(berryGeo, hollyBerryMat);
+    b.position.set(bx, by, bz);
+    pinGroup.add(b);
+  }
+  group.add(pinGroup);
+
+  return group;
+}
+
+export function disposeAttachmentGroup(group: Group): void {
+  const geos = new Set<Mesh['geometry']>();
+  const mats = new Set<Material>();
+  group.traverse((o) => {
+    if (o instanceof Mesh) {
+      geos.add(o.geometry);
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) mats.add(m);
+    }
+  });
+  for (const g of geos) g.dispose();
+  for (const m of mats) m.dispose();
+}
+
+export function disposeTextureSafe(tex?: Texture | null): void {
+  tex?.dispose();
+}

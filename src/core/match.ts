@@ -1,0 +1,1377 @@
+import type { ClipSpec, MotionKind, PlayerIntent, Team, Vec2 } from '../contracts';
+import type { StickGesture } from '../controllers/stick_gestures';
+import { clamp, createPlayer, stepPlayer, type PlayerState } from './simulation';
+import {
+  BLITZ_DEPTH_YARDS,
+  buildRouteWaypoints,
+  clampToZone,
+  detectRouteCuts,
+  FIELD_YARD,
+  getDefensePlan,
+  getOffensePlay,
+  OFFENSE_SLOTS,
+  pickAiDefense,
+  pickAiOffense,
+  zoneContainsPoint,
+  type DefensePlan,
+  type DefenseSlot,
+  type OffensePlaySpec,
+  type RouteCut,
+} from './playbook';
+import { computeReceiverOpenness, solvePassTrajectory, sweptFlagContact } from './passing';
+
+export const FIELD = { halfWidth: 13.35, halfLength: 29.75, goal: 21.25, yard: FIELD_YARD };
+
+/** Snappy high-tempo speed baseline (scaled cleanly with fast action cadence) */
+const SPEED = {
+  matchScale: 1.06,
+  defender: 5.65,
+  receiver: 6.2,
+  carrier: 5.75,
+} as const;
+
+/** Probabilities & flag radii tuned for crisp, responsive flag-pull efficiency. */
+export const STARS = [
+  { cooldown: 1.45, dive: 0, flagRadius: 1.28, oneHand: 0, fancy: 0, intercept: 0.04, breakup: 0.16 },
+  { cooldown: 1.15, dive: 0.35, flagRadius: 1.5, oneHand: 0.14, fancy: 0, intercept: 0.1, breakup: 0.3 },
+  { cooldown: 0.78, dive: 0.72, flagRadius: 1.72, oneHand: 0.36, fancy: 0.16, intercept: 0.18, breakup: 0.42 },
+] as const;
+
+/** Map defense player slot indices [0..4] to FF roles so index 0 is central LB/rusher (human default on defense). */
+export const DEF_SLOT_BY_INDEX: readonly DefenseSlot[] = ['LB', 'CB1', 'CB2', 'SS', 'FS'];
+
+type Phase = 'ready' | 'live' | 'flight' | 'dead' | 'over';
+interface Attempt {
+  player: number;
+  elapsed: number;
+  contact: number;
+  done: boolean;
+  dive: boolean;
+  direction: Vec2;
+}
+interface Flight {
+  from: { x: number; y: number; z: number };
+  to: { x: number; y: number; z: number };
+  elapsed: number;
+  duration: number;
+  arcHeight: number;
+  high: boolean;
+  charge: number;
+  target: number;
+  catchKind: MotionKind;
+  anticipated: boolean;
+  tested: Set<number>;
+}
+interface PendingPass {
+  target: number;
+  elapsed: number;
+  release: number;
+  charge: number;
+}
+interface RouteRuntime {
+  points: Vec2[];
+  index: number;
+  cuts: RouteCut[];
+  nextCut: number;
+  endPause: number;
+  exitDir: Vec2;
+}
+export interface MatchPlayer extends PlayerState {
+  gestureWindowUntil: number;
+  slot: number;
+  stars: 1 | 2 | 3;
+  evadeUntil: number;
+  duck: boolean;
+  duckClock: number;
+  recovery: number;
+  recoveryChaseUntil: number;
+  attempt?: Attempt;
+}
+
+export class MatchSimulation {
+  players: MatchPlayer[] = [];
+  phase: Phase = 'ready';
+  possession: Team = 'home';
+  controlled = 0;
+  down = 1;
+  los = 17;
+  firstDown = 0;
+  score = { home: 0, away: 0 };
+  half = 1;
+  clock = 90;
+  playClock = 0;
+  phaseClock = 0;
+  totalTime = 0;
+  lastResult = '';
+  message = '点按右摇杆开球';
+  lastAction = '';
+  owner: number | null = 0;
+  ball = { x: 0, y: 1, z: 0 };
+  flight?: Flight;
+  pendingPass?: PendingPass;
+  passed = false;
+  extra = false;
+  playSerial = 0;
+
+  // FF Playbook, RB handoff, Close Press & Deep Defense state
+  userOffensePlayId = 'mesh';
+  userDefensePlanId = 'cover2';
+  autoPlay = false;
+  activeOffensePlay: OffensePlaySpec = getOffensePlay('mesh');
+  activeDefensePlan: DefensePlan = getDefensePlan('cover2');
+  closePressDefense = true;
+  rbExchangeRadius = 1.25;
+  handoffDone = false;
+  rbTask: 'none' | 'approach' | 'carrying' | 'cancelled' = 'none';
+  rbIndex = -1;
+  snapElapsed = 0;
+
+  private routes = new Map<number, RouteRuntime>();
+  private flightGoals = new Map<number, Vec2>();
+  private flightAssignWait = 0;
+  private rbLaneUntil = 0;
+  private rbLane: Vec2 = { x: 0, z: -1 };
+  private rbFeintWait = 0;
+  private resultApplied = false;
+  private rng: number;
+  private returning = false;
+  private halfPending = false;
+  private aiPassAt = 2.3;
+  private aiIntents: PlayerIntent[] = Array.from({ length: 10 }, () => ({ move: { x: 0, z: 0 }, sprint: true }));
+
+  constructor(readonly specs: ReadonlyMap<MotionKind, ClipSpec>, seed = 20261206) {
+    this.rng = seed;
+    for (let i = 0; i < 10; i++) {
+      const p = createPlayer(String(i), i < 5 ? 'home' : 'away', 0, 0);
+      this.players.push({
+        ...p,
+        bounds: { x: FIELD.halfWidth + 0.7, z: FIELD.halfLength + 0.7 },
+        gestureWindowUntil: 0,
+        slot: i % 5,
+        stars: (i % 5 === 0 ? 3 : (i % 3) + 1) as 1 | 2 | 3,
+        evadeUntil: 0,
+        duck: false,
+        duckClock: 0,
+        recovery: 0,
+        recoveryChaseUntil: -1,
+      });
+    }
+    this.lineup();
+  }
+
+  setOffensePlay(id: string): void {
+    this.userOffensePlayId = getOffensePlay(id).id;
+    if (this.phase === 'ready' && this.possession === 'home') this.lineup();
+  }
+
+  setAutoPlay(enabled: boolean): void {
+    this.autoPlay = enabled;
+    if (enabled && this.phase === 'ready') {
+      this.lineup();
+      this.message = '自动比赛已开启 · AI 战术托管中';
+    } else if (!enabled && this.phase === 'ready') {
+      this.message = this.possession === 'home' ? '已切回手动 · 点按右摇杆开球' : `已切回手动 · ${this.activeDefensePlan.name}`;
+    }
+  }
+
+  setDefensePlan(id: string): void {
+    this.userDefensePlanId = getDefensePlan(id).id;
+    if (this.phase === 'ready' && this.possession === 'away') this.lineup();
+  }
+
+  direction(team: Team = this.possession): number {
+    return (team === 'home' ? -1 : 1) * (this.half === 1 ? 1 : -1);
+  }
+  get offenseBase(): number {
+    return this.possession === 'home' ? 0 : 5;
+  }
+  get defenseBase(): number {
+    return this.possession === 'home' ? 5 : 0;
+  }
+  get quarterback(): number {
+    return this.offenseBase;
+  }
+  get distanceYards(): number {
+    return Math.max(0, ((this.firstDown - this.los) * this.direction()) / FIELD.yard);
+  }
+
+  private random(): number {
+    this.rng ^= this.rng << 13;
+    this.rng ^= this.rng >>> 17;
+    this.rng ^= this.rng << 5;
+    return (this.rng >>> 0) / 4294967296;
+  }
+
+  private visual(p: MatchPlayer, kind: MotionKind): void {
+    if (this.specs.has(kind)) p.visual = { kind, elapsed: 0, serial: ++p.actionSerial };
+  }
+
+  private lineup(): void {
+    const d = this.direction(),
+      off = this.offenseBase,
+      def = this.defenseBase;
+    this.phase = 'ready';
+    this.phaseClock = 0;
+    this.playClock = 0;
+    this.snapElapsed = 0;
+    this.owner = off;
+    this.flight = undefined;
+    this.pendingPass = undefined;
+    this.passed = false;
+    this.returning = false;
+    this.resultApplied = false;
+    this.handoffDone = false;
+    this.flightGoals.clear();
+    this.flightAssignWait = 0;
+    this.rbLaneUntil = 0;
+    this.rbFeintWait = 0;
+    this.playSerial++;
+    this.aiPassAt = 1.65 + this.random() * 1.25;
+
+    // Respect user-selected play; when Auto Match is enabled, AI picks both offense & defense plays automatically!
+    if (this.autoPlay && this.possession === 'home') {
+      const picked = pickAiOffense(() => this.random());
+      this.userOffensePlayId = picked.id;
+      this.activeOffensePlay = picked;
+    } else {
+      this.activeOffensePlay = this.possession === 'home' ? getOffensePlay(this.userOffensePlayId) : pickAiOffense(() => this.random());
+    }
+    if (this.autoPlay && this.possession === 'away') {
+      const picked = pickAiDefense(() => this.random());
+      this.userDefensePlanId = picked.id;
+      this.activeDefensePlan = picked;
+    } else {
+      this.activeDefensePlan = this.possession === 'away' ? getDefensePlan(this.userDefensePlanId) : pickAiDefense(() => this.random());
+    }
+
+    this.rbIndex =
+      this.activeOffensePlay.kind === 'run' && this.activeOffensePlay.rbSlot
+        ? off + OFFENSE_SLOTS.indexOf(this.activeOffensePlay.rbSlot)
+        : -1;
+    this.rbTask = this.rbIndex >= 0 ? 'approach' : 'none';
+    this.rbLane = { x: 0, z: d };
+
+    this.routes.clear();
+    for (let i = 0; i < 10; i++) {
+      const p = this.players[i],
+        attack = i >= off && i < off + 5,
+        s = p.slot;
+      if (attack) {
+        const slotName = OFFENSE_SLOTS[s];
+        const spot = this.activeOffensePlay.formation[slotName];
+        p.position.x = clamp(spot.x * (d < 0 ? 1 : -1), -FIELD.halfWidth + 0.7, FIELD.halfWidth - 0.7);
+        const rawDz = s === 0 ? -2.6 : Math.min(spot.dz, -0.25) * FIELD.yard;
+        p.position.z = clamp(this.los + d * rawDz, -FIELD.halfLength + 0.6, FIELD.halfLength - 0.6);
+        p.yaw = d < 0 ? Math.PI : 0;
+        p.role = 'runner';
+        p.maxSpeed = (s === 0 ? SPEED.carrier : SPEED.receiver) * SPEED.matchScale;
+      } else {
+        const defSlot = DEF_SLOT_BY_INDEX[s];
+        const start = this.activeDefensePlan.starts[defSlot];
+        const isBlitz = this.activeDefensePlan.blitzers.includes(defSlot) || s === 0;
+        const depthYards = isBlitz ? Math.max(BLITZ_DEPTH_YARDS, start[1]) : Math.max(1.2, start[1]);
+        p.position.x = clamp(start[0] * (d < 0 ? 1 : -1), -FIELD.halfWidth + 0.7, FIELD.halfWidth - 0.7);
+        p.position.z = clamp(this.los + d * depthYards * FIELD.yard, -FIELD.halfLength + 0.6, FIELD.halfLength - 0.6);
+        p.yaw = d < 0 ? 0 : Math.PI;
+        p.role = s === 0 ? 'rusher' : 'runner';
+        p.maxSpeed = SPEED.defender * SPEED.matchScale;
+      }
+      p.velocity.x = p.velocity.z = p.speed = p.turn = 0;
+      p.yawRate = p.longitudinalAccel = 0;
+      p.action = undefined;
+      p.visual = undefined;
+      p.cooldown = 0;
+      p.attempt = undefined;
+      p.duck = false;
+      p.duckClock = 0;
+      p.recovery = 0;
+      p.recoveryChase = false;
+      p.recoveryChaseUntil = -1;
+      p.defenseBackpedal = false;
+      p.defenseFacing = d < 0 ? 0 : Math.PI;
+      p.staggerTimer = 0;
+      p.lookTarget = undefined;
+      p.routeBurstUntil = 0;
+      p.lookbackUntil = 0;
+      p.gestureWindowUntil = 0;
+      p.hardStopping = false;
+      p.reverseBraking = false;
+      p.overshootTimer = 0;
+      p.overshootCooldown = 0;
+      p.plantRemaining = 0;
+      p.focusDistance = Infinity;
+      p.movementPhase = 'idle';
+      // Authentic pre-snap athletic stances from motion_lab.tscn (WR 2-point & DB ready stance!)
+      p.motion = attack ? (s >= 2 ? 'wr_stance' : 'idle') : 'cb_stance';
+      p.lastIntentYaw = p.yaw;
+    }
+
+    // Build FF route waypoints & cache RouteCutDetector results per receiver (slots 1..4)
+    for (let s = 1; s <= 4; s++) {
+      const idx = off + s;
+      const slotName = OFFENSE_SLOTS[s] as 'C' | 'X' | 'Y' | 'Z';
+      const routeId = this.activeOffensePlay.routes[slotName];
+      const start = { ...this.players[idx].position };
+      const points = buildRouteWaypoints(routeId, start, d, FIELD.halfLength - 0.5, d < 0 ? -1 : 1);
+      const cuts = detectRouteCuts(start, points);
+      const last = points[points.length - 1] ?? start;
+      const prev = points.length > 1 ? points[points.length - 2] : start;
+      const ex = last.x - prev.x;
+      const ez = last.z - prev.z;
+      const el = Math.hypot(ex, ez);
+      this.routes.set(idx, {
+        points,
+        index: 0,
+        cuts,
+        nextCut: 0,
+        endPause: 0,
+        exitDir: el > 0.1 ? { x: ex / el, z: ez / el } : { x: 0, z: d },
+      });
+    }
+
+    this.controlled = this.possession === 'home' ? off : def;
+    this.message =
+      this.possession === 'home'
+        ? this.rbTask === 'approach'
+          ? `点按右摇杆开球 · ${this.activeOffensePlay.name}`
+          : '点按右摇杆开球'
+        : `防守 · ${this.activeDefensePlan.name}`;
+    this.updateHeldBall();
+  }
+
+  /** Returns authentic waypoint polyline for slot 1..4 (used for pre-snap route preview) */
+  routeWaypoints(slot: number): Vec2[] {
+    const idx = this.offenseBase + slot;
+    const player = this.players[idx];
+    const rt = this.routes.get(idx);
+    if (!player || !rt) return [];
+    return [{ ...player.position }, ...rt.points];
+  }
+
+  /** Sample point along slot 1..4's authentic FF route by time (preserves MatchGame/legacy API) */
+  routePoint(slot: number, time: number): Vec2 {
+    const poly = this.routeWaypoints(slot);
+    if (poly.length < 2) return poly[0] ?? { x: 0, z: this.los };
+    let dist = Math.max(0, time * 5.2);
+    for (let i = 1; i < poly.length; i++) {
+      const a = poly[i - 1],
+        b = poly[i];
+      const seg = Math.hypot(b.x - a.x, b.z - a.z);
+      if (seg > 0.001 && dist <= seg) {
+        const t = dist / seg;
+        return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+      }
+      dist -= seg;
+    }
+    return poly[poly.length - 1];
+  }
+
+  /** FF 0.3.5 pass-window openness score in [0, 1] (>= 0.6 = wide open!) */
+  receiverOpenness(id: number): number {
+    if (id < this.offenseBase + 1 || id >= this.offenseBase + 5) return 0;
+    const qb = this.players[this.quarterback];
+    const r = this.players[id];
+    const defenders = this.players.slice(this.defenseBase, this.defenseBase + 5);
+    return computeReceiverOpenness(qb.position, r.position, defenders, this.totalTime < r.lookbackUntil);
+  }
+
+  snap(): boolean {
+    if (this.phase !== 'ready') return false;
+    this.phase = 'live';
+    this.phaseClock = 0;
+    this.snapElapsed = 0;
+    this.message =
+      this.possession === 'home'
+        ? this.rbTask === 'approach'
+          ? 'RB 自动靠近交递 · 也可提前传球'
+          : '点击队友头顶标志传球（长按平快球）'
+        : '锁定 QB · 右摇杆滑动拔旗';
+    this.visual(this.players[this.offenseBase + 1], 'snap');
+    return true;
+  }
+
+  select(id: number): void {
+    if (this.possession !== 'home' && id >= 0 && id < 5) this.controlled = id;
+  }
+
+  eligible(id: number): boolean {
+    return (
+      this.phase === 'live' &&
+      this.possession === 'home' &&
+      this.owner === this.quarterback &&
+      !this.pendingPass &&
+      !this.passed &&
+      id > this.offenseBase &&
+      id < this.offenseBase + 5 &&
+      (this.players[this.quarterback].position.z - this.los) * this.direction() <= 0.1
+    );
+  }
+
+  requestPass(id: number, ai = false, charge = 0.45): boolean {
+    if (this.phase !== 'live' || this.owner !== this.quarterback || this.pendingPass || this.passed || id <= this.offenseBase || id >= this.offenseBase + 5)
+      return false;
+    const qb = this.players[this.quarterback],
+      target = this.players[id];
+    if ((qb.position.z - this.los) * this.direction() > 0.1) {
+      if (!ai) this.message = '已越过开球线，不能向前传球';
+      return false;
+    }
+    // FF RB Rule: committing a pass immediately cancels pending RB handoff!
+    if (this.rbTask === 'approach') this.rbTask = 'cancelled';
+    qb.yaw = Math.atan2(target.position.x - qb.position.x, target.position.z - qb.position.z);
+    qb.action = undefined;
+    const c = clamp(charge, 0, 1);
+    const throwClip: MotionKind =
+      c >= 0.55 && this.specs.has('quick_pass')
+        ? 'quick_pass'
+        : c <= 0.25 && this.specs.has('lob_pass')
+          ? 'lob_pass'
+          : 'pass';
+    this.visual(qb, throwClip);
+    // Snappy QB release: 0.40s bullet, 0.44s quick-tap lob, 0.72s medium pass (faster than raw 1.033s clip)
+    this.pendingPass = {
+      target: id,
+      elapsed: 0,
+      release: c >= 0.55 ? 0.4 : c <= 0.25 ? 0.44 : 0.72,
+      charge: c,
+    };
+    this.message = c >= 0.6 ? '平快传球' : c <= 0.2 ? '吊高传球' : '传球';
+    return true;
+  }
+
+  private releasePass(): void {
+    const pending = this.pendingPass!;
+    if (this.owner !== this.quarterback) {
+      this.pendingPass = undefined;
+      return;
+    }
+    const qb = this.players[this.quarterback],
+      r = this.players[pending.target];
+    const start = { x: qb.position.x + Math.sin(qb.yaw) * 0.35, z: qb.position.z + Math.cos(qb.yaw) * 0.35 };
+    const solved = solvePassTrajectory(start, r.position, r.velocity, pending.charge, {
+      x: FIELD.halfWidth - 0.4,
+      z: FIELD.halfLength - 0.5,
+    });
+    this.flight = {
+      from: { x: start.x, y: 1.48, z: start.z },
+      to: { x: solved.target.x, y: solved.high ? 1.55 : 1.22, z: solved.target.z },
+      elapsed: 0,
+      duration: solved.duration,
+      arcHeight: solved.arcHeight,
+      high: solved.high,
+      charge: solved.charge,
+      target: pending.target,
+      catchKind: this.catchKind(r, solved.high, solved.charge >= 0.55),
+      anticipated: false,
+      tested: new Set(),
+    };
+    this.owner = null;
+    this.pendingPass = undefined;
+    this.passed = true;
+    this.phase = 'flight';
+    this.flightAssignWait = 0;
+  }
+
+  gesture(g: StickGesture): void {
+    if (g === 'duck_end') {
+      this.players[this.controlled].duck = false;
+      return;
+    }
+    if (this.phase === 'over') {
+      if (g === 'tap') this.restart();
+      return;
+    }
+    if (this.phase === 'dead') {
+      if (g === 'tap') this.nextPlay();
+      return;
+    }
+    if (this.phase === 'ready') {
+      if (g === 'tap') this.snap();
+      return;
+    }
+    const p = this.players[this.controlled];
+    if (p.recovery > 0) return;
+    if (this.owner !== this.controlled) {
+      if (p.team !== this.possession && ['left', 'right', 'up', 'down', 'left_left', 'right_right', 'left_right', 'right_left', 'tap'].includes(g))
+        this.attemptFlag(this.controlled, g);
+      return;
+    }
+    const paired = ['left_left', 'right_right', 'left_right', 'right_left'].includes(g),
+      chain = paired && p.gestureWindowUntil > this.totalTime;
+    if ((p.cooldown > 0 && !chain) || this.pendingPass) return;
+    if (paired) p.gestureWindowUntil = 0;
+    else if (g === 'left' || g === 'right') p.gestureWindowUntil = this.totalTime + 0.38;
+    const tier = STARS[p.stars - 1];
+    let kind: MotionKind | undefined;
+    let skill: 'cut_left' | 'cut_right' | 'juke' | undefined;
+    if (g === 'left') {
+      kind = 'spin_left';
+      this.lastAction = '转髋';
+    }
+    if (g === 'right') {
+      kind = 'spin_right';
+      this.lastAction = '转髋';
+    }
+    if (g === 'left_left') {
+      kind = 'juke';
+      this.lastAction = '左侧跳';
+    }
+    if (g === 'right_right') {
+      kind = 'hop_right';
+      this.lastAction = '右侧跳';
+    }
+    if (g === 'circle_ccw' || g === 'circle_cw') {
+      this.message = '完整旋转暂跳过，后续补充';
+      return;
+    }
+    if (g === 'left_right' || g === 'right_left') {
+      if (p.stars < 2) {
+        this.message = '连续晃动需要 2 星';
+        return;
+      }
+      skill = g === 'left_right' ? 'cut_right' : 'cut_left';
+      this.lastAction = g === 'left_right' ? '左晃右突' : '右晃左突';
+    }
+    if (g === 'down') {
+      if (p.stars < 2) {
+        this.message = '急停需要 2 星';
+        return;
+      }
+      p.hardStopping = true;
+      this.lastAction = '急停';
+    }
+    if (g === 'duck_start') {
+      if (p.stars < 3) {
+        this.message = '鸭子步需要 3 星';
+        return;
+      }
+      p.duck = true;
+      p.duckClock = 0;
+      kind = 'duck';
+      this.lastAction = '鸭子步';
+    }
+    if (g === 'up_up' || g === 'down_down') {
+      this.message = p.stars < 2 ? '此动作需要 2 星' : '伸手 / 放地：尚缺已确认动画，本版未开放';
+      return;
+    }
+    if (g === 'up') {
+      this.message = p.slot === 0 ? 'QB 滑铲：尚缺已确认动画，本版未开放' : '上滑为 QB 专属滑铲';
+      return;
+    }
+    if (kind || skill || g === 'down') {
+      p.cooldown = tier.cooldown;
+      p.evadeUntil = this.totalTime + (p.duck ? 2 : 0.65);
+      if (kind) {
+        if (kind === 'juke' || kind === 'hop_right' || kind === 'spin_left' || kind === 'spin_right')
+          p.action = { kind, elapsed: 0, startYaw: p.yaw, origin: { ...p.position }, serial: ++p.actionSerial };
+        else this.visual(p, kind);
+      }
+      if (skill) {
+        p.action = { kind: skill, elapsed: 0, startYaw: p.yaw, origin: { ...p.position }, serial: ++p.actionSerial };
+      }
+      this.message = this.lastAction;
+    }
+  }
+
+  private attemptFlag(id: number, g: StickGesture = 'up'): void {
+    const p = this.players[id];
+    if (p.cooldown > 0 || p.recovery > 0 || p.attempt || p.staggerTimer > 0) return;
+    const tier = STARS[p.stars - 1],
+      dive = this.random() < tier.dive,
+      screen = this.direction('home') < 0 ? 1 : -1;
+    let direction = { x: Math.sin(p.yaw), z: Math.cos(p.yaw) };
+    if (p.role !== 'rusher')
+      direction = g.startsWith('left')
+        ? { x: -screen, z: 0 }
+        : g.startsWith('right')
+          ? { x: screen, z: 0 }
+          : g === 'down'
+            ? { x: 0, z: screen }
+            : { x: 0, z: -screen };
+    p.yaw = Math.atan2(direction.x, direction.z);
+    p.cooldown = tier.cooldown;
+    if (dive) {
+      p.action = { kind: 'dive', elapsed: 0, startYaw: p.yaw, origin: { ...p.position }, serial: ++p.actionSerial };
+      p.visual = undefined;
+    } else this.visual(p, 'flag');
+    // Snappy flag-pull contact timing for high pull efficiency (0.30s reach / 0.38s dive)
+    const contact = dive ? 0.38 : 0.3;
+    p.attempt = { player: id, elapsed: 0, contact, done: false, dive, direction };
+  }
+
+  private contact(a: Attempt): void {
+    if (a.done) return;
+    a.done = true;
+    if (this.owner === null || this.phase !== 'live') return;
+    const p = this.players[a.player],
+      carrier = this.players[this.owner];
+    if (p.team === carrier.team) return;
+    const dx = carrier.position.x - p.position.x,
+      dz = carrier.position.z - p.position.z,
+      distance = Math.hypot(dx, dz),
+      radius = STARS[p.stars - 1].flagRadius + (a.dive ? 0.75 : 0),
+      dot = distance > 0.01 ? (dx * a.direction.x + dz * a.direction.z) / distance : 1;
+    const relVel = { x: carrier.velocity.x - p.velocity.x, z: carrier.velocity.z - p.velocity.z };
+    const hit = dot > -0.25 && (distance <= radius || sweptFlagContact({ x: dx, z: dz }, relVel, radius, 1 / 60, 0.1));
+    if (hit) {
+      const evaded = carrier.evadeUntil > this.totalTime && this.random() < (carrier.duck ? 0.92 : 0.78);
+      if (!evaded) {
+        this.endPlay('拔旗', carrier.position.z);
+      } else {
+        // 44047200 Ankle-Breaker reaction: whiffed defender briefly stumbles!
+        p.staggerTimer = 0.65;
+        this.message = '躲过拔旗';
+      }
+    }
+  }
+
+  private catchKind(p: MatchPlayer, high = false, bullet = false): MotionKind {
+    const tier = STARS[p.stars - 1],
+      roll = this.random();
+    if (high && roll < 0.45 + tier.fancy) return 'jump_catch';
+    if (bullet && this.specs.has('low_catch') && roll < 0.45) return 'low_catch';
+    return roll < tier.fancy ? 'jump_catch' : roll < tier.fancy + tier.oneHand ? 'one_hand' : 'catch';
+  }
+
+  private catchBall(id: number, interception = false): void {
+    const p = this.players[id],
+      kind: MotionKind = !interception && this.flight?.target === id ? this.flight.catchKind : this.catchKind(p, this.flight?.high);
+    if (p.visual?.kind !== kind) this.visual(p, kind);
+    this.flight = undefined;
+    this.owner = id;
+    this.phase = 'live';
+    this.controlled = p.team === 'home' ? id : this.controlled;
+    p.maxSpeed = SPEED.carrier * SPEED.matchScale;
+    this.message = interception ? '抄截 · 回攻' : kind === 'one_hand' ? '单手接球' : kind === 'jump_catch' ? '花式接球' : '接球成功';
+    if (interception) {
+      this.returning = true;
+      this.possession = p.team;
+      this.pendingPass = undefined;
+      this.passed = true;
+      this.extra = false;
+      this.firstDown = this.direction() * FIELD.goal;
+      for (const q of this.players) {
+        q.role = 'runner';
+        q.defenseBackpedal = false;
+        q.recoveryChase = false;
+      }
+    }
+    this.updateHeldBall();
+  }
+
+  private updateFlightDefenseAssignments(): void {
+    if (!this.flight) return;
+    this.flightGoals.clear();
+    const d = this.direction();
+    const land = this.flight.to;
+    const remaining = Math.max(0.08, this.flight.duration - this.flight.elapsed);
+    const candidates: number[] = [];
+    for (let i = this.defenseBase; i < this.defenseBase + 5; i++) {
+      const p = this.players[i];
+      if (i === this.controlled && p.team === 'home') continue;
+      if (p.recovery > 0 || p.action?.kind === 'dive') continue;
+      candidates.push(i);
+    }
+    if (!candidates.length) return;
+    candidates.sort(
+      (a, b) =>
+        Math.hypot(this.players[a].position.x - land.x, this.players[a].position.z - land.z) -
+        Math.hypot(this.players[b].position.x - land.x, this.players[b].position.z - land.z),
+    );
+    // Primary Pass Breaker undercuts the throw lane (-0.65m) if reachable
+    const breaker = candidates.shift()!;
+    const tx = land.x - this.flight.from.x,
+      tz = land.z - this.flight.from.z,
+      tl = Math.max(0.01, Math.hypot(tx, tz));
+    const lane = { x: land.x - (tx / tl) * 0.65, z: land.z - (tz / tl) * 0.65 };
+    const breakerDist = Math.hypot(this.players[breaker].position.x - lane.x, this.players[breaker].position.z - lane.z);
+    this.flightGoals.set(breaker, breakerDist < (this.players[breaker].maxSpeed ?? 5.4) * remaining + 0.7 ? lane : { x: land.x, z: land.z });
+
+    // Deepest remaining defender takes +3.0m over-the-top safety cap
+    if (candidates.length) {
+      candidates.sort((a, b) => this.players[b].position.z * d - this.players[a].position.z * d);
+      const safety = candidates[0];
+      this.flightGoals.set(safety, {
+        x: clamp(land.x, -FIELD.halfWidth + 0.8, FIELD.halfWidth - 0.8),
+        z: clamp(land.z + d * 3.0, -FIELD.halfLength + 0.8, FIELD.halfLength - 0.8),
+      });
+    }
+  }
+
+  private advanceFlight(dt: number): void {
+    const f = this.flight!;
+    f.elapsed += dt;
+    this.flightAssignWait -= dt;
+    if (this.flightAssignWait <= 0) {
+      this.flightAssignWait = 0.15;
+      this.updateFlightDefenseAssignments();
+    }
+
+    const event = this.specs.get(f.catchKind)?.event_seconds ?? 0.15;
+    if (!f.anticipated && f.duration - f.elapsed <= event + 0.04) {
+      f.anticipated = true;
+      const p = this.players[f.target];
+      this.visual(p, f.catchKind);
+      if (p.visual) p.visual.elapsed = Math.max(0, event - (f.duration - f.elapsed));
+    }
+    const t = clamp(f.elapsed / f.duration, 0, 1);
+    this.ball.x = f.from.x + (f.to.x - f.from.x) * t;
+    this.ball.z = f.from.z + (f.to.z - f.from.z) * t;
+    this.ball.y = f.from.y + (f.to.y - f.from.y) * t + Math.sin(t * Math.PI) * f.arcHeight;
+
+    // FF 0.3.3/0.3.4: High reachable defenders also jump-contest; high lob clears mid-arc underneath coverage
+    const maxContestY = f.high ? 2.55 : 2.25;
+    if (t > 0.42 && this.ball.y < maxContestY) {
+      for (let i = this.defenseBase; i < this.defenseBase + 5; i++) {
+        const p = this.players[i],
+          distance = Math.hypot(p.position.x - this.ball.x, p.position.z - this.ball.z);
+        if (distance > 1.22 || f.tested.has(i)) continue;
+        f.tested.add(i);
+        const tier = STARS[p.stars - 1],
+          rush = p.slot === 0,
+          intercept = rush ? [0, 0, 0.006][p.stars - 1] : tier.intercept,
+          breakup = rush ? [0.015, 0.12, 0.27][p.stars - 1] : tier.breakup,
+          roll = this.random();
+        if (f.high && this.ball.y > 1.65) this.visual(p, 'jump_catch');
+        if (roll < intercept) {
+          this.catchBall(i, true);
+          if (rush) this.message = '破坏传球后接回 · 回攻';
+          return;
+        }
+        if (roll < intercept + breakup) {
+          this.visual(p, 'jump_catch');
+          this.endPlay('破坏传球', this.los, false);
+          return;
+        }
+      }
+    }
+    if (t >= 1) {
+      const p = this.players[f.target];
+      if (Math.hypot(p.position.x - this.ball.x, p.position.z - this.ball.z) < 2.25) this.catchBall(f.target);
+      else this.endPlay('传球未完成', this.los, false);
+    }
+  }
+
+  /** FF RB 5-lane runner AI (_drive_rb_lane): 0.18s re-eval, 5m lookahead, 0.4s defender prediction, auto-juke/duck */
+  private driveRbCarrier(i: number, out: PlayerIntent): void {
+    const runner = this.players[i],
+      d = this.direction();
+    if (this.totalTime >= this.rbLaneUntil) {
+      this.rbLaneUntil = this.totalTime + 0.18;
+      let best = -Infinity;
+      for (const lateral of [-0.85, -0.45, 0, 0.45, 0.85]) {
+        const len = Math.hypot(lateral, d);
+        const dirX = lateral / len,
+          dirZ = d / len;
+        const endX = runner.position.x + dirX * 5.0;
+        const endZ = runner.position.z + dirZ * 5.0;
+        if (Math.abs(endX) > FIELD.halfWidth - 0.7) continue;
+        let clearance = 12.0;
+        for (let k = this.defenseBase; k < this.defenseBase + 5; k++) {
+          const def = this.players[k];
+          const px = def.position.x + def.velocity.x * 0.4;
+          const pz = def.position.z + def.velocity.z * 0.4;
+          const sx = endX - runner.position.x,
+            sz = endZ - runner.position.z;
+          const segSq = sx * sx + sz * sz;
+          const u = segSq > 0.001 ? clamp(((px - runner.position.x) * sx + (pz - runner.position.z) * sz) / segSq, 0, 1) : 0;
+          const gap = Math.hypot(px - (runner.position.x + sx * u), pz - (runner.position.z + sz * u));
+          if (gap < clearance) clearance = gap;
+        }
+        const score = Math.min(clearance, 4.0) * 1.5 + dirZ * d * 2.0 + (dirX * this.rbLane.x + dirZ * this.rbLane.z) * 0.3;
+        if (score > best) {
+          best = score;
+          this.rbLane = { x: dirX, z: dirZ };
+        }
+      }
+    }
+    out.move.x = this.rbLane.x;
+    out.move.z = this.rbLane.z;
+
+    if (this.totalTime < this.rbFeintWait || runner.action || runner.cooldown > 0) return;
+    let nearest: MatchPlayer | undefined;
+    let gap = 3.0;
+    for (let k = this.defenseBase; k < this.defenseBase + 5; k++) {
+      const def = this.players[k];
+      const dist = Math.hypot(def.position.x - runner.position.x, def.position.z - runner.position.z);
+      if (dist < gap) {
+        gap = dist;
+        nearest = def;
+      }
+    }
+    if (!nearest) return;
+    const tier = STARS[runner.stars - 1];
+    if (gap < 1.65 && runner.stars >= 3 && this.random() < 0.45) {
+      runner.duck = true;
+      runner.duckClock = 0;
+      runner.cooldown = tier.cooldown;
+      runner.evadeUntil = this.totalTime + 1.6;
+      this.visual(runner, 'duck');
+      this.rbFeintWait = this.totalTime + 0.9;
+    } else {
+      const kind = nearest.position.x > runner.position.x ? 'juke' : 'hop_right';
+      runner.action = { kind, elapsed: 0, startYaw: runner.yaw, origin: { ...runner.position }, serial: ++runner.actionSerial };
+      runner.cooldown = tier.cooldown;
+      runner.evadeUntil = this.totalTime + 0.65;
+      this.rbFeintWait = this.totalTime + 0.85;
+    }
+  }
+
+  private defenderBeaten(defender: MatchPlayer): boolean {
+    const d = this.direction();
+    if (this.phase === 'flight' && this.flight && (this.flight.to.z - defender.position.z) * d > 0.8) return true;
+    for (let k = this.offenseBase + 1; k < this.offenseBase + 5; k++) {
+      const rec = this.players[k];
+      if (k === this.owner) continue;
+      if (Math.abs(rec.position.x - defender.position.x) < 4.5 && (rec.position.z - defender.position.z) * d > 0.8) return true;
+    }
+    return false;
+  }
+
+  private ai(i: number, out: PlayerIntent, dt: number): void {
+    const p = this.players[i],
+      d = this.direction(),
+      attack = p.team === this.possession;
+    out.move.x = out.move.z = 0;
+    out.faceTarget = undefined;
+    out.skill = undefined;
+    out.brake = false;
+    out.sprint = true;
+    p.defenseBackpedal = false;
+    p.recoveryChase = false;
+    p.lookTarget = undefined;
+
+    let target: Vec2 | undefined;
+
+    if (attack) {
+      if (this.owner === i) {
+        if (i === this.quarterback && !this.passed) {
+          // QB pocket scan & smart openness-based read
+          target = { x: Math.sin(this.playClock * 1.4) * 1.1, z: this.los - d * 2.75 };
+          if (this.rbTask === 'approach') {
+            // Wait up to 1.4s for RB handoff before passing
+            if (this.playClock > 1.8 && !this.pendingPass) this.rbTask = 'cancelled';
+          } else if (this.playClock > this.aiPassAt && !this.pendingPass) {
+            let best = this.offenseBase + 2,
+              bestScore = -Infinity;
+            for (let j = this.offenseBase + 1; j < this.offenseBase + 5; j++) {
+              const score = this.receiverOpenness(j);
+              if (score > bestScore) {
+                bestScore = score;
+                best = j;
+              }
+            }
+            const dist = Math.hypot(this.players[best].position.x - p.position.x, this.players[best].position.z - p.position.z);
+            const aiCharge = dist > 16 ? 0.15 : 0.72; // Lob deep, bullet short!
+            this.requestPass(best, true, aiCharge);
+          }
+        } else if (i === this.rbIndex && this.rbTask === 'carrying') {
+          this.driveRbCarrier(i, out);
+          return;
+        } else {
+          target = { x: clamp(p.position.x + Math.sin(this.totalTime + i) * 3, -11.5, 11.5), z: d * (FIELD.goal + 2) };
+        }
+      } else if (i === this.rbIndex && this.rbTask === 'approach') {
+        // RB approaches initial ball holder (QB) for 1.25m handoff
+        const holder = this.owner !== null ? this.players[this.owner] : this.players[this.quarterback];
+        target = { x: holder.position.x, z: holder.position.z };
+      } else if (i === this.rbIndex && this.rbTask === 'cancelled') {
+        // FF RB rule: cancelled handoff stops cleanly, does not steal pass
+        out.brake = true;
+        return;
+      } else if (p.slot > 0) {
+        if (this.flight?.target === i) {
+          // Track airborne ball & look at ball (44047200 LookAt IK)
+          p.lookTarget = { x: this.ball.x, z: this.ball.z };
+          target = { x: this.flight.to.x, z: this.flight.to.z };
+        } else {
+          const rt = this.routes.get(i);
+          if (rt) {
+            while (rt.index < rt.points.length) {
+              const wp = rt.points[rt.index];
+              if (Math.hypot(wp.x - p.position.x, wp.z - p.position.z) < 0.95) rt.index++;
+              else break;
+            }
+            // FF 0.3.5 RouteCutDetector: trigger single plant + 0.40s burst + 1.0s lookback on sharp >=30° cuts
+            if (rt.nextCut < rt.cuts.length) {
+              const cut = rt.cuts[rt.nextCut];
+              if (Math.hypot(cut.position.x - p.position.x, cut.position.z - p.position.z) < 0.95) {
+                rt.nextCut++;
+                p.routeBurstUntil = this.totalTime + 0.4;
+                p.lookbackUntil = this.totalTime + 1.0;
+                p.plantRemaining = 0.09;
+                p.plantSpeed = Math.max(1.8, p.speed * 0.52);
+              }
+            }
+            if (rt.index < rt.points.length) {
+              target = rt.points[rt.index];
+            } else if (rt.endPause < 0.5) {
+              // FF 0.3.3/0.3.5: 0.5s pause at route end looking back at QB, then extend!
+              rt.endPause += dt;
+              p.lookTarget = { ...this.players[this.quarterback].position };
+              out.brake = true;
+              return;
+            } else {
+              // Extend along exit direction into open field
+              p.lookTarget = { ...this.players[this.quarterback].position };
+              target = {
+                x: clamp(p.position.x + rt.exitDir.x * 4.5, -FIELD.halfWidth + 1.1, FIELD.halfWidth - 1.1),
+                z: clamp(p.position.z + (Math.abs(rt.exitDir.z) > 0.2 ? rt.exitDir.z : d) * 4.5, -FIELD.halfLength + 1.0, FIELD.halfLength - 1.0),
+              };
+            }
+            if (this.totalTime < p.lookbackUntil) p.lookTarget = { ...this.players[this.quarterback].position };
+            p.maxSpeed = (this.totalTime < p.routeBurstUntil ? SPEED.receiver * 1.1 : SPEED.receiver) * SPEED.matchScale;
+          }
+        }
+      }
+    } else {
+      // === FF 0.3.4 / 0.3.5 DEFENSE AI ===
+      const defSlot = DEF_SLOT_BY_INDEX[p.slot];
+      const assignment = this.activeDefensePlan.assignments[defSlot];
+      const isBlitzer = this.activeDefensePlan.blitzers.includes(defSlot) || (p.slot === 0 && !assignment?.deep);
+      const holder = this.owner === null ? undefined : this.players[this.owner];
+      p.maxSpeed = SPEED.defender * SPEED.matchScale;
+
+      if (this.phase === 'flight' && this.flight) {
+        p.lookTarget = { x: this.ball.x, z: this.ball.z };
+        target = this.flightGoals.get(i) ?? { x: this.flight.to.x, z: this.flight.to.z };
+      } else if (holder && (this.passed || this.handoffDone || holder.slot !== 0)) {
+        // Ball carrier in open field / run play -> aggressive pursuit + higher-efficiency flag pull
+        p.role = 'runner';
+        target = { x: holder.position.x + holder.velocity.x * 0.16, z: holder.position.z + holder.velocity.z * 0.16 };
+        if (Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z) < 2.45 && p.cooldown <= 0) this.attemptFlag(i);
+      } else if (isBlitzer && holder && this.playClock > 0.35) {
+        // Blitz / Pass Rush
+        p.role = 'rusher';
+        out.faceTarget = holder.position;
+        const dist = Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z);
+        p.maxSpeed = SPEED.defender * (0.72 + 0.42 * clamp((dist - 1) / 4, 0, 1)) * SPEED.matchScale;
+        target = holder.position;
+        if (dist < 2.35 && p.cooldown <= 0) this.attemptFlag(i);
+      } else {
+        // Coverage: Deep Safety / Zone / Man + 5-yard Close Press
+        p.role = 'runner';
+        let markIdx = this.offenseBase + OFFENSE_SLOTS.indexOf(assignment?.target ?? 'X');
+        if (assignment?.mode === 'zone' && assignment.zone) {
+          const zone = assignment.zone;
+          if (assignment.deep) {
+            // FF 0.3.4 Deep Safety: predict threats in zone 0.65s ahead, keep +2.5m deep buffer
+            const minX = Math.min(zone.a[0], zone.b[0]),
+              maxX = Math.max(zone.a[0], zone.b[0]);
+            let deepest = Math.min(zone.a[1], zone.b[1]) * FIELD.yard;
+            let threatX = ((minX + maxX) * 0.5) * d;
+            for (let k = this.offenseBase + 1; k < this.offenseBase + 5; k++) {
+              if (k === this.owner) continue;
+              const rec = this.players[k];
+              const px = rec.position.x + rec.velocity.x * 0.65;
+              const pz = rec.position.z + rec.velocity.z * 0.65;
+              const lat = px * d;
+              if (lat < minX - 1.5 || lat > maxX + 1.5) continue;
+              const recDepth = (pz - this.los) * d + 2.5;
+              if (recDepth > deepest) {
+                deepest = recDepth;
+                threatX = px;
+              }
+            }
+            target = clampToZone({ x: threatX, z: this.los + deepest * d }, zone, this.los, d);
+          } else {
+            // Underneath zone: track nearest threat inside/near zone
+            let bestDist = Infinity;
+            let bestPt: Vec2 = clampToZone({ x: p.position.x, z: p.position.z }, zone, this.los, d);
+            for (let k = this.offenseBase + 1; k < this.offenseBase + 5; k++) {
+              if (k === this.owner) continue;
+              const rec = this.players[k];
+              const pred = { x: rec.position.x + rec.velocity.x * 0.25, z: rec.position.z + rec.velocity.z * 0.25 };
+              const clamped = clampToZone(pred, zone, this.los, d);
+              const score = Math.hypot(pred.x - clamped.x, pred.z - clamped.z) * 3.0 + Math.hypot(p.position.x - pred.x, p.position.z - pred.z) * 0.3;
+              if (score < bestDist) {
+                bestDist = score;
+                bestPt = { x: clamped.x, z: clamped.z + d * 1.1 };
+                markIdx = k;
+              }
+            }
+            target = clampToZone(bestPt, zone, this.los, d);
+          }
+        } else {
+          const rec = this.players[markIdx];
+          target = { x: rec.position.x, z: rec.position.z + d * 1.5 };
+        }
+
+        // FF 0.3.5 Close Press within -1..5 yards of LOS & <= 5 yards separation (non-deep only!)
+        if (this.closePressDefense && !assignment?.deep && markIdx >= this.offenseBase + 1 && markIdx < this.offenseBase + 5) {
+          const rec = this.players[markIdx];
+          const recDepthYards = ((rec.position.z - this.los) * d) / FIELD.yard;
+          const gap = Math.hypot(rec.position.x - p.position.x, rec.position.z - p.position.z);
+          const inZone = !assignment?.zone || zoneContainsPoint(rec.position, assignment.zone, this.los, d, 0.5);
+          if (inZone && recDepthYards >= -1.0 && recDepthYards <= 5.0 && gap <= 5.0 * FIELD.yard) {
+            const cushion = assignment?.press ? 0.34 : 0.44;
+            target = {
+              x: rec.position.x + rec.velocity.x * 0.12,
+              z: rec.position.z + rec.velocity.z * 0.12 + d * cushion,
+            };
+            if (assignment?.zone) target = clampToZone(target, assignment.zone, this.los, d);
+          }
+        }
+
+        // Keep non-rush defenders on defense side of LOS before pass/handoff
+        if (!this.handoffDone && !this.passed && target) {
+          target.z = d > 0 ? Math.max(target.z, this.los + 0.55) : Math.min(target.z, this.los - 0.55);
+        }
+
+        // FF 0.3.4 Backpedal vs Beaten >0.8m Recovery Chase (triggers authentic motion_lab back_turn hip-flip!)
+        const wasChase = p.recoveryChase;
+        if (this.defenderBeaten(p)) p.recoveryChaseUntil = this.totalTime + 0.65;
+        p.recoveryChase = this.totalTime < p.recoveryChaseUntil;
+        if (p.recoveryChase && !wasChase && p.defenseBackpedal && !p.visual && this.specs.has('back_turn')) {
+          this.visual(p, 'back_turn');
+        }
+        if (target) {
+          const moveZ = target.z - p.position.z;
+          const movingAwayFromOffense = moveZ * d > 0.15;
+          p.defenseFacing = d > 0 ? Math.PI : 0;
+          p.defenseBackpedal = !p.recoveryChase && movingAwayFromOffense;
+        }
+      }
+    }
+
+    if (target) {
+      const dx = target.x - p.position.x,
+        dz = target.z - p.position.z,
+        length = Math.hypot(dx, dz);
+      if (length > 0.15) {
+        const scale = Math.min(1, length / 1.3) / length;
+        out.move.x = dx * scale;
+        out.move.z = dz * scale;
+      }
+    }
+  }
+
+  step(dt: number, human: PlayerIntent): void {
+    if (this.phase === 'over') return;
+    this.totalTime += dt;
+    this.phaseClock += dt;
+    if (this.phase === 'dead') {
+      for (const p of this.players) {
+        if (p.action) {
+          const diving = p.action.kind === 'dive';
+          stepPlayer(p, { move: { x: 0, z: 0 }, sprint: false }, dt, this.specs);
+          if (!p.action) {
+            p.velocity.x = p.velocity.z = p.speed = 0;
+            p.movementPhase = 'idle';
+            p.motion = 'idle';
+            if (diving) {
+              this.visual(p, 'recover');
+              p.recovery = this.specs.get('recover')?.length ?? 2;
+              p.attempt = undefined;
+            }
+          }
+        } else if (p.recovery > 0) {
+          p.recovery = Math.max(0, p.recovery - dt);
+          p.velocity.x = p.velocity.z = p.speed = 0;
+          p.movementPhase = 'idle';
+          p.motion = 'idle';
+        } else {
+          // Dead-ball rule: all non-diving/non-recovering players stand cleanly still!
+          p.velocity.x = p.velocity.z = p.speed = 0;
+          p.yawRate = p.longitudinalAccel = 0;
+          p.defenseBackpedal = false;
+          p.recoveryChase = false;
+          p.duck = false;
+          p.movementPhase = 'idle';
+          p.motion = 'idle';
+        }
+        if (p.visual) {
+          const rate = p.visual.kind === 'recover' ? 1.0 : 1.15;
+          p.visual.elapsed += dt * rate;
+          if (p.visual.elapsed >= (this.specs.get(p.visual.kind)?.length ?? 1)) p.visual = undefined;
+        }
+      }
+      if (this.phaseClock > (this.autoPlay ? 1.5 : 2.4)) this.nextPlay();
+      return;
+    }
+    if (this.phase === 'ready') {
+      if ((this.possession === 'away' && this.phaseClock > 2) || (this.autoPlay && this.phaseClock > 0.85)) this.snap();
+      return;
+    }
+
+    this.clock = Math.max(0, this.clock - dt);
+    if (this.clock === 0) this.halfPending = true;
+    this.playClock += dt;
+    this.snapElapsed += dt;
+    if (this.playClock > 18) {
+      this.endPlay('进攻时间到', this.players[this.owner ?? this.quarterback].position.z);
+      return;
+    }
+
+    // FF RB auto-handoff check: <= 1.25m behind LOS while QB holds ball and has not committed a pass
+    if (this.phase === 'live' && this.rbTask === 'approach' && this.rbIndex >= 0 && !this.pendingPass && !this.passed && this.owner === this.quarterback) {
+      const qb = this.players[this.quarterback],
+        rb = this.players[this.rbIndex];
+      const gap = Math.hypot(qb.position.x - rb.position.x, qb.position.z - rb.position.z);
+      if (gap <= this.rbExchangeRadius && (qb.position.z - this.los) * this.direction() <= 0.1) {
+        this.owner = this.rbIndex;
+        this.handoffDone = true;
+        this.rbTask = 'carrying';
+        rb.maxSpeed = SPEED.carrier * SPEED.matchScale;
+        if (rb.team === 'home') this.controlled = this.rbIndex;
+        this.message = '跑锋交递 · 突破推进';
+      }
+    }
+
+    for (let i = 0; i < 10; i++) {
+      const p = this.players[i],
+        input = this.aiIntents[i];
+      if (i === this.controlled && !this.autoPlay) {
+        input.move.x = human.move.x;
+        input.move.z = human.move.z;
+        input.sprint = human.sprint;
+        input.brake = human.brake;
+        input.skill = undefined;
+        input.faceTarget = undefined;
+        p.role = 'runner';
+        p.defenseBackpedal = false;
+        p.recoveryChase = false;
+        p.maxSpeed = (p.team === this.possession ? SPEED.carrier : SPEED.defender) * SPEED.matchScale;
+        if (p.team !== this.possession && p.slot === 0 && !this.passed && this.owner === this.quarterback) {
+          p.role = 'rusher';
+          const qb = this.players[this.quarterback];
+          input.faceTarget = qb.position;
+          const dx = qb.position.x - p.position.x,
+            dz = qb.position.z - p.position.z,
+            length = Math.hypot(dx, dz);
+          if (length > 0.01 && input.move.x * dx + input.move.z * dz < -0.05 && (p.position.z - qb.position.z) * this.direction() >= 0) {
+            const m = Math.hypot(input.move.x, input.move.z) * 0.22;
+            input.move.x = (dx / length) * m;
+            input.move.z = (dz / length) * m;
+          }
+        }
+      } else this.ai(i, input, dt);
+
+      if (this.pendingPass && i === this.quarterback) {
+        input.move.x = input.move.z = 0;
+        input.brake = true;
+      }
+      if (p.recovery > 0) {
+        p.recovery = Math.max(0, p.recovery - dt);
+        input.move.x = input.move.z = 0;
+        input.brake = true;
+      }
+      if (p.duck) {
+        p.duckClock += dt;
+        input.move.x *= 0.3;
+        input.move.z *= 0.3;
+        p.evadeUntil = this.totalTime + 0.05;
+        if (p.duckClock > 2.5) p.duck = false;
+      }
+      const attempt = p.attempt;
+      if (attempt) {
+        attempt.elapsed += dt;
+        if (attempt.dive && attempt.elapsed < attempt.contact) {
+          input.move.x = attempt.direction.x * 0.8;
+          input.move.z = attempt.direction.z * 0.8;
+        }
+        if (attempt.elapsed >= attempt.contact) this.contact(attempt);
+        if (this.resultApplied) return;
+        if (attempt.elapsed > (this.specs.get(attempt.dive ? 'dive' : 'flag')?.length ?? 1)) {
+          p.attempt = undefined;
+          if (attempt.dive) {
+            this.visual(p, 'recover');
+            p.recovery = this.specs.get('recover')?.length ?? 1.5;
+          }
+        }
+      }
+      // Snappier skill execution rate for crisp arcade feel (dive/recover retain full authored timing)
+      const actionStepDt = p.action && p.action.kind !== 'dive' ? dt * 1.28 : dt;
+      stepPlayer(p, input, actionStepDt, this.specs);
+      if (p.visual) {
+        const k = p.visual.kind;
+        const rate =
+          k === 'pass' || k === 'quick_pass' || k === 'lob_pass'
+            ? 1.9
+            : k === 'flag'
+              ? 1.95
+              : k === 'back_turn'
+                ? 1.55
+                : k === 'duck'
+                  ? 1.45
+                  : k === 'recover'
+                    ? 1.0
+                    : 1.35;
+        p.visual.elapsed += dt * rate;
+        const length = this.specs.get(k)?.length ?? 1;
+        if (p.duck && k === 'duck') p.visual.elapsed = Math.min(p.visual.elapsed, length * 0.53);
+        else if (p.visual.elapsed >= length) p.visual = undefined;
+      }
+    }
+
+    // Mild separation only; never a tackle or an automatic player flag attempt.
+    for (let i = 0; i < 10; i++)
+      for (let j = i + 1; j < 10; j++) {
+        const a = this.players[i],
+          b = this.players[j],
+          dx = b.position.x - a.position.x,
+          dz = b.position.z - a.position.z,
+          distance = Math.hypot(dx, dz);
+        if (distance > 0.001 && distance < 0.45) {
+          const shift = Math.min(dt * 0.5, (0.45 - distance) * 0.25);
+          a.position.x -= (dx / distance) * shift;
+          a.position.z -= (dz / distance) * shift;
+          b.position.x += (dx / distance) * shift;
+          b.position.z += (dz / distance) * shift;
+        }
+      }
+
+    if (this.pendingPass) {
+      this.pendingPass.elapsed += dt;
+      if (this.pendingPass.elapsed >= this.pendingPass.release) this.releasePass();
+    }
+    if (this.flight) this.advanceFlight(dt);
+    else this.updateHeldBall();
+
+    if (this.phase === 'live' && this.owner !== null) {
+      const p = this.players[this.owner],
+        d = this.direction(p.team);
+      if (p.position.z * d >= FIELD.goal) {
+        this.score[p.team] += this.extra ? 1 : 6;
+        this.message = this.extra ? '加分成功' : '达阵 +6';
+        this.endPlay(this.message, p.position.z, true, true);
+      } else if (Math.abs(p.position.x) > FIELD.halfWidth || Math.abs(p.position.z) > FIELD.halfLength) this.endPlay('出界', p.position.z);
+    }
+  }
+
+  private updateHeldBall(): void {
+    if (this.owner === null) return;
+    const p = this.players[this.owner];
+    this.ball.x = p.position.x + Math.sin(p.yaw) * 0.26;
+    this.ball.y = 1.15;
+    this.ball.z = p.position.z + Math.cos(p.yaw) * 0.26;
+  }
+
+  private endPlay(reason: string, spot: number, advance = true, scored = false): void {
+    if (this.resultApplied) return;
+    this.resultApplied = true;
+    const d = this.direction();
+    this.flight = undefined;
+    this.pendingPass = undefined;
+    this.phase = 'dead';
+    this.phaseClock = 0;
+    this.lastResult = reason;
+    // Freeze non-diving players immediately into clean standing idle on dead ball; TD scorer celebrates!
+    const scorerIdx = scored && this.owner !== null ? this.owner : -1;
+    for (let i = 0; i < this.players.length; i++) {
+      const pl = this.players[i];
+      if (pl.action?.kind === 'dive' || pl.recovery > 0) continue;
+      pl.action = undefined;
+      pl.attempt = undefined;
+      pl.velocity.x = pl.velocity.z = pl.speed = 0;
+      pl.yawRate = pl.longitudinalAccel = 0;
+      pl.defenseBackpedal = false;
+      pl.recoveryChase = false;
+      pl.duck = false;
+      pl.movementPhase = 'idle';
+      pl.motion = 'idle';
+      pl.visual = undefined;
+      if (i === scorerIdx && this.specs.has('celebrate')) {
+        this.visual(pl, 'celebrate');
+      }
+    }
+    if (!scored && spot * -d >= FIELD.goal) {
+      const defense: Team = this.possession === 'home' ? 'away' : 'home';
+      this.score[defense] += 2;
+      this.lastResult = this.message = '安全分 +2';
+      this.possession = defense;
+      this.down = 1;
+      this.extra = false;
+      this.los = -this.direction() * 17;
+      this.firstDown = 0;
+      return;
+    }
+    if (scored) {
+      if (!this.extra) {
+        this.extra = true;
+        this.down = 1;
+        this.los = d * (FIELD.goal - 5 * FIELD.yard);
+        this.firstDown = d * FIELD.goal;
+      } else {
+        this.extra = false;
+        this.possession = this.possession === 'home' ? 'away' : 'home';
+        this.down = 1;
+        this.los = -this.direction() * 17;
+        this.firstDown = 0;
+      }
+      return;
+    }
+    if (this.extra) {
+      this.extra = false;
+      this.possession = this.possession === 'home' ? 'away' : 'home';
+      this.down = 1;
+      this.los = -this.direction() * 17;
+      this.firstDown = 0;
+      this.message = '附加分失败';
+      return;
+    }
+    if (this.returning) {
+      this.returning = false;
+      this.down = 1;
+      this.los = clamp(spot, -FIELD.goal + 1, FIELD.goal - 1);
+      this.firstDown = this.los * d >= 0 ? d * FIELD.goal : 0;
+      this.message = reason;
+      return;
+    }
+    const nextSpot = advance ? clamp(spot, -FIELD.goal + 1, FIELD.goal - 1) : this.los;
+    if (this.firstDown === 0 && nextSpot * d >= 0) {
+      this.down = 1;
+      this.los = nextSpot;
+      this.firstDown = d * FIELD.goal;
+      this.message = '过中线 · 新的四档';
+      return;
+    }
+    this.los = nextSpot;
+    if (this.down >= 4) {
+      this.possession = this.possession === 'home' ? 'away' : 'home';
+      this.down = 1;
+      const nd = this.direction();
+      this.firstDown = this.los * nd >= 0 ? nd * FIELD.goal : 0;
+      this.message = '四档未成 · 换权';
+    } else {
+      this.down++;
+      this.message = reason;
+    }
+  }
+
+  private nextPlay(): void {
+    if (this.players.some((p) => p.action?.kind === 'dive' || p.recovery > 0)) return;
+    if (this.halfPending) {
+      this.halfPending = false;
+      if (this.half === 1) {
+        this.half = 2;
+        this.clock = 90;
+        this.possession = 'away';
+        this.down = 1;
+        this.extra = false;
+        this.los = -this.direction() * 17;
+        this.firstDown = 0;
+        this.lineup();
+        this.message = '下半场 · 交换方向';
+        return;
+      }
+      this.phase = 'over';
+      this.message = `终场 ${this.score.home} : ${this.score.away} · 点按右摇杆重赛`;
+      return;
+    }
+    this.lineup();
+  }
+
+  restart(side: Team = 'home'): void {
+    this.half = 1;
+    this.clock = 90;
+    this.score = { home: 0, away: 0 };
+    this.possession = side;
+    this.down = 1;
+    this.extra = false;
+    this.halfPending = false;
+    this.los = -this.direction() * 17;
+    this.firstDown = 0;
+    this.lineup();
+  }
+}

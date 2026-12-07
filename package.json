@@ -1,0 +1,25 @@
+{
+  "name": "ff-street-christmas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "check": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "audit:assets": "python tools/audit_assets.py",
+    "assets:prepare": "python tools/optimize_player.py && tsx tools/prepare_runtime.ts",
+    "prebuild": "npm run assets:prepare",
+    "predev": "npm run assets:prepare"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.180.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0",
+    "tsx": "^4.20.0"
+  }
+}

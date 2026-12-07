@@ -1,0 +1,75 @@
+{
+  "sourceSha256": "119bf201dd0c0ccfbbbf28efaea671921068a4b845afba92180690d365ad2ef8",
+  "sourceBytes": 27670648,
+  "beforePrimitives": 35,
+  "afterPrimitives": 29,
+  "triangles": 95972,
+  "uniformRanges": [
+    {
+      "material": 10,
+      "node": "WD_ShortArmsL",
+      "vertexStart": 0,
+      "vertexCount": 23,
+      "indexCount": 66
+    },
+    {
+      "material": 10,
+      "node": "WD_ShortArmsR",
+      "vertexStart": 23,
+      "vertexCount": 23,
+      "indexCount": 66
+    },
+    {
+      "material": 10,
+      "node": "WD_ShortCollar",
+      "vertexStart": 46,
+      "vertexCount": 163,
+      "indexCount": 780
+    },
+    {
+      "material": 11,
+      "node": "WD_ShortArmsL",
+      "vertexStart": 0,
+      "vertexCount": 24,
+      "indexCount": 72
+    },
+    {
+      "material": 11,
+      "node": "WD_ShortArmsR",
+      "vertexStart": 24,
+      "vertexCount": 30,
+      "indexCount": 78
+    },
+    {
+      "material": 11,
+      "node": "WD_ShortCollar",
+      "vertexStart": 54,
+      "vertexCount": 110,
+      "indexCount": 522
+    },
+    {
+      "material": 12,
+      "node": "WD_ShortArmsL",
+      "vertexStart": 0,
+      "vertexCount": 133,
+      "indexCount": 558
+    },
+    {
+      "material": 12,
+      "node": "WD_ShortArmsR",
+      "vertexStart": 133,
+      "vertexCount": 131,
+      "indexCount": 552
+    },
+    {
+      "material": 12,
+      "node": "WD_ShortCollar",
+      "vertexStart": 264,
+      "vertexCount": 50,
+      "indexCount": 108
+    }
+  ],
+  "note": "Exact attribute concatenation, index offset only; original source, images, skeleton and animation preserved. Shoes and flags remain separate.",
+  "runtimeBytes": 27654940,
+  "runtimeSha256": "3c3afe247868151d47ca8bdc2b2faaad6e5ae7a385b0ee08a49034c18d586b11"
+}

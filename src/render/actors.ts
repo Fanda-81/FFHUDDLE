@@ -1,0 +1,901 @@
+import {
+  AnimationAction,
+  AnimationClip,
+  AnimationMixer,
+  BackSide,
+  Bone,
+  Color,
+  Group,
+  LoopOnce,
+  LoopRepeat,
+  Material,
+  Mesh,
+  MeshLambertMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  Quaternion,
+  RingGeometry,
+  ShaderMaterial,
+  SkinnedMesh,
+  Vector3,
+  type Texture,
+} from 'three';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import type { MotionKind, MotionManifest } from '../contracts';
+import { angleDelta, clamp, type PlayerState } from '../core/simulation';
+import { createDatabase, FEATURE_STRIDE, matchDatabase, type MotionDatabase, type MotionIndex } from '../motion/database';
+import { createUpperBodyClip, MOTION_LIBRARY, PROCEDURAL_RIG } from '../motion/library';
+import { deduplicateSkeletons } from './resources';
+import { FlagSprings } from './flag_springs';
+import { ClothSprings } from './cloth_springs';
+import {
+  buildRealisticSantaHat,
+  createJerseyNumberTexture,
+  disposeAttachmentGroup,
+  disposeTextureSafe,
+  GLOVE_STYLES,
+  HAIR_COLORS,
+  hairStylesForGender,
+  loadOriginalUniformImages,
+  OUTFIT_PRESETS,
+  SHOE_STYLES,
+  type OriginalUniformImages,
+  type PlayerGender,
+  type PlayerLook,
+} from './wardrobe';
+
+export interface ActorAsset {
+  model: Object3D;
+  clips: AnimationClip[];
+  femaleModel?: Object3D;
+  femaleClips?: AnimationClip[];
+  uniformImages?: OriginalUniformImages;
+  manifest: MotionManifest;
+  database: MotionDatabase;
+}
+
+const digest = async (bytes: ArrayBuffer) =>
+  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (n) => n.toString(16).padStart(2, '0')).join('');
+
+export async function loadActorAsset(progress: (text: string) => void): Promise<ActorAsset> {
+  progress('正在载入男女衣库球员…');
+  const [responses, femaleResp, uniformImages] = await Promise.all([
+    Promise.all(
+      ['player-runtime.glb', 'motion.json', 'motion-index.json', 'motion-features.bin'].map((name) => fetch('/assets/' + name)),
+    ),
+    fetch('/assets/player-female-runtime.glb').catch(() => null),
+    loadOriginalUniformImages(),
+  ]);
+  if (responses.some((r) => !r.ok)) throw new Error('缺少运行资产，请运行 npm run assets:prepare');
+  const [source, manifestBytes, indexBytes, features] = await Promise.all(responses.map((r) => r.arrayBuffer()));
+  const index: MotionIndex = JSON.parse(new TextDecoder().decode(indexBytes)),
+    manifest: MotionManifest = JSON.parse(new TextDecoder().decode(manifestBytes));
+  const hashes = await Promise.all([digest(source), digest(manifestBytes), digest(features)]);
+  if (
+    source.byteLength !== index.sourceBytes ||
+    hashes[0] !== index.sourceSha256 ||
+    hashes[1] !== index.manifestSha256 ||
+    hashes[2] !== index.featuresSha256
+  )
+    throw new Error('资产与离线索引不一致，请重新运行 npm run assets:prepare');
+  const database = createDatabase(index, features);
+  const loader = new GLTFLoader();
+  const [gltf, femaleGltf] = await Promise.all([
+    loader.parseAsync(source, '/assets/'),
+    femaleResp && femaleResp.ok
+      ? femaleResp.arrayBuffer().then((buf) => loader.parseAsync(buf, '/assets/')).catch(() => undefined)
+      : Promise.resolve(undefined),
+  ]);
+  for (const spec of manifest.clips)
+    if (!gltf.animations.some((c) => c.name === spec.name && Math.abs(c.duration - spec.length) < 0.002))
+      throw new Error('片段与清单不一致 ' + spec.name);
+  return {
+    model: gltf.scene,
+    clips: gltf.animations,
+    femaleModel: femaleGltf?.scene,
+    femaleClips: femaleGltf?.animations,
+    uniformImages,
+    manifest,
+    database,
+  };
+}
+
+/** Crisp BFCM-style inverted-hull black ink outline material sharing the actor's skinning matrices. */
+function createOutlineMaterial(thickness = 0.0085): MeshLambertMaterial {
+  const mat = new MeshLambertMaterial({
+    color: 0x000000,
+    emissive: 0x160e26,
+    emissiveIntensity: 1.0,
+    side: BackSide,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <skinning_vertex>',
+      `#include <skinning_vertex>\n transformed += normalize(objectNormal) * ${thickness.toFixed(4)};`,
+    );
+  };
+  mat.customProgramCacheKey = () => `ff-ink-outline-v1-${thickness.toFixed(4)}`;
+  return mat;
+}
+
+/** Outer body & clothing silhouette outline targets ONLY (excludes WD_Head face and WD_ShoeL/R Nike swooshes!). */
+const OUTLINE_TARGETS = new Set([
+  'WD_ShortSleeve',
+  'WD_Vest',
+  'WD_Pants',
+  'WD_Shorts',
+  'WD_SocksShort',
+  'WD_SocksLong',
+  'WD_Body',
+  'WD_Gloves',
+  'WD_HairBob',
+  'WD_HairFluffy',
+  'WD_HairWave',
+  'WD_HairPonytail',
+  'WD_HairLong',
+  'WD_MaleHair1',
+  'WD_MaleHair2',
+  'WD_MaleHair3',
+  'WD_MaleHair4',
+  'WD_MaleHair5',
+  'WD_MaleHair6',
+]);
+
+const ALL_HAIR_MESHES = [
+  'WD_HairBob',
+  'WD_HairFluffy',
+  'WD_HairWave',
+  'WD_HairPonytail',
+  'WD_HairLong',
+  'WD_MaleHair1',
+  'WD_MaleHair2',
+  'WD_MaleHair3',
+  'WD_MaleHair4',
+  'WD_MaleHair5',
+  'WD_MaleHair6',
+] as const;
+
+/** Resolves a GLTF split-primitive mesh name (e.g. WD_ShortSleeve_1) back to its canonical WD_* part name. */
+function canonicalWardrobePart(obj: Object3D): string | undefined {
+  let cur: Object3D | null = obj;
+  while (cur) {
+    if (cur.name.startsWith('WD_')) {
+      return cur.name.replace(/_\d+$/, '');
+    }
+    cur = cur.parent;
+  }
+  return undefined;
+}
+
+function computeDynamicSoleIndices(shoe: SkinnedMesh): number[] {
+  const pos = shoe.geometry.getAttribute('position');
+  const count = pos.count;
+  const v = new Vector3();
+  let minY = Infinity;
+  shoe.skeleton.update();
+  const ys = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    shoe.getVertexPosition(i, v);
+    shoe.localToWorld(v);
+    ys[i] = v.y;
+    if (v.y < minY) minY = v.y;
+  }
+  const indices: number[] = [];
+  for (let i = 0; i < count; i++) {
+    if (ys[i] <= minY + 0.025) indices.push(i);
+  }
+  if (indices.length > 220) {
+    const step = Math.ceil(indices.length / 220);
+    return indices.filter((_, idx) => idx % step === 0);
+  }
+  return indices.length ? indices : [0];
+}
+
+export class ActorView {
+  root = new Group();
+  model: Object3D;
+  readonly gender: PlayerGender;
+  private mixer: AnimationMixer;
+  private actions = new Map<MotionKind, AnimationAction>();
+  private upperActions = new Map<MotionKind, AnimationAction>();
+  private activeUpper?: AnimationAction;
+  private activeUpperSerial = -1;
+  private current?: MotionKind;
+  private currentAction?: AnimationAction;
+  private searchClock: number;
+  private actionWasActive = false;
+  private lastActionId = -1;
+  private hand?: Bone;
+  private otherHand?: Bone;
+  private gripOther = new Vector3();
+  private head?: Bone;
+  private spine?: Bone;
+  private ring: Mesh;
+  private hips: Bone;
+  private left: Bone;
+  private right: Bone;
+  private feet = new Float32Array(6);
+  private lastFeet = new Float32Array(6);
+  private velocity = new Float32Array(6);
+  private h = new Vector3();
+  private l = new Vector3();
+  private r = new Vector3();
+  private supportPoint = new Vector3();
+  private ownedMaterials = new Map<Material, Material>();
+  private materialOriginals = new Map<Material, { map: Texture | null; color: Color }>();
+  private dynamicTextures: Texture[] = [];
+  private wardrobeNodes = new Map<string, Object3D[]>();
+  private outlineByPart = new Map<string, Mesh[]>();
+  private outlineMeshes: Mesh[] = [];
+  private outlineEnabled = true;
+  private outlineMaterial: MeshLambertMaterial;
+  private hatGroup?: Group;
+  private soles: { mesh: SkinnedMesh; indices: readonly number[] }[] = [];
+  private skeletons = new Set<SkinnedMesh['skeleton']>();
+  private flags: FlagSprings;
+  private cloth: ClothSprings;
+  // Layer 2 procedural rig state (44047200 §5.3 banking, drive pitch, head LookAt)
+  private smoothBank = 0;
+  private smoothPitch = 0;
+  private smoothHeadYaw = 0;
+  private procQuat = new Quaternion();
+  private axisX = new Vector3(1, 0, 0);
+  private axisY = new Vector3(0, 1, 0);
+  private axisZ = new Vector3(0, 0, 1);
+
+  constructor(
+    private asset: ActorAsset,
+    color: number,
+    phase = 0,
+    outlineThickness = 0.0085,
+    gender: PlayerGender = 'male',
+  ) {
+    this.gender = gender === 'female' && asset.femaleModel ? 'female' : 'male';
+    const srcModel = this.gender === 'female' && asset.femaleModel ? asset.femaleModel : asset.model;
+    const srcClips = this.gender === 'female' && asset.femaleClips ? asset.femaleClips : asset.clips;
+
+    this.searchClock = phase * 0.12;
+    this.model = clone(srcModel);
+    this.skeletons = deduplicateSkeletons(this.model);
+    this.root.add(this.model);
+    this.mixer = new AnimationMixer(this.model);
+    this.flags = new FlagSprings(this.model);
+    this.cloth = new ClothSprings(this.model, asset.database.index.cloth ?? []);
+    this.outlineMaterial = createOutlineMaterial(outlineThickness);
+
+    // Stylized character shader: cool shadow lift + subtle team rim (NO interior ink lines on face or shoe logos!)
+    const rimColor = new Color(color);
+    const materialFor = (source: Material) => {
+      let result = this.ownedMaterials.get(source);
+      if (result) return result;
+      result = source.clone();
+      if (result instanceof MeshStandardMaterial) {
+        this.materialOriginals.set(result, { map: result.map, color: result.color.clone() });
+        result.onBeforeCompile = (shader) => {
+          shader.uniforms.teamRim = { value: rimColor };
+          shader.fragmentShader = 'uniform vec3 teamRim;\n' + shader.fragmentShader;
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <opaque_fragment>',
+            `
+            {
+              float ndv = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+              float litEst = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
+              vec3 coolLift = diffuseColor.rgb * vec3(0.20, 0.18, 0.34);
+              outgoingLight = mix(outgoingLight + coolLift * 0.32, outgoingLight * 1.04, smoothstep(0.06, 0.28, litEst));
+              float rimGlow = pow(1.0 - ndv, 3.2) * smoothstep(0.08, 0.36, ndv);
+              outgoingLight += teamRim * rimGlow * 0.58;
+            }
+            #include <opaque_fragment>
+            `,
+          );
+        };
+        result.customProgramCacheKey = () => 'ff-team-rim-v4';
+      }
+      this.ownedMaterials.set(source, result);
+      return result;
+    };
+
+    const bones = new Map<string, Bone>();
+    const toOutline: { mesh: Mesh; part: string }[] = [];
+    this.root.updateMatrixWorld(true);
+    this.model.traverse((n) => {
+      if (n instanceof Bone) bones.set(n.name, n);
+      if (n.name.startsWith('WD_') && !/_\d+$/.test(n.name)) {
+        const list = this.wardrobeNodes.get(n.name) ?? [];
+        list.push(n);
+        this.wardrobeNodes.set(n.name, list);
+      }
+      if (n instanceof Mesh) {
+        n.castShadow = true;
+        n.receiveShadow = true;
+        n.material = Array.isArray(n.material) ? n.material.map(materialFor) : materialFor(n.material);
+        const part = canonicalWardrobePart(n);
+        if (part && OUTLINE_TARGETS.has(part)) {
+          toOutline.push({ mesh: n, part });
+        }
+      }
+      if (n instanceof SkinnedMesh) {
+        this.skeletons.add(n.skeleton);
+        if (this.gender === 'male') {
+          const support = asset.database.index.soles.find((s) => s.mesh === n.name);
+          if (support) {
+            if (support.vertexCount !== n.geometry.getAttribute('position').count || support.indices.some((i) => i < 0 || i >= support.vertexCount))
+              throw new Error('鞋底索引不匹配');
+            this.soles.push({ mesh: n, indices: support.indices });
+          }
+        } else if (/^WD_Shoe[LR]$/.test(n.name)) {
+          this.soles.push({ mesh: n, indices: computeDynamicSoleIndices(n) });
+        }
+      }
+    });
+
+    // Attach Inverted-Hull Outlines strictly to outer body/clothing/hair silhouettes (zero outline on face/shoes!)
+    for (const { mesh: src, part } of toOutline) {
+      let hull: Mesh;
+      if (src instanceof SkinnedMesh) {
+        const sk = new SkinnedMesh(src.geometry, this.outlineMaterial);
+        sk.bind(src.skeleton, src.bindMatrix);
+        hull = sk;
+      } else {
+        hull = new Mesh(src.geometry, this.outlineMaterial);
+        hull.position.copy(src.position);
+        hull.quaternion.copy(src.quaternion);
+        hull.scale.copy(src.scale);
+      }
+      hull.name = '__outline_' + src.name;
+      hull.castShadow = false;
+      hull.receiveShadow = false;
+      hull.frustumCulled = src.frustumCulled;
+      src.parent?.add(hull);
+      this.outlineMeshes.push(hull);
+      const list = this.outlineByPart.get(part) ?? [];
+      list.push(hull);
+      this.outlineByPart.set(part, list);
+    }
+
+    // Apply clean default wardrobe visibility (short_sleeve + pants + default built-in hair)
+    this.applyPartVisibility('short_sleeve', 'pants', true, this.gender === 'female' ? 'WD_HairBob' : 'WD_MaleHair1');
+
+    const find = (suffix: string) => {
+      for (const [name, bone] of bones) if (name.endsWith(suffix)) return bone;
+      throw new Error('缺少骨骼 ' + suffix);
+    };
+    const findOptional = (suffixes: string[]) => {
+      for (const s of suffixes) for (const [name, bone] of bones) if (name.endsWith(s)) return bone;
+      return undefined;
+    };
+    this.hand = find('RightHand');
+    this.otherHand = find('LeftHand');
+    this.head = find('Head');
+    this.spine = findOptional(['Spine1', 'Spine2', 'Spine']);
+    this.hips = find('Hips');
+    this.left = find('LeftFoot');
+    this.right = find('RightFoot');
+    if (this.soles.length !== 2) throw new Error('缺少离线鞋底支撑');
+
+    // Layer 0 full-body actions + Layer 1 upper-body bone-masked overlays (44047200 §5.1)
+    for (const clip of srcClips) {
+      const kind = clip.name as MotionKind;
+      const spec = asset.manifest.clips.find((s) => s.name === clip.name);
+      if (!spec) continue;
+      const action = this.mixer.clipAction(clip);
+      action.setLoop(spec.loop ? LoopRepeat : LoopOnce, spec.loop ? Infinity : 1);
+      action.clampWhenFinished = !spec.loop;
+      this.actions.set(kind, action);
+
+      const libSlot = MOTION_LIBRARY[kind];
+      if (libSlot?.upperMaskAllowed) {
+        const masked = createUpperBodyClip(clip);
+        if (masked) {
+          const upper = this.mixer.clipAction(masked);
+          upper.setLoop(LoopOnce, 1);
+          upper.clampWhenFinished = true;
+          this.upperActions.set(kind, upper);
+        }
+      }
+    }
+
+    // High-contrast cel-inked ground ring with animated focus pulse & forward directional chevron
+    this.ring = new Mesh(
+      new RingGeometry(0.38, 0.78, 44),
+      new ShaderMaterial({
+        uniforms: {
+          teamColor: { value: new Color(color) },
+          isTarget: { value: 0 },
+          ringTime: { value: 0 },
+        },
+        transparent: true,
+        depthWrite: false,
+        vertexShader: `
+          varying vec2 ringPoint;
+          void main() {
+            ringPoint = position.xy;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 teamColor;
+          uniform float isTarget;
+          uniform float ringTime;
+          varying vec2 ringPoint;
+          void main() {
+            float r = length(ringPoint);
+            vec2 dir = ringPoint / max(r, 0.0001);
+            float fwd = dot(dir, vec2(0.0, -1.0));
+            float inkEdge = step(0.40, r) * (1.0 - step(0.56, r));
+            float teamBand = step(0.43, r) * (1.0 - step(0.53, r));
+            float pulse = 0.5 + 0.5 * sin(ringTime * 7.0);
+            float outerHalo = step(0.5, isTarget) * step(0.58 + pulse * 0.04, r) * (1.0 - step(0.67 + pulse * 0.04, r));
+            float chevron = step(0.5, isTarget) * step(0.52, r) * (1.0 - step(0.76, r)) * smoothstep(0.84, 0.92, fwd);
+            vec3 inkCol = vec3(0.10, 0.06, 0.19);
+            vec3 focusCol = vec3(1.0, 0.92, 0.32);
+            vec3 col = inkCol;
+            col = mix(col, teamColor, teamBand);
+            col = mix(col, focusCol, max(outerHalo, chevron));
+            float alpha = max(inkEdge * 0.92, max(outerHalo * 0.9, chevron * 0.96));
+            if (alpha < 0.02) discard;
+            gl_FragColor = vec4(col, alpha);
+            #include <colorspace_fragment>
+          }
+        `,
+      }),
+    );
+    this.ring.rotation.x = -Math.PI / 2;
+    this.ring.position.y = 0.075;
+    this.root.add(this.ring);
+    this.root.updateMatrixWorld(true);
+    this.readFeet();
+    this.lastFeet.set(this.feet);
+  }
+
+  private setPartVisible(name: string, visible: boolean): void {
+    const nodes = this.wardrobeNodes.get(name);
+    if (nodes) for (const node of nodes) node.visible = visible;
+    const hulls = this.outlineByPart.get(name);
+    if (hulls) for (const hull of hulls) hull.visible = visible && this.outlineEnabled;
+  }
+
+  private applyPartVisibility(
+    topStyle: PlayerLook['topStyle'],
+    bottomStyle: PlayerLook['bottomStyle'],
+    showGloves: boolean,
+    activeHairMesh?: string,
+  ): void {
+    // Tops: ONLY Short Sleeve (WD_ShortSleeve) or Sleeveless Vest (WD_Vest) — zero hoodie / long sleeves!
+    this.setPartVisible('WD_ShortSleeve', topStyle === 'short_sleeve');
+    this.setPartVisible('WD_Vest', topStyle === 'vest');
+    this.setPartVisible('WD_Uniform', false);
+    this.setPartVisible('WD_ShortCollar', false);
+    this.setPartVisible('WD_ShortArmsL', false);
+    this.setPartVisible('WD_ShortArmsR', false);
+    this.setPartVisible('WD_Hoodie', false);
+    this.setPartVisible('WD_HoodDown', false);
+
+    // Bottoms + Socks: pants | shorts_short | shorts_long
+    this.setPartVisible('WD_Pants', bottomStyle === 'pants');
+    this.setPartVisible('WD_Shorts', bottomStyle !== 'pants');
+    this.setPartVisible('WD_SocksShort', bottomStyle === 'pants' || bottomStyle === 'shorts_short');
+    this.setPartVisible('WD_SocksLong', bottomStyle === 'shorts_long');
+
+    // Gloves & always-hidden preview flags (FlagSprings manages the real 24cm flags)
+    this.setPartVisible('WD_Gloves', showGloves);
+    this.setPartVisible('WD_FlagPreviewL', false);
+    this.setPartVisible('WD_FlagPreviewR', false);
+
+    // Native built-in hair meshes (male + female; when wearing Santa Hat, activeHairMesh is undefined -> all hidden!)
+    for (const hairName of ALL_HAIR_MESHES) {
+      this.setPartVisible(hairName, hairName === activeHairMesh);
+    }
+  }
+
+  availableRevealClips(): MotionKind[] {
+    const candidates: MotionKind[] = ['reveal_1', 'reveal_2', 'reveal_3', 'reveal_4'];
+    const found = candidates.filter((c) => this.actions.has(c));
+    return found.length ? found : ['idle'];
+  }
+
+  get clip(): string {
+    return this.current ?? 'idle';
+  }
+  get clipTime(): number {
+    return this.currentAction?.time ?? 0;
+  }
+
+  reset(): void {
+    this.mixer.stopAllAction();
+    this.current = undefined;
+    this.currentAction = undefined;
+    this.activeUpper = undefined;
+    this.activeUpperSerial = -1;
+    this.actionWasActive = false;
+    this.lastActionId = -1;
+    this.searchClock = 0;
+    this.smoothBank = 0;
+    this.smoothPitch = 0;
+    this.smoothHeadYaw = 0;
+    this.velocity.fill(0);
+    this.flags.reset();
+    this.cloth.reset();
+  }
+
+  setOutline(enabled: boolean): void {
+    this.outlineEnabled = enabled;
+    for (const [part, hulls] of this.outlineByPart) {
+      const nodes = this.wardrobeNodes.get(part);
+      const partVisible = nodes ? nodes.some((n) => n.visible) : true;
+      for (const hull of hulls) hull.visible = enabled && partVisible;
+    }
+  }
+
+  setRingVisible(visible: boolean): void {
+    this.ring.visible = visible;
+  }
+
+  setTeam(team: 'home' | 'away'): void {
+    if (team === 'away') {
+      // Away team uses crisp dark LUG / crimson contrast look cleanly separated from Home
+      this.applyLook({
+        gender: this.gender,
+        hairStyle: this.gender === 'female' ? 0 : 0,
+        hairColor: 0,
+        topStyle: 'short_sleeve',
+        bottomStyle: 'pants',
+        shoeStyle: 0,
+        gloveStyle: 0,
+        outfit: 1, // Original LUG dark pink-cyan for sharp contrast against Home!
+        number: 21,
+      });
+    }
+  }
+
+  /**
+   * Applies complete Locker Room wardrobe customization (real built-in hair, hair color,
+   * realistic Christmas Santa hat, top style, bottom+socks style, shoes, gloves,
+   * original/custom uniform palette, and 0–99 dynamic numbering) live!
+   */
+  applyLook(look: PlayerLook): void {
+    const outfit = OUTFIT_PRESETS[look.outfit % OUTFIT_PRESETS.length] ?? OUTFIT_PRESETS[0];
+    const hairOptions = hairStylesForGender(this.gender);
+    const hairOpt = hairOptions[look.hairStyle % hairOptions.length] ?? hairOptions[0];
+    const hairColor = HAIR_COLORS[look.hairColor % HAIR_COLORS.length] ?? HAIR_COLORS[0];
+    const shoeOpt = SHOE_STYLES[look.shoeStyle % SHOE_STYLES.length] ?? SHOE_STYLES[0];
+    const gloveOpt = GLOVE_STYLES[look.gloveStyle % GLOVE_STYLES.length] ?? GLOVE_STYLES[0];
+
+    // 1. Toggle real wardrobe geometry parts (tops, bottoms, socks, gloves, built-in hair)
+    this.applyPartVisibility(look.topStyle, look.bottomStyle, gloveOpt.visible, hairOpt.mesh);
+
+    // 2. Mount/remove realistic plush Christmas Santa Hat on Head bone
+    if (this.hatGroup) {
+      this.hatGroup.removeFromParent();
+      disposeAttachmentGroup(this.hatGroup);
+      this.hatGroup = undefined;
+    }
+    if (hairOpt.santaHat && this.head) {
+      this.hatGroup = buildRealisticSantaHat(hairOpt.santaHat, this.gender);
+      this.head.add(this.hatGroup);
+    }
+
+    // 3. Build dynamic 0-99 jersey front/back textures (preserving FLAMES/LUG original artworks when chosen!)
+    for (const tex of this.dynamicTextures) disposeTextureSafe(tex);
+    this.dynamicTextures = [];
+    const frontTex = createJerseyNumberTexture(outfit, look.number, false, this.asset.uniformImages);
+    const backTex = createJerseyNumberTexture(outfit, look.number, true, this.asset.uniformImages);
+    this.dynamicTextures.push(frontTex, backTex);
+
+    // 4. Apply materials across wardrobe parts without mutating face skin or losing original baked textures
+    const visited = new Set<Material>();
+    this.model.traverse((n) => {
+      if (!(n instanceof Mesh) || n.name.startsWith('__outline_') || n.name.startsWith('__santa')) return;
+      const mats = Array.isArray(n.material) ? n.material : [n.material];
+      for (const m of mats) {
+        if (!(m instanceof MeshStandardMaterial) || visited.has(m)) continue;
+        visited.add(m);
+        const orig = this.materialOriginals.get(m);
+
+        if (m.name === 'WD_JerseyFront') {
+          m.map = frontTex;
+          m.color.set(0xffffff);
+          m.needsUpdate = true;
+        } else if (m.name === 'WD_JerseyBack') {
+          m.map = backTex;
+          m.color.set(0xffffff);
+          m.needsUpdate = true;
+        } else if (m.name.startsWith('WD_Pants') || n.name === 'WD_Pants' || n.name === 'WD_Shorts') {
+          m.color.set(outfit.pants);
+        } else if (n.name === 'WD_SocksShort' || n.name === 'WD_SocksLong') {
+          m.color.set(outfit.socks);
+        } else if (m.name === 'WD_Fabric') {
+          m.color.set(outfit.sleeves);
+        } else if (m.name.startsWith('WD_Belt')) {
+          m.color.set(outfit.accent);
+        } else if (m.name.startsWith('Female_HairStrands') || n.name.startsWith('WD_Hair')) {
+          m.color.set(hairColor.hex);
+        } else if (n.name.startsWith('WD_MaleHair') || canonicalWardrobePart(n)?.startsWith('WD_MaleHair')) {
+          m.map = null;
+          m.color.set(hairColor.hex);
+          m.needsUpdate = true;
+        } else if (n.name === 'WD_ShoeL' || n.name === 'WD_ShoeR' || m.name.includes('Cleats') || m.name.includes('shoe')) {
+          if (shoeOpt.tint) {
+            m.map = null;
+            m.color.set(shoeOpt.tint);
+          } else if (orig) {
+            m.map = orig.map;
+            m.color.copy(orig.color);
+          }
+          m.needsUpdate = true;
+        } else if (n.name === 'WD_Gloves' || m.name.includes('Gloves')) {
+          if (gloveOpt.tint) {
+            m.map = null;
+            m.color.set(gloveOpt.tint);
+          } else if (orig) {
+            m.map = orig.map;
+            m.color.copy(orig.color);
+          }
+          m.needsUpdate = true;
+        }
+      }
+    });
+  }
+
+  setFocus(enabled: boolean, time = 0): void {
+    const uniforms = (this.ring.material as ShaderMaterial).uniforms;
+    uniforms.isTarget.value = enabled ? 1 : 0;
+    uniforms.ringTime.value = time;
+  }
+
+  setSecondary(enabled: boolean): void {
+    this.flags.enabled = enabled;
+    this.cloth.enabled = enabled;
+  }
+
+  private readFeet(): void {
+    this.h.setFromMatrixPosition(this.hips.matrixWorld);
+    this.l.setFromMatrixPosition(this.left.matrixWorld).sub(this.h);
+    this.r.setFromMatrixPosition(this.right.matrixWorld).sub(this.h);
+    this.feet[0] = this.l.x;
+    this.feet[1] = this.l.y;
+    this.feet[2] = this.l.z;
+    this.feet[3] = this.r.x;
+    this.feet[4] = this.r.y;
+    this.feet[5] = this.r.z;
+  }
+
+  private switchTo(name: MotionKind, time?: number): void {
+    const next = this.actions.get(name);
+    if (!next) return;
+    const prevSlot = this.current ? MOTION_LIBRARY[this.current] : undefined;
+    const nextSlot = MOTION_LIBRARY[name];
+    let startTime = time ?? 0;
+
+    if (time === undefined && this.currentAction && prevSlot?.phaseSyncGroup && prevSlot.phaseSyncGroup === nextSlot?.phaseSyncGroup) {
+      const srcDur = Math.max(0.01, this.currentAction.getClip().duration);
+      const dstDur = next.getClip().duration;
+      startTime = ((this.currentAction.time % srcDur) / srcDur) * dstDur;
+    }
+
+    next.reset().setEffectiveWeight(1).setEffectiveTimeScale(1);
+    next.time = startTime;
+    next.play();
+    const fade = nextSlot?.fadeIn ?? 0.1;
+    if (this.currentAction && this.currentAction !== next) this.currentAction.crossFadeTo(next, fade, false);
+    this.currentAction = next;
+    this.current = name;
+  }
+
+  private updateUpperLayer(p: PlayerState): boolean {
+    const visual = p.visual;
+    const useMask = !p.action && Boolean(visual && p.speed > 1.0 && this.upperActions.has(visual.kind));
+    if (useMask && visual) {
+      const upper = this.upperActions.get(visual.kind)!;
+      if (this.activeUpper !== upper || this.activeUpperSerial !== visual.serial) {
+        this.activeUpper?.fadeOut(0.06);
+        upper.reset().setEffectiveWeight(0.94).setEffectiveTimeScale(0).play();
+        this.activeUpper = upper;
+        this.activeUpperSerial = visual.serial;
+      }
+      upper.time = Math.max(0, visual.elapsed);
+      return true;
+    }
+    if (this.activeUpper) {
+      this.activeUpper.fadeOut(0.08);
+      this.activeUpper = undefined;
+      this.activeUpperSerial = -1;
+    }
+    return false;
+  }
+
+  /** Layer 2 Procedural Rig Polish (44047200 §5.3 + FF receiver_head_look.gd) */
+  private applyProceduralRig(p: PlayerState, dt: number): void {
+    const blend = 1 - Math.exp(-dt * PROCEDURAL_RIG.smoothRate);
+    const activeLocomotion = !p.action && p.speed > 0.4;
+
+    const targetBank = activeLocomotion
+      ? clamp(-p.yawRate * p.speed * PROCEDURAL_RIG.bankGain, -PROCEDURAL_RIG.maxBankRad, PROCEDURAL_RIG.maxBankRad)
+      : 0;
+    const targetPitch = activeLocomotion
+      ? p.movementPhase === 'braking'
+        ? PROCEDURAL_RIG.maxBrakePitchRad
+        : p.movementPhase === 'accelerating'
+          ? PROCEDURAL_RIG.maxDrivePitchRad * clamp(p.longitudinalAccel / 7.5, 0.25, 1)
+          : 0.05 * clamp(p.speed / 5.4, 0, 1)
+      : 0;
+    this.smoothBank += (targetBank - this.smoothBank) * blend;
+    this.smoothPitch += (targetPitch - this.smoothPitch) * blend;
+
+    if (this.spine && (Math.abs(this.smoothBank) > 0.002 || Math.abs(this.smoothPitch) > 0.002)) {
+      this.procQuat.setFromAxisAngle(this.axisZ, this.smoothBank);
+      this.spine.quaternion.multiply(this.procQuat);
+      this.procQuat.setFromAxisAngle(this.axisX, this.smoothPitch);
+      this.spine.quaternion.multiply(this.procQuat);
+    }
+
+    let targetHeadYaw = 0;
+    if (p.lookTarget && !p.action) {
+      const dx = p.lookTarget.x - p.position.x;
+      const dz = p.lookTarget.z - p.position.z;
+      if (dx * dx + dz * dz > 0.25) {
+        const worldAim = Math.atan2(dx, dz);
+        targetHeadYaw = clamp(angleDelta(p.yaw, worldAim), -PROCEDURAL_RIG.maxHeadLookYaw, PROCEDURAL_RIG.maxHeadLookYaw);
+      }
+    }
+    this.smoothHeadYaw += (targetHeadYaw - this.smoothHeadYaw) * blend;
+    if (this.head && Math.abs(this.smoothHeadYaw) > 0.003) {
+      this.procQuat.setFromAxisAngle(this.axisY, this.smoothHeadYaw);
+      this.head.quaternion.multiply(this.procQuat);
+    }
+  }
+
+  /** Direct preview update for 3D Locker Room character stage (plays real male/female card reveal clip!) */
+  updatePreview(dt: number, yaw: number, previewClip: MotionKind = 'idle'): void {
+    const desired = this.actions.has(previewClip) ? previewClip : 'idle';
+    if (this.current !== desired) this.switchTo(desired, 0);
+    this.currentAction?.setEffectiveTimeScale(0.95);
+    this.flags.prepare();
+    this.cloth.prepare();
+    this.model.position.set(0, 0, 0);
+    this.root.position.set(0, 0, 0);
+    this.root.rotation.y = 0;
+    this.mixer.update(dt);
+    this.root.updateMatrixWorld(true);
+    let lowest = Infinity;
+    for (const sole of this.soles)
+      for (const index of sole.indices) {
+        sole.mesh.getVertexPosition(index, this.supportPoint);
+        sole.mesh.localToWorld(this.supportPoint);
+        lowest = Math.min(lowest, this.supportPoint.y);
+      }
+    this.model.position.y = Number.isFinite(lowest) ? Math.max(0, -lowest) : 0;
+    this.root.rotation.y = yaw;
+    this.root.updateMatrixWorld(true);
+    this.cloth.step(dt);
+    this.flags.step(dt);
+  }
+
+  /** Once per visible frame; rule catch-up never evaluates this full skeleton. */
+  update(p: PlayerState, dt: number, x = p.position.x, z = p.position.z, yaw = p.yaw, actionTime = p.action?.elapsed): void {
+    const maskedUpper = this.updateUpperLayer(p);
+    const fullAction = p.action ?? (!maskedUpper ? p.visual : undefined);
+    const resolvedTime = actionTime ?? fullAction?.elapsed;
+    this.searchClock -= dt;
+
+    if (fullAction) {
+      if (this.current !== fullAction.kind || !this.actionWasActive || this.lastActionId !== fullAction.serial) {
+        this.switchTo(fullAction.kind, Math.max(0, resolvedTime ?? fullAction.elapsed));
+        this.lastActionId = fullAction.serial;
+      }
+      this.actionWasActive = true;
+    } else if (
+      p.defenseBackpedal ||
+      (p.role === 'rusher' && p.speed > 0.2 && p.velocity.x * Math.sin(p.yaw) + p.velocity.z * Math.cos(p.yaw) < -0.2 * p.speed)
+    ) {
+      if (this.current !== 'backpedal') this.switchTo('backpedal');
+      this.actionWasActive = false;
+    } else if (p.motion === 'wr_stance' || p.motion === 'cb_stance') {
+      if (this.current !== p.motion) this.switchTo(p.motion);
+      this.actionWasActive = false;
+    } else if (
+      this.searchClock <= 0 ||
+      this.actionWasActive ||
+      !this.current ||
+      this.current === 'backpedal' ||
+      this.current === 'wr_stance' ||
+      this.current === 'cb_stance' ||
+      ((p.movementPhase === 'idle' || p.movementPhase === 'pivoting') && this.current !== 'idle')
+    ) {
+      this.searchClock = 0.1;
+      const row = matchDatabase(this.asset.database, p.speed, p.turn, this.feet, this.velocity, this.current),
+        o = row * FEATURE_STRIDE;
+      const best = this.asset.database.index.clips[this.asset.database.features[o]];
+      if (best.name !== this.current || this.actionWasActive) {
+        const slot = MOTION_LIBRARY[best.name];
+        const useSync = slot?.phaseSyncGroup && this.current && MOTION_LIBRARY[this.current]?.phaseSyncGroup === slot.phaseSyncGroup;
+        this.switchTo(best.name, useSync ? undefined : this.asset.database.features[o + 1]);
+      }
+      this.actionWasActive = false;
+    }
+
+    if (this.currentAction && !fullAction) {
+      const refSpeed = this.current ? MOTION_LIBRARY[this.current]?.refSpeed ?? 0 : 0;
+      const speedBoost = this.current === 'backpedal' ? 1.32 : this.current === 'run' || this.current === 'jog' ? 1.15 : 1;
+      this.currentAction.setEffectiveTimeScale(refSpeed ? clamp((p.speed / refSpeed) * speedBoost, 0.18, 1.55) : 1);
+    }
+    if (fullAction && this.currentAction) {
+      this.currentAction.time = Math.max(0, resolvedTime ?? fullAction.elapsed);
+      this.currentAction.setEffectiveTimeScale(0);
+    }
+
+    this.flags.prepare();
+    this.cloth.prepare();
+    this.model.position.set(0, 0, 0);
+    this.root.position.set(0, 0, 0);
+    this.root.rotation.y = 0;
+    this.mixer.update(dt);
+    this.applyProceduralRig(p, dt);
+    this.root.updateMatrixWorld(true);
+    this.readFeet();
+    for (let i = 0; i < 6; i++) this.velocity[i] = (this.feet[i] - this.lastFeet[i]) / Math.max(dt, 0.001);
+    this.lastFeet.set(this.feet);
+    let lowest = Infinity;
+    for (const sole of this.soles)
+      for (const index of sole.indices) {
+        sole.mesh.getVertexPosition(index, this.supportPoint);
+        sole.mesh.localToWorld(this.supportPoint);
+        lowest = Math.min(lowest, this.supportPoint.y);
+      }
+    this.model.position.y = Number.isFinite(lowest) ? Math.max(0, 0.048 - lowest) : 0;
+    this.root.position.set(x, 0, z);
+    this.root.rotation.y = yaw;
+    this.root.updateMatrixWorld(true);
+    this.cloth.step(dt);
+    this.flags.step(dt);
+  }
+
+  grip(out: Vector3, mode: 'normal' | 'two' | 'one' = 'normal'): Vector3 {
+    if (!this.hand) return out.copy(this.root.position).add(this.gripOther.set(0, 1.1, 0));
+    this.hand.getWorldPosition(out);
+    if (this.otherHand && mode !== 'normal') {
+      this.otherHand.getWorldPosition(this.gripOther);
+      if (mode === 'two') out.lerp(this.gripOther, 0.5);
+      else if (this.gripOther.y > out.y) out.copy(this.gripOther);
+    }
+    return out;
+  }
+
+  headPosition(out: Vector3): Vector3 {
+    this.head?.getWorldPosition(out);
+    out.y += 0.72;
+    return out;
+  }
+
+  setShadows(enabled: boolean): void {
+    this.model.traverse((n) => {
+      if (n instanceof Mesh && !n.name.startsWith('__outline_')) n.castShadow = enabled;
+    });
+  }
+
+  dispose(): void {
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.model);
+    if (this.hatGroup) {
+      this.hatGroup.removeFromParent();
+      disposeAttachmentGroup(this.hatGroup);
+      this.hatGroup = undefined;
+    }
+    for (const tex of this.dynamicTextures) disposeTextureSafe(tex);
+    this.dynamicTextures = [];
+    for (const hull of this.outlineMeshes) hull.removeFromParent();
+    this.outlineMeshes = [];
+    this.outlineByPart.clear();
+    this.wardrobeNodes.clear();
+    this.outlineMaterial.dispose();
+    this.root.removeFromParent();
+    for (const m of [this.ring]) {
+      m.geometry.dispose();
+      (m.material as Material).dispose();
+    }
+    for (const material of this.ownedMaterials.values()) material.dispose();
+    this.materialOriginals.clear();
+    for (const skeleton of this.skeletons) skeleton.dispose();
+  }
+}

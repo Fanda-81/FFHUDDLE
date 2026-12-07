@@ -1,0 +1,31 @@
+{
+  "durationSeconds": 15.000000000000002,
+  "frames": 2160,
+  "p50": 6.900000095367432,
+  "p95": 7.099999904632568,
+  "p99": 7.199999809265137,
+  "cpuP95": 5.099999904632568,
+  "over50ms": 0,
+  "longTasks": 0,
+  "maxCalls": 197,
+  "maxTriangles": 492866,
+  "memoryStart": {
+    "geometries": 40,
+    "textures": 38
+  },
+  "memoryEnd": {
+    "geometries": 40,
+    "textures": 38
+  },
+  "actors": 10,
+  "dpr": 1,
+  "maxPoseUpdates": 10,
+  "maxSimSteps": 1,
+  "note": "Main color + shadow passes, renderer.info autoReset=false/reset once per frame. CPU timing excludes asynchronous GPU completion; resource counters are not VRAM bytes. Not mobile device FPS acceptance.",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "shadowBudget": 1,
+  "secondaryMotion": true
+}

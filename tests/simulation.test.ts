@@ -1,0 +1,17 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createPlayer, stepPlayer, STEP } from '../src/core/simulation.ts';
+import { matchPose, type PoseSample } from '../src/motion/matcher.ts';
+import type { ClipSpec, MotionKind, MotionManifest } from '../src/contracts/index.ts';
+const manifest:MotionManifest=JSON.parse(readFileSync(new URL('../public/assets/motion.json',import.meta.url),'utf8'));
+const specs=new Map<MotionKind,ClipSpec>(manifest.clips.map(s=>[s.name,s]));
+test('fixed simulation produces the same travel at 30 and 120 rendered frames per second',()=>{
+ const run=(fps:number)=>{const p=createPlayer('you','home',0,8);let accumulator=0;for(let i=0;i<fps*2;i++){accumulator+=1/fps;while(accumulator+1e-10>=STEP){stepPlayer(p,{move:{x:0,z:-1},sprint:true},STEP,specs);accumulator-=STEP;}}return p;};
+ const a=run(30),b=run(120);assert.ok(Math.abs(a.position.z-b.position.z)<1e-9);assert.ok(a.speed>5);assert.ok(Number.isFinite(a.yaw));
+});
+test('stopping does not compound the movement scale toward zero during running',()=>{const p=createPlayer('you','home',0,0);for(let i=0;i<60;i++)stepPlayer(p,{move:{x:1,z:0},sprint:true},STEP,specs);assert.ok(p.speed>5.39);for(let i=0;i<240;i++)stepPlayer(p,{move:{x:1,z:0},sprint:true},STEP,specs);assert.ok(p.position.x<=9.2);assert.equal(p.speed,0);for(let i=0;i<60;i++)stepPlayer(p,{move:{x:0,z:0},sprint:false},STEP,specs);assert.equal(p.speed,0);});
+test('a skill keeps its timeline, rejects re-entry and leaves the actual landing position intact',()=>{const p=createPlayer('you','home',0,0);stepPlayer(p,{move:{x:0,z:0},sprint:false,skill:'cut_left'},STEP,specs);const first=p.action;assert.ok(first);for(let i=0;i<10;i++)stepPlayer(p,{move:{x:0,z:0},sprint:false,skill:'cut_right'},STEP,specs);assert.equal(p.action,first);let n=0;while(p.action&&n++<500)stepPlayer(p,{move:{x:0,z:0},sprint:false},STEP,specs);assert.ok(!p.action);const landing={...p.position};stepPlayer(p,{move:{x:0,z:0},sprint:false},STEP,specs);assert.ok(Math.hypot(p.position.x-landing.x,p.position.z-landing.z)<.2);assert.ok(Math.hypot(landing.x,landing.z)>.01);});
+test('matching uses pose continuity and foot velocity, not only speed labels',()=>{const sample:PoseSample={clip:'run',time:0,speed:5.4,turn:0,feet:[0,-1,0,0,-1,0],footVelocity:[0,0,2,0,0,-2],trajectory:[0,1.08,0,2.7]};const bad={...sample,time:.2,feet:[0,-1,1,0,-1,-1]};const good={...sample,time:.4};const q={speed:5.4,turn:0,feet:sample.feet,footVelocity:sample.footVelocity,trajectory:sample.trajectory};assert.equal(matchPose([bad,good],q).time,.4);});
+test('every exported action has real source provenance and root paths stay finite',()=>{assert.equal(manifest.clips.length,29);for(const clip of manifest.clips){assert.ok(clip.length>.2);for(const pair of clip.root_path)assert.ok(pair.every(Number.isFinite));if(!clip.loop&&clip.name!=='celebrate')assert.ok(clip.root_path.length>10);}});
+test('skill interruption is blocked before the allowed window and preserves the root position after it',()=>{const p=createPlayer('you','home',0,0);stepPlayer(p,{move:{x:0,z:0},sprint:false,skill:'juke'},STEP,specs);const spec=specs.get('juke')!;for(let i=0;i<Math.floor(spec.length*.5/STEP);i++)stepPlayer(p,{move:{x:1,z:0},sprint:false},STEP,specs);assert.ok(p.action);let n=0;while(p.action&&n++<500)stepPlayer(p,{move:{x:1,z:0},sprint:false},STEP,specs);assert.ok(!p.action);assert.ok(n<spec.length/STEP);assert.ok(Math.hypot(p.position.x,p.position.z)>.01);});

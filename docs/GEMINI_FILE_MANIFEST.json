@@ -1,0 +1,643 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-06",
+  "timezone": "Asia/Shanghai",
+  "relativeBase": "FF/",
+  "note": "Fingerprint inventory, not an archive. Excludes this manifest, node_modules, dist, logs, .git/.godot caches, full Godot/model/Blender sources and external FBX. See GEMINI_HANDOFF.txt for minimum build dependencies and re-export scope.",
+  "validation": {
+    "check": "passed",
+    "testsPassed": 31,
+    "testsFailed": 0,
+    "build": "passed",
+    "browserBenchmark": "historical only; not rerun for handoff"
+  },
+  "missingRootReferences": [],
+  "fileCount": 104,
+  "totalListedBytes": 54592243,
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "bytes": 18962,
+      "sha256": "a566f62e82980800a579934baed9a0782d960789f847791aa8d45d6ccdaf379f",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "GEMINI_HANDOFF.txt",
+      "bytes": 25981,
+      "sha256": "992b3b49a6d8f3fff3a1de541cb541b7a046fdf62324349422b45e7988b8a7e5",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "assets/models/generated/wardrobe/reference_default/manifest.json",
+      "bytes": 7975,
+      "sha256": "6469e8abc03142b1d8ac66f55494768eff929780770f41e08b137f24e5a2cb72",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "docs/ANIMATED_FALLS.md",
+      "bytes": 2812,
+      "sha256": "52091ba40648fbff7fcd01da0eb3a75c55d1c857d3569c75e346b92f1eba8c46",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "docs/ANIMATION_IMPORT_WORKFLOW.md",
+      "bytes": 5549,
+      "sha256": "c6496a81aa4400e260cf15ebb8a30e8d533643c23636462b6620a6ede02c6351",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "docs/CHARACTER_TEXTURE_REVIEW_WORKFLOW.txt",
+      "bytes": 4060,
+      "sha256": "ff49936ab6dac7aaa966197a3bb43ce238f36c4318d9f209e949e9028cc582c1",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "docs/CHARACTER_WARDROBE_AUTOMATION.txt",
+      "bytes": 7960,
+      "sha256": "6c3c5f1af33bdec25f6d8d0d60dc78b85d6dcddd8135fb0ef4714594efa5843c",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "docs/DEEP_DEFENSE_034.md",
+      "bytes": 2954,
+      "sha256": "25ed744a197b434ae764d9425dbdaed1868e324861da5ce11089a85969eb9ad2",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "docs/FEMALE_FACE_REFINEMENT.txt",
+      "bytes": 3693,
+      "sha256": "c92546d4163085acb440b2b3c93117948a231f3cc478e87bee449ffebcb602b5",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "docs/PHASE1_OPTIMIZATION.md",
+      "bytes": 5138,
+      "sha256": "5d599dbe90f289f912299872b67251b8be4cb4359317b8334f7fef4a34dff80e",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "docs/RB_STICK_OFFICIAL_RULES.md",
+      "bytes": 4175,
+      "sha256": "2c6aa196916bd91a1727c7b38f95dbb6909fe19d6811ccbe6d70e526d657209f",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "docs/ROUTE_PRESS_GRIP_035.md",
+      "bytes": 4965,
+      "sha256": "093449fef069fe31028dd6acde1e0149cd25be7ab716c6dbeaaaeb3660e3b315",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "docs/WARDROBE_HAIR_NUMBER_UI.txt",
+      "bytes": 3110,
+      "sha256": "5dde8f645a7daf45f37185af86edae9f26976d9f8a8cb6f81d047c9c685470e0",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "project.godot",
+      "bytes": 1774,
+      "sha256": "ca0554ec2299568ecc9cad461eecafae743b73e5de1840240f3daf219ace0a68",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "scripts/anim_library.gd",
+      "bytes": 6183,
+      "sha256": "ced1b23fc361415e88facd52feb22fb348187baf2ac81b168262f47b88f74f9c",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "scripts/football.gd",
+      "bytes": 9949,
+      "sha256": "58bafb9607f899348b5e5e36d40a8c54f328a8e367048702feeea8bc34e071de",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "scripts/football_motion_data.gd",
+      "bytes": 16520,
+      "sha256": "94f48372222fa68cfb548e5a95298fd8b10be4b780e24838c01363a8a33f2b7c",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "scripts/football_motion_set.gd",
+      "bytes": 8273,
+      "sha256": "acb01e3c07cf13d963410ff6d8d5245c956addb67ca877bc1588d20a16ded4e4",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "scripts/main.gd",
+      "bytes": 345264,
+      "sha256": "5251fd7778a23920105bb4a1308727c3f8f32689b7ce73383e279914e9a2dec4",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "scripts/motion_review_catalog.gd",
+      "bytes": 1337,
+      "sha256": "d22cc08b5ab9fcf889b5fd02c8670dda1337642abf267d07d58db0bf145abcf1",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "scripts/rules/game_manager.gd",
+      "bytes": 21186,
+      "sha256": "1c71a19c5983ab8ba0129784201ac032945a3172f2c2a6e592b415a398af4576",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "scripts/tactic_routes.gd",
+      "bytes": 3472,
+      "sha256": "dbcdd14cd74dcd206387e2665d3aafd45d8af0411e17692eb665c8b0570ff898",
+      "group": "handoff-or-root-dependency-reference"
+    },
+    {
+      "path": "three-demo/.gitignore",
+      "bytes": 26,
+      "sha256": "e8bc935ce727f1809c792f4c5d26c5fc75ba2b7df7fc9390c56c8892f6a6007f",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/README.md",
+      "bytes": 4907,
+      "sha256": "239773607fbaa5726d50eb28d6aa7154ae1f7cb9583fa4ffa2f89f0630d5084f",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/STAGE1_PERFORMANCE.txt",
+      "bytes": 4188,
+      "sha256": "7313aad8864a51a891e889d3c9662208fd99e643209c613e5092c83a536f0849",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/STAGE2_MOVEMENT.txt",
+      "bytes": 4728,
+      "sha256": "0638f78321a85c50bef762cdc6a7c1684dafb491d6f8efce0758754babe41292",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/STAGE3_MATCH.txt",
+      "bytes": 6814,
+      "sha256": "b588efd047ae7858a8001d2ebf1b6e7871ce3f6f89039899431e487970068811",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/animation-numeric-check.json",
+      "bytes": 3534,
+      "sha256": "41fbede6b6024d99f8df1829892f9aef24e466934c5b9a0b0850507ec2cdec64",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/asset-audit.json",
+      "bytes": 6136488,
+      "sha256": "73a520e7cad39c2064b51529e4b61d8013770827cc208ed1fb4007868c31fbc8",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/asset-audit.txt",
+      "bytes": 9575,
+      "sha256": "f0e644dac213e8d3e6f553bb5ea56685d63194132fc91b696a505170c5d9a930",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/compatibility.txt",
+      "bytes": 5281,
+      "sha256": "3f20d68badecbb9e79526e7ff24f4f18da32f74bb6820014bafb584bcb81b4c0",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/desktop-preview.jpg",
+      "bytes": 110364,
+      "sha256": "12373d2b7a693cf1cce945dc6f8586985294ad00c01abcd2be1e4f7e73f1b762",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/match-defense-economy.json",
+      "bytes": 848,
+      "sha256": "d2f6d16c67ee5b985f0000376774a8161e344c2655322030db191a23a22133d2",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/match-desktop.jpg",
+      "bytes": 84935,
+      "sha256": "bf1263164a9c02a3e79391082c769bd77e3b9726c5d4e1b1f7c6e0fcf13a5be4",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/match-economy-desktop.json",
+      "bytes": 847,
+      "sha256": "1c324c8579bea82ba65baf58813b6073e2eb6505fee5ed8860c2a7ba03d169d8",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/match-landscape-mobile.jpg",
+      "bytes": 42246,
+      "sha256": "2ad63febe46d4db9319bf7f143fb7834b579d64735744f467f3aa335d848b710",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/performance-after-switches.json",
+      "bytes": 818,
+      "sha256": "8f6ae7a587ec3c65f5fed0595fd6aac0c4be2e8723f4fb90820e2da056578301",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/performance-ten-baseline.json",
+      "bytes": 953,
+      "sha256": "01e01ea8d7d2c1ac304aec423d50c59e455f65a4394c9f67071b5cb768f2ca14",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/performance-ten-final.json",
+      "bytes": 787,
+      "sha256": "5c0322c5f75b4e2748e0f84cd620b31e80aaf6599d3c1a70bb57c072aaa4f5c9",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/player-batch-report.json",
+      "bytes": 2249,
+      "sha256": "e8bce117149f37cfca988a91b514f1a2895c5e60e4c06d6ed3d94f8227d68c74",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/stage1-desktop.jpg",
+      "bytes": 93949,
+      "sha256": "6d0d0b41093435d3d486d4619c7a1df661512cb15c5e52f43408cae3a7907154",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/stage1-mobile.jpg",
+      "bytes": 37666,
+      "sha256": "95e68cadb9c381f33f82755aadc7e6339178fe57a3f9cda7873957e3178ad5fe",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/stage2-after-switches.json",
+      "bytes": 986,
+      "sha256": "e94fd899e73dad30da423c3677cb00c858c7be93f2c0a8984b87da99f7f50c7d",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/stage2-desktop.jpg",
+      "bytes": 98900,
+      "sha256": "8299a19b7345f58bfdac4ce53a753c6b5d73ecf3f0723110327139b3888fabe8",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/stage2-economy-initial.json",
+      "bytes": 776,
+      "sha256": "02b847e7dc3ca1b0c857e64caca505c40e7fd958e72aac956d998c89340c9231",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/stage2-economy.json",
+      "bytes": 917,
+      "sha256": "420a8c9c9e85d173ffda579e052d271dc61ad1e3999c7e16bd25edf492f43500",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/stage2-mobile.jpg",
+      "bytes": 37346,
+      "sha256": "e91e0033053c449133358f1c116e57d89a31412dc96a32f164d739f962da70fc",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/stage2-standard.json",
+      "bytes": 951,
+      "sha256": "a0f28ea5198586f99d4c8056e683bb36b6842befab637fcf121de16ab7bfb427",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/docs/validation.txt",
+      "bytes": 2241,
+      "sha256": "970368cc89986d5ef2929f2dcc1025ccf4145bdcbf956c4d60487f1f5ac377c2",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/index.html",
+      "bytes": 323,
+      "sha256": "2db12a9382471222bcfc1fca0980f49e52a660fdebbefe37f5eff18d9bb31e53",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/package-lock.json",
+      "bytes": 38967,
+      "sha256": "e8a4fe5a3d90631c5c5b98aa01059b2ed01573465ce2af4a3f0e03a2ca1c31ae",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/package.json",
+      "bytes": 694,
+      "sha256": "ef17d06b00fede8165f9b551e407e4de6d68081bc1e8e1bb10252102b66d6ab0",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/public/assets/football.glb",
+      "bytes": 4084464,
+      "sha256": "8127d4b2e2450cdad6b783e601e3693144fdf848f7b8f54172ce5245bb7bec48",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/public/assets/football_basecolor.png",
+      "bytes": 230254,
+      "sha256": "f73a06880d0a5e49f4aa6f010ae2c3d553643533e6baba17aa82caf897415408",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/public/assets/football_normal.png",
+      "bytes": 459788,
+      "sha256": "55ecd685942bb97caa917d949fdc52f5c68aae9a0626d8b3ffbc707955c48c3c",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/public/assets/football_roughness.png",
+      "bytes": 288866,
+      "sha256": "965b634274443eb33dc637b87c0e1dfd7f0f698806e941859cbf0a43c1ed807a",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/public/assets/motion-features.bin",
+      "bytes": 89280,
+      "sha256": "a22c486cf0a9eb5414ba4e19fb2e849bf5efeccc50e8615c7a32ebb79ba7509a",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/public/assets/motion-index.json",
+      "bytes": 10402,
+      "sha256": "47c2dbd587d4312ad21434c4b7474a4609283d7bbdc6337dcf1dede09a1c6873",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/public/assets/motion.json",
+      "bytes": 140902,
+      "sha256": "9fa53cdbcb69d8eec1b29d46ea2a9be2e1f46af1aed1a8647f06cb9e81c5c3c9",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/public/assets/player-runtime.glb",
+      "bytes": 20907092,
+      "sha256": "ab4dc708bbf07ff5221760bc50f3f3c8ba6efd02363a7aa72b4a99dc4f9916cb",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/source-assets/player.glb",
+      "bytes": 20930284,
+      "sha256": "02f8fd935f23f84a6f43b51fa1cad8a9ffb48e3cb74d9c909cdd1c0c558c69bd",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/app/game.ts",
+      "bytes": 11366,
+      "sha256": "ca4e85e5a198361665babc6b22d06c58b2986b573cec1408f32457125d816d5c",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/app/match_game.ts",
+      "bytes": 13233,
+      "sha256": "2a52a68ddbdff290134554822f25ad7cf1f131ad3904bd17908510e284a1421e",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/app/performance.ts",
+      "bytes": 3602,
+      "sha256": "0bdb486c75280424f6a91fd455f8385ba336bd209c6a1a644ea6b67312a745b2",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/contracts/index.ts",
+      "bytes": 2766,
+      "sha256": "68a5cfc939683b122304001a9a7ac02c1a207043e49244eb2c1e6ca73fd76259",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/controllers/ai.ts",
+      "bytes": 384,
+      "sha256": "238c33c171065f7b7fc93ceeb2f0b0d68bfd9820caaf712f15312f526369440f",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/controllers/gesture.ts",
+      "bytes": 1168,
+      "sha256": "1f4af4ecc242d8181da28ad1cce5f5e850340818c2a0c73a1322615e783899f2",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/controllers/input.ts",
+      "bytes": 3479,
+      "sha256": "749ba3a686c7d035b58405462253dd597972e92da75c420527b17b2727ac2868",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/controllers/match_input.ts",
+      "bytes": 4211,
+      "sha256": "34645591f75afce1978891833b9c8459ef74c09fb2ee2a2d162cf02140856fe2",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/controllers/stick_gestures.ts",
+      "bytes": 3026,
+      "sha256": "9547ec6d81c5aa118c26ab961ea6108da4b696e92675c37d6fe86830a34c5fb9",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/core/match.ts",
+      "bytes": 21368,
+      "sha256": "cf6d72ff63efa33dbd923ab2a1d39147d2dd55682cbfb0e8076312a680964702",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/core/movement.ts",
+      "bytes": 4455,
+      "sha256": "093bc1812067acd1e355ae617b9045346a0271d7db0a7a41548552fa9ebaa173",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/core/simulation.ts",
+      "bytes": 4388,
+      "sha256": "da9cf8c6ca314e9aae6dd11b17358ff232b5e683b88a59ad583d76faee31d8e7",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/core/training.ts",
+      "bytes": 1060,
+      "sha256": "2fefe812f9267f5ce386d611447a7fb69de9a7382f0819631f4f9fbf636a97e5",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/main.ts",
+      "bytes": 812,
+      "sha256": "33147aa358cbfb1d264612ef41f87c1a468df4180002a4f060cf0821151948da",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/motion/database.ts",
+      "bytes": 2264,
+      "sha256": "337dbef409f75836619dd2505555faa5b1be4da2547f0be172a5bad58aa54f76",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/motion/matcher.ts",
+      "bytes": 1114,
+      "sha256": "7e020b897fdc072bfeca358c041cd6e3fd9cc218caa582c1491f8c5f4774a3cd",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/render/actors.ts",
+      "bytes": 11535,
+      "sha256": "91366f606f8b3630c24769f2b13c7075c105993453124b4fe08b9bbb40731bb3",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/render/cloth_springs.ts",
+      "bytes": 2757,
+      "sha256": "bd298cdbbd531b66c4d446d07d3d5bb0bc22a257791defb7d78dfd1e60350c15",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/render/flag_springs.ts",
+      "bytes": 4769,
+      "sha256": "ecfdc2862623f69bc06006d020d7cd18f1a8c0817c2d1c96fbc3634e94b8f064",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/render/football.ts",
+      "bytes": 1947,
+      "sha256": "508e5cac60a00e3b02ad6c6745511deaa324b19433ba998d7b3328d5f5d13356",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/render/resources.ts",
+      "bytes": 1852,
+      "sha256": "76b83e8c6e03a14518bac3710b57e5570ca6042a312d2a23be48cbec0531da2c",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/render/static_batch.ts",
+      "bytes": 1341,
+      "sha256": "b5948f3ac77dafdfb0fca0fde4f32a0441290111ca94836db6e887dad87c3678",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/render/street.ts",
+      "bytes": 6667,
+      "sha256": "8703aae058f43b7a1566497ff125c3108de9d7a7f6d13c1fcf705d4b8abd9f89",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/ui/audio.ts",
+      "bytes": 1440,
+      "sha256": "10006b5be7cb377f891c0ca0279f5549872c4b4d660e62734e737eee4c5bacda",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/ui/hud.ts",
+      "bytes": 13209,
+      "sha256": "593a1087732d41698dfa62164abd94ce1d43c29c9b46faaa289e54f3539fdf1a",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/ui/match_hud.ts",
+      "bytes": 10518,
+      "sha256": "b3812091337106c0d0fd93b1774c3b904628cd9a27f81ca0834c2e6673ee6bf6",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/ui/style.css",
+      "bytes": 12121,
+      "sha256": "1e1e3c81d2f8261f73447ab131bcd384be9245525e767d5197742e4d0aa6567b",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/src/vite-env.d.ts",
+      "bytes": 38,
+      "sha256": "65996936fbb042915f7b74a200fcdde7e410f32a669b1ab9597cfaa4b0faddb5",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/start.cmd",
+      "bytes": 114,
+      "sha256": "bf2775da967b566d8b6b47e6a2d248266498312bd296cda712c2a25b4f268f84",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/tests/asset.test.ts",
+      "bytes": 4929,
+      "sha256": "8b1149198f48cd70522b818a39bd60f7577868aa612774dd834080a8188f7faa",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/tests/batch.test.ts",
+      "bytes": 2966,
+      "sha256": "2f07e47c2931f8e4ded468b3eafa4f3e69000e3cefdc2927030569041cd8ffb2",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/tests/match.test.ts",
+      "bytes": 7813,
+      "sha256": "df55abdd46674cffd26fe2f770c20207db377002f293fc06accec12ffda84377",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/tests/movement.test.ts",
+      "bytes": 4369,
+      "sha256": "b4cfdd6944cd7bb05ad93323871ea2b889aaaaeba7d88edf9cea969ad85f3348",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/tests/performance.test.ts",
+      "bytes": 4133,
+      "sha256": "db116a81588e9c7c48ecee1af5df4cfa300ca77c738c1a9dff687a054c4a70ba",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/tests/secondary.test.ts",
+      "bytes": 2524,
+      "sha256": "a43dea47914911f39edca972407beb6f2c01d8093ada5a965aa0220640da63eb",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/tests/simulation.test.ts",
+      "bytes": 3529,
+      "sha256": "7bbeb36094fb943c6623e3bc518b0668db24d81c823f5f5859f9e01d012bf611",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/tools/audit_assets.py",
+      "bytes": 8597,
+      "sha256": "502ea367c0303641c8ef9627c263120091ff14ca894fd8df9dfe441799316d28",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/tools/numeric_asset.ts",
+      "bytes": 1038,
+      "sha256": "4f2cd64edceb04a3f7f502276216e49323aeafa6ed887af97f2130d49edb9ecb",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/tools/optimize_player.py",
+      "bytes": 7616,
+      "sha256": "4688679199cb927f3eda5cafd31b7687bab45dc3c7830711a0bfff5c2884bf84",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/tools/prepare_runtime.ts",
+      "bytes": 4799,
+      "sha256": "9ac7141d1aa44960d49a8b2ec5e1ed1ea05460ef69e0287b8b1d3555aad177b3",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/tsconfig.json",
+      "bytes": 281,
+      "sha256": "b4eb669a1a721168fef8966c909c99a8c4b0f69c2eb2199409f3296191375a7b",
+      "group": "web-project"
+    },
+    {
+      "path": "three-demo/vite.config.ts",
+      "bytes": 182,
+      "sha256": "156ea2d442a5a05b4e94143a9c5fc47ece865a91f61669c17056b383762355a6",
+      "group": "web-project"
+    },
+    {
+      "path": "tools/export_three_prototype.gd",
+      "bytes": 6535,
+      "sha256": "d795256b753d175ca64e641d82c3a90f41d31f94b53349f47231c1625d43c235",
+      "group": "handoff-or-root-dependency-reference"
+    }
+  ]
+}

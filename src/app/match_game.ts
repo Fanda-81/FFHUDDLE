@@ -1,0 +1,912 @@
+import {
+  ACESFilmicToneMapping,
+  AmbientLight,
+  BufferAttribute,
+  BufferGeometry,
+  CircleGeometry,
+  Color,
+  DirectionalLight,
+  DoubleSide,
+  DynamicDrawUsage,
+  Fog,
+  Group,
+  HemisphereLight,
+  Mesh,
+  MeshBasicMaterial,
+  PerspectiveCamera,
+  PlaneGeometry,
+  RingGeometry,
+  Scene,
+  SRGBColorSpace,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
+import type { PlayerIntent, Vec2 } from '../contracts';
+import { MatchInput } from '../controllers/match_input';
+import { DEF_SLOT_BY_INDEX, FIELD, MatchSimulation } from '../core/match';
+import { chargeFromHoldMs, PASS_CHARGE } from '../core/passing';
+import { angleDelta, STEP } from '../core/simulation';
+import { ActorView, loadActorAsset, type ActorAsset } from '../render/actors';
+import { loadFootball } from '../render/football';
+import { disposeTree } from '../render/resources';
+import { buildStreet } from '../render/street';
+import { EndzonePylons, PassTrail, TouchdownCelebration } from '../render/vfx';
+import {
+  applyRosterLookChange,
+  loadSavedRosterLooks,
+  resetSavedRosterLooks,
+  saveRosterLooks,
+  type PlayerLook,
+} from '../render/wardrobe';
+import { FrameCapture, type FrameInfo } from './performance';
+import { LockerRoomOverlay } from '../ui/locker_room';
+import { MatchHud } from '../ui/match_hud';
+
+interface Marker {
+  id: number;
+  x: number;
+  y: number;
+  visible: boolean;
+  eligible: boolean;
+  openness: number;
+}
+
+const OFF_BADGES = ['Q', 'C', 'X', 'Y', 'Z'] as const;
+const SLOT_PALETTE = [
+  { fill: '#16a34a', rim: '#86efac', halo: 'rgba(74, 222, 128, ' },
+  { fill: '#e69500', rim: '#fde68a', halo: 'rgba(255, 209, 102, ' },
+  { fill: '#0ea5e9', rim: '#a5f3fc', halo: 'rgba(103, 232, 249, ' },
+  { fill: '#8b5cf6', rim: '#ddd6fe', halo: 'rgba(196, 181, 253, ' },
+  { fill: '#f43f5e', rim: '#fecdd3', halo: 'rgba(253, 164, 175, ' },
+] as const;
+
+const ROUTE_COLORS = [0xffc96e, 0x8ce0ff, 0xd4a4ff, 0xff9cb8] as const;
+const ROUTE_SAMPLES = 16;
+
+interface RouteRibbon {
+  mesh: Mesh;
+  positions: Float32Array;
+}
+
+/** Creates a thick 3D ribbon + arrowhead mesh so WebGL2 routes are bold and unmistakable (no 1px line cap). */
+function createRouteRibbon(color: number): RouteRibbon {
+  // ROUTE_SAMPLES ribbon cross-sections (2 verts each) + 3 verts for directional arrowhead
+  const vertCount = ROUTE_SAMPLES * 2 + 3;
+  const positions = new Float32Array(vertCount * 3);
+  const indices: number[] = [];
+  for (let i = 0; i < ROUTE_SAMPLES - 1; i++) {
+    const a = i * 2;
+    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const tipStart = ROUTE_SAMPLES * 2;
+  indices.push(tipStart, tipStart + 1, tipStart + 2);
+
+  const geo = new BufferGeometry();
+  const attr = new BufferAttribute(positions, 3);
+  attr.setUsage(DynamicDrawUsage);
+  geo.setAttribute('position', attr);
+  geo.setIndex(indices);
+  const mat = new MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.72,
+    side: DoubleSide,
+    depthWrite: false,
+  });
+  const mesh = new Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  return { mesh, positions };
+}
+
+function updateRouteRibbon(ribbon: RouteRibbon, poly: readonly Vec2[]): void {
+  const pos = ribbon.positions;
+  const sampled: Vec2[] = [];
+  if (poly.length >= 2) {
+    for (let j = 0; j < ROUTE_SAMPLES; j++) {
+      const u = j / (ROUTE_SAMPLES - 1);
+      const idxFloat = u * (poly.length - 1);
+      const a = Math.min(poly.length - 1, Math.floor(idxFloat));
+      const b = Math.min(poly.length - 1, a + 1);
+      const t = idxFloat - a;
+      sampled.push({ x: poly[a].x + (poly[b].x - poly[a].x) * t, z: poly[a].z + (poly[b].z - poly[a].z) * t });
+    }
+  } else {
+    const p = poly[0] ?? { x: 0, z: 0 };
+    for (let j = 0; j < ROUTE_SAMPLES; j++) sampled.push(p);
+  }
+
+  const halfW = 0.14; // 28cm bold visible route ribbon!
+  const y = 0.082;
+  let lastDirX = 0;
+  let lastDirZ = -1;
+
+  for (let i = 0; i < ROUTE_SAMPLES; i++) {
+    const cur = sampled[i];
+    const prev = sampled[Math.max(0, i - 1)];
+    const next = sampled[Math.min(ROUTE_SAMPLES - 1, i + 1)];
+    let dx = next.x - prev.x;
+    let dz = next.z - prev.z;
+    const len = Math.hypot(dx, dz);
+    if (len > 0.001) {
+      dx /= len;
+      dz /= len;
+      lastDirX = dx;
+      lastDirZ = dz;
+    } else {
+      dx = lastDirX;
+      dz = lastDirZ;
+    }
+    const nx = -dz * halfW;
+    const nz = dx * halfW;
+    pos[i * 6] = cur.x - nx;
+    pos[i * 6 + 1] = y;
+    pos[i * 6 + 2] = cur.z - nz;
+    pos[i * 6 + 3] = cur.x + nx;
+    pos[i * 6 + 4] = y;
+    pos[i * 6 + 5] = cur.z + nz;
+  }
+
+  // Bold directional arrowhead at route end
+  const end = sampled[ROUTE_SAMPLES - 1];
+  const headW = 0.38;
+  const headL = 0.72;
+  const base = ROUTE_SAMPLES * 6;
+  const hx = -lastDirZ * headW;
+  const hz = lastDirX * headW;
+  pos[base] = end.x - hx;
+  pos[base + 1] = y + 0.004;
+  pos[base + 2] = end.z - hz;
+  pos[base + 3] = end.x + hx;
+  pos[base + 4] = y + 0.004;
+  pos[base + 5] = end.z + hz;
+  pos[base + 6] = end.x + lastDirX * headL;
+  pos[base + 7] = y + 0.004;
+  pos[base + 8] = end.z + lastDirZ * headL;
+
+  (ribbon.mesh.geometry.getAttribute('position') as BufferAttribute).needsUpdate = true;
+  ribbon.mesh.geometry.computeBoundingSphere();
+}
+
+export class MatchGame {
+  private scene = new Scene();
+  private camera = new PerspectiveCamera(44, 1, 0.1, 260);
+  private renderer: WebGLRenderer;
+  private hud: MatchHud;
+  private locker: LockerRoomOverlay;
+  private input: MatchInput;
+  private street = buildStreet();
+  private pylons = new EndzonePylons();
+  private passTrail = new PassTrail();
+  private tdVfx = new TouchdownCelebration();
+  private asset?: ActorAsset;
+  private actors: ActorView[] = [];
+  private rosterLooks: PlayerLook[] = loadSavedRosterLooks();
+  private match?: MatchSimulation;
+  private ball?: Group;
+  private losLine: Group;
+  private gainLine: Group;
+  private landingRing: Mesh;
+  private ballShadow: Mesh;
+  private previous = new Float32Array(30);
+  private markers: Marker[] = Array.from({ length: 5 }, (_, id) => ({ id, x: 0, y: 0, visible: false, eligible: false, openness: 0 }));
+  private charging?: { id: number; startMs: number };
+  private ctx: CanvasRenderingContext2D;
+  private projected = new Vector3();
+  private grip = new Vector3();
+  private snapOrigin = new Vector3();
+  private lastGrip = new Vector3();
+  private flightCorrection = new Vector3();
+  private lastOwner: number | null = null;
+  private priorSerial = -1;
+  private lastScoreTotal = 0;
+  private target = new Vector3();
+  private look = new Vector3();
+  private currentLook = new Vector3(0, 0.5, 9);
+  private cameraFocus = 17;
+  private cameraAzimuth = 0;
+  private cameraOrbitFrom = 0;
+  private cameraOrbitTo = 0;
+  private cameraOrbitT = 1;
+  private cameraInitialized = false;
+  private lastPossession: 'home' | 'away' = 'home';
+  private possessionGlide = 0;
+  private intent: PlayerIntent = { move: { x: 0, z: 0 }, sprint: true };
+  private abort = new AbortController();
+  private frame = 0;
+  private last = 0;
+  private accumulator = 0;
+  private ready = false;
+  private disposed = false;
+  private dpr = matchMedia('(pointer:coarse)').matches ? 1 : 1.5;
+  private uiTime = 0;
+  private portrait = false;
+  private routes: RouteRibbon[] = [];
+  private capture = new FrameCapture();
+  private capturePending = 0;
+  private warmup = 0;
+  private poseUpdates = 0;
+  private simSteps = 0;
+  private frameInfo: FrameInfo = { calls: 0, triangles: 0, geometries: 0, textures: 0, actors: 10, dpr: 1, poseUpdates: 0, simSteps: 0 };
+
+  constructor(container: HTMLElement) {
+    this.hud = new MatchHud(container);
+    this.locker = new LockerRoomOverlay(container);
+    this.input = new MatchInput(this.hud.left, this.hud.right, this.hud.canvas);
+    this.ctx = this.hud.overlay.getContext('2d')!;
+    this.renderer = new WebGLRenderer({ canvas: this.hud.canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.info.autoReset = false;
+
+    this.scene.background = new Color('#9bd6fa');
+    this.scene.fog = new Fog('#cbe9fb', 108, 230);
+    this.scene.add(new HemisphereLight(0xf0f9ff, 0x6755a0, 1.35), new AmbientLight(0xd4c7f7, 0.3));
+    const sun = new DirectionalLight(0xfff4d8, 2.55);
+    sun.position.set(-22, 34, 16);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 54, bottom: -54 });
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.035;
+    this.scene.add(sun, this.street.root, this.pylons.root, this.passTrail.root, this.tdVfx.root);
+    this.street.root.scale.set(FIELD.halfWidth / 10, 1, FIELD.halfLength / 16.5);
+
+    // Bold double-layered LOS & First-Down lines (ink outer trim + glowing core so clearly legible from broadcast camera!)
+    const boldLine = (coreColor: number, coreWidth: number, borderWidth: number) => {
+      const g = new Group();
+      const border = new Mesh(
+        new PlaneGeometry(FIELD.halfWidth * 2, borderWidth),
+        new MeshBasicMaterial({ color: 0x160e26, transparent: true, opacity: 0.72, depthWrite: false }),
+      );
+      border.rotation.x = -Math.PI / 2;
+      border.position.y = 0.064;
+      const core = new Mesh(
+        new PlaneGeometry(FIELD.halfWidth * 2, coreWidth),
+        new MeshBasicMaterial({ color: coreColor, transparent: true, opacity: 0.96, depthWrite: false }),
+      );
+      core.rotation.x = -Math.PI / 2;
+      core.position.y = 0.069;
+      g.add(border, core);
+      this.scene.add(g);
+      return g;
+    };
+    this.losLine = boldLine(0x2ce0ff, 0.36, 0.54);
+    this.gainLine = boldLine(0xffe44d, 0.32, 0.48);
+
+    this.landingRing = new Mesh(
+      new RingGeometry(0.42, 0.7, 28),
+      new MeshBasicMaterial({ color: 0xffe44d, transparent: true, opacity: 0.9, depthWrite: false }),
+    );
+    this.landingRing.rotation.x = -Math.PI / 2;
+    this.landingRing.position.y = 0.078;
+    this.landingRing.visible = false;
+    this.scene.add(this.landingRing);
+
+    this.ballShadow = new Mesh(
+      new CircleGeometry(0.28, 16),
+      new MeshBasicMaterial({ color: 0x291a4d, transparent: true, opacity: 0.45, depthWrite: false }),
+    );
+    this.ballShadow.rotation.x = -Math.PI / 2;
+    this.ballShadow.position.y = 0.072;
+    this.ballShadow.visible = false;
+    this.scene.add(this.ballShadow);
+
+    // Thick 3D Route Ribbons + Arrowheads (matching tactic_routes.SLOT_COLORS)
+    for (let i = 0; i < 4; i++) {
+      const ribbon = createRouteRibbon(ROUTE_COLORS[i]);
+      this.routes.push(ribbon);
+      this.scene.add(ribbon.mesh);
+    }
+
+    this.camera.position.set(0, 21, 43);
+    this.camera.lookAt(0, 0, 9);
+    const params = new URLSearchParams(location.search);
+    if (params.has('capture')) this.capturePending = Math.max(5, Math.min(60, Number(params.get('capture')) || 10));
+    if (params.get('dpr')) this.dpr = Math.max(0.75, Math.min(2, Number(params.get('dpr')) || 1));
+
+    const signal = this.abort.signal;
+    window.addEventListener('resize', () => this.resize(), { signal });
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        this.input.reset();
+        this.charging = undefined;
+        this.accumulator = 0;
+        this.last = 0;
+        this.capture.cancel();
+      },
+      { signal },
+    );
+
+    this.hud.onPause = () => {
+      this.input.reset();
+      this.charging = undefined;
+      this.accumulator = 0;
+      this.capture.cancel();
+    };
+    this.hud.onCapture = () => {
+      this.capturePending = 30;
+      this.warmup = 0;
+    };
+    this.hud.onQuality = (v) => {
+      this.dpr = v;
+      this.resize();
+      this.budget();
+    };
+    this.hud.onStars = (v) => {
+      if (this.match) for (const p of this.match.players) if (p.team === 'home') p.stars = v;
+    };
+    this.hud.onOffensePlay = (id) => {
+      this.match?.setOffensePlay(id);
+      if (this.match) {
+        this.rebuildRouteLines(this.match);
+        this.hud.update(this.match);
+      }
+    };
+    this.hud.onDefensePlan = (id) => {
+      this.match?.setDefensePlan(id);
+      if (this.match) this.hud.update(this.match);
+    };
+    this.hud.onAutoPlay = (enabled) => {
+      this.match?.setAutoPlay(enabled);
+      if (this.match) {
+        this.rebuildRouteLines(this.match);
+        this.hud.update(this.match);
+      }
+    };
+    this.hud.onOpenLocker = () => {
+      if (!this.asset || !this.match) return;
+      this.hud.paused = true;
+      this.input.reset();
+      this.charging = undefined;
+      this.accumulator = 0;
+      this.capture.cancel();
+      this.locker.open(this.asset, this.rosterLooks, Math.min(4, this.match.controlled));
+    };
+
+    // Real-time sync from 3D Locker Room straight onto the live match pitch players!
+    // Team outfit color syncs across all 5 home players; hair/style/accessories/number stay independent per player!
+    this.locker.onChange = (slot, look, teamOutfitChanged) => {
+      const result = applyRosterLookChange(this.rosterLooks, slot, look);
+      saveRosterLooks(this.rosterLooks);
+      if (teamOutfitChanged || result.teamOutfitChanged) {
+        for (let i = 0; i < 5; i++) this.syncActorSlot(i);
+      } else {
+        this.syncActorSlot(slot);
+      }
+      this.budget();
+    };
+    this.locker.onResetDefaults = () => {
+      this.rosterLooks = resetSavedRosterLooks();
+      for (let i = 0; i < 5; i++) this.syncActorSlot(i);
+      this.budget();
+      return this.rosterLooks;
+    };
+    this.locker.onStarsChange = (stars) => {
+      if (this.match) for (const p of this.match.players) if (p.team === 'home') p.stars = stars;
+    };
+    this.locker.onClose = () => {
+      this.hud.paused = false;
+      this.hud.canvas.focus({ preventScroll: true });
+    };
+
+    this.hud.onReset = () => {
+      this.match?.restart();
+      this.pylons.reset();
+      this.passTrail.clear();
+      this.tdVfx.clear();
+      this.charging = undefined;
+      this.lastScoreTotal = 0;
+      this.input.reset();
+    };
+    this.hud.onSide = () => {
+      this.match?.restart('away');
+      this.pylons.reset();
+      this.passTrail.clear();
+      this.tdVfx.clear();
+      this.charging = undefined;
+      this.lastScoreTotal = 0;
+      this.input.reset();
+    };
+
+    // FF Pass Charge: pressing a receiver badge starts Lob -> Bullet charge; releasing throws!
+    this.input.onPressStart = (x, y) => {
+      if (!this.match || this.hud.paused || this.portrait) return;
+      for (const m of this.markers) {
+        if (m.visible && Math.hypot(x - m.x, y - m.y) < 28 && !this.input.forbidden(m.x, m.y)) {
+          if (this.match.possession === 'home' && m.eligible) {
+            this.charging = { id: m.id, startMs: performance.now() };
+          }
+          break;
+        }
+      }
+    };
+    this.input.onPressCancel = () => {
+      this.charging = undefined;
+    };
+    this.input.onTap = (x, y, holdMs = 0) => {
+      if (!this.match || this.hud.paused || this.portrait) return;
+      const chargeTarget = this.charging;
+      this.charging = undefined;
+      if (chargeTarget && this.match.possession === 'home' && this.match.eligible(chargeTarget.id)) {
+        this.match.requestPass(chargeTarget.id, false, chargeFromHoldMs(holdMs));
+        return;
+      }
+      for (const m of this.markers)
+        if (m.visible && Math.hypot(x - m.x, y - m.y) < 25 && !this.input.forbidden(m.x, m.y)) {
+          if (this.match.possession === 'home') {
+            if (m.eligible) this.match.requestPass(m.id, false, chargeFromHoldMs(holdMs));
+          } else this.match.select(m.id);
+          break;
+        }
+    };
+    this.resize();
+  }
+
+  async start(): Promise<void> {
+    this.frame = requestAnimationFrame((t) => this.loop(t));
+    try {
+      const [asset, ball] = await Promise.all([loadActorAsset((t) => this.hud.progress(t)), loadFootball()]);
+      if (this.disposed) {
+        disposeTree(asset.model);
+        disposeTree(ball);
+        return;
+      }
+      this.asset = asset;
+      this.ball = ball;
+      this.scene.add(ball);
+      this.match = new MatchSimulation(new Map(asset.manifest.clips.map((c) => [c.name, c])));
+      if (new URLSearchParams(location.search).get('side') === 'defense') this.match.restart('away');
+      for (let i = 0; i < 10; i++) {
+        if (this.disposed) return;
+        const gender = i < 5 ? this.rosterLooks[i].gender : i === 7 || i === 9 ? 'female' : 'male';
+        const a = new ActorView(asset, i < 5 ? 0x35e4ff : 0xff5a8a, i / 10, 0.0085, gender);
+        if (i < 5 && this.rosterLooks[i]) a.applyLook(this.rosterLooks[i]);
+        else a.setTeam('away');
+        this.actors.push(a);
+        this.scene.add(a.root);
+        a.update(this.match.players[i], 0);
+        if (i % 2 === 1) await new Promise((r) => setTimeout(r, 0));
+      }
+      this.storePrevious();
+      this.rebuildRouteLines(this.match);
+      this.budget();
+      await this.renderer.compileAsync(this.scene, this.camera);
+      if (this.disposed) return;
+      this.ready = true;
+      this.hud.ready();
+      this.hud.update(this.match);
+    } catch (e) {
+      if (this.disposed) return;
+      console.error(e);
+      this.hud.fail('载入失败：' + String(e));
+    }
+  }
+
+  private storePrevious(): void {
+    if (!this.match) return;
+    for (let i = 0; i < 10; i++) {
+      const p = this.match.players[i];
+      this.previous[i * 3] = p.position.x;
+      this.previous[i * 3 + 1] = p.position.z;
+      this.previous[i * 3 + 2] = p.yaw;
+    }
+  }
+
+  private budget(): void {
+    if (!this.match) return;
+    const controlled = this.match.controlled,
+      p = this.match.players[controlled],
+      nearest = this.match.players
+        .map((q, i) => ({ i, d: (q.position.x - p.position.x) ** 2 + (q.position.z - p.position.z) ** 2 }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 3)
+        .map((v) => v.i);
+    for (let i = 0; i < 10; i++) {
+      this.actors[i]?.setSecondary(this.dpr > 1 || nearest.includes(i));
+      this.actors[i]?.setShadows(i === controlled || (this.dpr > 1 && nearest.includes(i)));
+      // Crisp inverted-hull black ink outlines on all 10 players at standard/high quality, nearest 3 on economy
+      this.actors[i]?.setOutline(this.dpr > 1 || i === controlled || nearest.includes(i));
+    }
+  }
+
+  private resize(): void {
+    this.portrait = innerHeight > innerWidth;
+    this.capture.cancel();
+    this.input?.reset();
+    this.charging = undefined;
+    this.accumulator = 0;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.dpr));
+    this.renderer.setSize(innerWidth, innerHeight, false);
+    this.camera.aspect = innerWidth / innerHeight;
+    this.camera.fov = innerHeight <= 520 ? 38 : 44;
+    this.camera.updateProjectionMatrix();
+    this.hud.overlay.width = innerWidth;
+    this.hud.overlay.height = innerHeight;
+  }
+
+  private drawMarkers(): void {
+    const ctx = this.ctx,
+      m = this.match!;
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    const compact = innerHeight <= 520;
+    const baseR = compact ? 12.5 : 15.5;
+    const pulse = 0.5 + 0.5 * Math.sin(m.totalTime * 6.5);
+    const nowMs = performance.now();
+    const defending = m.possession === 'away';
+
+    if (this.charging && m.possession === 'home') {
+      const held = nowMs - this.charging.startMs;
+      if (!m.eligible(this.charging.id)) {
+        this.charging = undefined;
+      } else if (held >= PASS_CHARGE.maxMs) {
+        const targetId = this.charging.id;
+        this.charging = undefined;
+        m.requestPass(targetId, false, 1.0);
+      }
+    }
+
+    for (let i = 0; i < 5; i++) {
+      const marker = this.markers[i];
+      marker.visible = false;
+      if (m.phase === 'over' || m.phase === 'dead' || (!defending && (i === m.quarterback || m.passed))) continue;
+      this.actors[i].headPosition(this.projected).project(this.camera);
+      if (this.projected.z < 0 || this.projected.z > 1) continue;
+      marker.x = (this.projected.x * 0.5 + 0.5) * innerWidth;
+      marker.y = (-this.projected.y * 0.5 + 0.5) * innerHeight - (compact ? 10 : 14);
+      marker.eligible = m.eligible(i);
+      marker.openness = marker.eligible ? m.receiverOpenness(i) : 0;
+      marker.visible =
+        marker.x > 22 &&
+        marker.x < innerWidth - 22 &&
+        marker.y > 70 &&
+        marker.y < innerHeight - 20 &&
+        !this.input.forbidden(marker.x, marker.y);
+      if (!marker.visible) continue;
+
+      const active = marker.eligible || defending;
+      const isControlled = i === m.controlled && defending;
+      const wideOpen = marker.eligible && marker.openness >= 0.6;
+      const palette = SLOT_PALETTE[i];
+      const label = defending ? DEF_SLOT_BY_INDEX[i] : m.rbIndex === i && m.rbTask !== 'none' ? 'RB' : OFF_BADGES[i];
+      const r = active ? baseR : baseR * 0.86;
+      const pillHalfW = label.length >= 3 ? r + 6 : label.length === 2 ? r + 3 : r;
+
+      // Downward pointer stem toward the player's head
+      ctx.beginPath();
+      ctx.moveTo(marker.x - 5, marker.y + r - 1);
+      ctx.lineTo(marker.x + 5, marker.y + r - 1);
+      ctx.lineTo(marker.x, marker.y + r + 7);
+      ctx.closePath();
+      ctx.fillStyle = active ? '#1b1230' : 'rgba(27, 18, 48, 0.55)';
+      ctx.fill();
+
+      const drawShape = (cx: number, cy: number, hw: number, hr: number) => {
+        ctx.beginPath();
+        if (hw > hr + 0.5) ctx.roundRect(cx - hw, cy - hr, hw * 2, hr * 2, hr);
+        else ctx.arc(cx, cy, hr, 0, Math.PI * 2);
+      };
+
+      // Pulsing halo (vivid green on wide-open receiver, gold on active controlled defender)
+      if (active) {
+        drawShape(marker.x, marker.y, pillHalfW + 3.5 + pulse * 3.5, r + 3.5 + pulse * 3.5);
+        ctx.strokeStyle = isControlled
+          ? `rgba(255, 228, 77, ${(0.72 - pulse * 0.3).toFixed(2)})`
+          : wideOpen
+            ? `rgba(74, 240, 145, ${(0.88 - pulse * 0.25).toFixed(2)})`
+            : `${palette.halo}${(0.68 - pulse * 0.38).toFixed(2)})`;
+        ctx.lineWidth = wideOpen || isControlled ? 3.2 : 2.3;
+        ctx.stroke();
+      }
+
+      // Hard offset shadow
+      drawShape(marker.x + 2, marker.y + 3, pillHalfW, r);
+      ctx.fillStyle = active ? 'rgba(24, 15, 46, 0.85)' : 'rgba(24, 15, 46, 0.38)';
+      ctx.fill();
+
+      // Main color-coded disc / defense position pill
+      ctx.save();
+      ctx.globalAlpha = active ? 1 : 0.78;
+      drawShape(marker.x, marker.y, pillHalfW, r);
+      ctx.fillStyle = isControlled ? '#ffe44d' : palette.fill;
+      ctx.fill();
+      ctx.lineWidth = active ? 2.6 : 2;
+      ctx.strokeStyle = '#1b1230';
+      ctx.stroke();
+
+      // Bright inner rim highlight
+      drawShape(marker.x, marker.y, pillHalfW - 3, r - 3);
+      ctx.strokeStyle = isControlled ? 'rgba(255,255,255,0.75)' : wideOpen ? '#86ff9f' : palette.rim;
+      ctx.lineWidth = wideOpen ? 2.2 : active ? 1.6 : 1.1;
+      ctx.stroke();
+
+      // Centered slot/position label sharing exact projection center
+      ctx.font = `900 ${label.length >= 3 ? (compact ? 9.5 : 11) : compact ? 11 : 13}px "Arial Black", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isControlled ? '#1b1230' : '#ffffff';
+      ctx.fillText(label, marker.x, marker.y + 0.5);
+      ctx.restore();
+
+      // FF Pass Charge radial arc when holding a receiver badge
+      if (this.charging && this.charging.id === i) {
+        const ratio = chargeFromHoldMs(nowMs - this.charging.startMs);
+        ctx.beginPath();
+        ctx.arc(marker.x, marker.y, r + 6.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.08, ratio));
+        ctx.strokeStyle = ratio >= 0.5 ? '#ff5b45' : '#f2ff6e';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      }
+    }
+  }
+
+  private syncActorSlot(slot: number): void {
+    const look = this.rosterLooks[slot];
+    const current = this.actors[slot];
+    if (!look || !current || !this.asset) return;
+    if (current.gender !== look.gender) {
+      this.scene.remove(current.root);
+      current.dispose();
+      const next = new ActorView(this.asset, 0x35e4ff, slot / 10, 0.0085, look.gender);
+      next.applyLook(look);
+      this.actors[slot] = next;
+      this.scene.add(next.root);
+      if (this.match) next.update(this.match.players[slot], 0);
+    } else {
+      current.applyLook(look);
+    }
+  }
+
+  private rebuildRouteLines(m: MatchSimulation): void {
+    for (let i = 0; i < 4; i++) {
+      updateRouteRibbon(this.routes[i], m.routeWaypoints(i + 1));
+    }
+  }
+
+  private loop(now: number): void {
+    if (this.disposed) return;
+    this.frame = requestAnimationFrame((t) => this.loop(t));
+    const cpuStart = performance.now(),
+      rawDt = this.last ? (now - this.last) / 1000 : 0,
+      dt = Math.min(0.1, rawDt);
+    this.poseUpdates = 0;
+    this.simSteps = 0;
+    this.last = now;
+    const m = this.match,
+      active = this.ready && m && !this.hud.paused && !this.portrait && !document.hidden;
+
+    if (active) {
+      let g;
+      while ((g = this.input.gesture()) !== undefined) m.gesture(g);
+      this.accumulator += dt;
+      while (this.accumulator >= STEP) {
+        this.storePrevious();
+        this.input.read(this.intent);
+        const screen = m.direction(m.possession) < 0 ? 1 : -1;
+        this.intent.move.x *= screen;
+        this.intent.move.z *= screen;
+        m.step(STEP, this.intent);
+        this.simSteps++;
+        this.accumulator -= STEP;
+      }
+      if (this.priorSerial !== m.playSerial) {
+        this.priorSerial = m.playSerial;
+        this.storePrevious();
+        this.input.reset();
+        this.charging = undefined;
+        this.pylons.reset();
+        this.passTrail.clear();
+        for (const a of this.actors) a.reset();
+        this.lastOwner = null;
+        this.rebuildRouteLines(m);
+      }
+
+      const scoreTotal = m.score.home + m.score.away;
+      if (scoreTotal > this.lastScoreTotal) {
+        const scorer = m.players[m.owner ?? m.controlled];
+        this.tdVfx.burst(scorer.position.x, scorer.position.z);
+      }
+      this.lastScoreTotal = scoreTotal;
+
+      const alpha = this.accumulator / STEP;
+      for (let i = 0; i < 10; i++) {
+        const p = m.players[i],
+          o = i * 3;
+        this.actors[i].setFocus(i === m.controlled, m.totalTime);
+        this.poseUpdates++;
+        this.actors[i].update(
+          p,
+          dt,
+          this.previous[o] + (p.position.x - this.previous[o]) * alpha,
+          this.previous[o + 1] + (p.position.z - this.previous[o + 1]) * alpha,
+          this.previous[o + 2] + angleDelta(this.previous[o + 2], p.yaw) * alpha,
+        );
+      }
+
+      this.pylons.update(m.players, dt);
+
+      if (this.ball) {
+        if (m.owner !== null) {
+          const holder = m.players[m.owner];
+          this.actors[m.owner].grip(this.grip, holder.duck ? 'two' : holder.visual?.kind === 'one_hand' ? 'one' : 'normal');
+          if (m.phase === 'live' && m.owner === m.quarterback && m.snapElapsed < 0.2) {
+            const centerActor = this.actors[m.offenseBase + 1];
+            centerActor.grip(this.snapOrigin, 'normal');
+            const pSnap = Math.min(1, m.snapElapsed / 0.2);
+            this.ball.position.lerpVectors(this.snapOrigin, this.grip, pSnap);
+            this.ball.position.y += Math.sin(pSnap * Math.PI) * 0.14;
+            this.ball.rotation.set(0.3, m.players[m.owner].yaw, m.snapElapsed * 24);
+          } else {
+            this.ball.position.copy(this.grip);
+            this.ball.rotation.set(0.2, m.players[m.owner].yaw, Math.PI / 8);
+          }
+          this.lastGrip.copy(this.grip);
+        } else {
+          if (this.lastOwner !== null) this.flightCorrection.copy(this.lastGrip).sub(new Vector3(m.ball.x, m.ball.y, m.ball.z));
+          const blend = m.flight ? Math.max(0, 1 - m.flight.elapsed / 0.14) : 0;
+          this.ball.position.set(m.ball.x, m.ball.y, m.ball.z).addScaledVector(this.flightCorrection, blend);
+          if (m.flight) {
+            this.ball.lookAt(m.flight.to.x, m.flight.to.y, m.flight.to.z);
+            this.ball.rotateZ(m.totalTime * 32);
+          }
+        }
+        this.lastOwner = m.owner;
+        this.ball.visible = m.phase !== 'dead' && m.phase !== 'over';
+      }
+
+      const inFlight = Boolean(m.flight && m.phase === 'flight');
+      if (this.ball) this.passTrail.update(inFlight, this.ball.position, dt, m.totalTime);
+      if (inFlight && m.flight) {
+        this.landingRing.visible = true;
+        this.landingRing.position.set(m.flight.to.x, 0.078, m.flight.to.z);
+        const s = 0.88 + 0.16 * Math.sin(m.totalTime * 12);
+        this.landingRing.scale.set(s, s, 1);
+        this.ballShadow.visible = true;
+        this.ballShadow.position.set(m.ball.x, 0.072, m.ball.z);
+        const shadowScale = Math.max(0.55, 1.15 - m.ball.y * 0.14);
+        this.ballShadow.scale.set(shadowScale, shadowScale, 1);
+      } else {
+        this.landingRing.visible = false;
+        this.ballShadow.visible = false;
+      }
+
+      this.tdVfx.update(dt, m.totalTime);
+      for (const r of this.routes) r.mesh.visible = m.possession === 'home' && m.phase === 'ready';
+      this.street.update(m.totalTime);
+      if (this.capturePending) {
+        this.warmup += dt;
+        if (this.warmup > 3) {
+          this.capture.start(this.capturePending);
+          this.capturePending = 0;
+        }
+      }
+      this.losLine.position.z = m.los;
+      this.gainLine.position.z = m.firstDown;
+      this.losLine.visible = this.gainLine.visible = m.phase === 'ready' || m.phase === 'live' || m.phase === 'flight';
+    } else this.accumulator = 0;
+
+    if (m) {
+      // Always keep attacking team driving bottom -> top of screen:
+      // - Player on Offense: attacks upward from bottom of screen
+      // - Player on Defense: smoothly orbits 180° so defenders face downward toward bottom of screen!
+      const desiredAzimuth = m.direction(m.possession) < 0 ? 0 : Math.PI;
+      const p = m.players[m.controlled];
+      const focus = m.phase === 'ready' ? m.los : m.phase === 'flight' ? (m.ball.z + p.position.z) * 0.5 : p.position.z;
+      const compact = innerHeight <= 520;
+      const dist = compact ? 20 : 24;
+      const lookAhead = compact ? 8 : 10;
+
+      if (!this.cameraInitialized) {
+        this.cameraInitialized = true;
+        this.cameraAzimuth = this.cameraOrbitFrom = this.cameraOrbitTo = desiredAzimuth;
+        this.cameraOrbitT = 1;
+        this.lastPossession = m.possession;
+        this.cameraFocus = focus;
+        this.currentLook.set(0, 0.5, focus - Math.cos(desiredAzimuth) * lookAhead);
+        this.camera.position.set(Math.sin(desiredAzimuth) * dist, compact ? 18 : 21, focus + Math.cos(desiredAzimuth) * dist);
+        this.camera.lookAt(this.currentLook);
+      } else {
+        // Trigger smooth 180° orbital sweep when field direction flips (1H <-> 2H)
+        if (Math.abs(desiredAzimuth - this.cameraOrbitTo) > 0.01) {
+          this.cameraOrbitFrom = this.cameraAzimuth;
+          this.cameraOrbitTo = desiredAzimuth;
+          this.cameraOrbitT = 0;
+        }
+        // Trigger smooth broadcast rotation glide when possession flips (Offense <-> Defense)
+        if (m.possession !== this.lastPossession) {
+          this.lastPossession = m.possession;
+          this.possessionGlide = 1;
+        }
+
+        if (this.cameraOrbitT < 1) {
+          this.cameraOrbitT = Math.min(1, this.cameraOrbitT + dt / 1.15);
+          const u = this.cameraOrbitT;
+          const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+          this.cameraAzimuth = this.cameraOrbitFrom + (this.cameraOrbitTo - this.cameraOrbitFrom) * ease;
+        } else {
+          this.cameraAzimuth = this.cameraOrbitTo;
+        }
+
+        if (this.possessionGlide > 0) {
+          this.possessionGlide = Math.max(0, this.possessionGlide - dt / 1.05);
+        }
+        const glideArc = Math.sin(this.possessionGlide * Math.PI);
+        const orbitArc = Math.sin(this.cameraOrbitT * Math.PI);
+        const effAzimuth = this.cameraAzimuth + glideArc * (m.possession === 'away' ? 0.38 : -0.38);
+        const camY = (compact ? 18 : 21) + Math.max(orbitArc * 3.8, glideArc * 2.4);
+
+        const focusRate = this.possessionGlide > 0 || this.cameraOrbitT < 1 ? 2.1 : 3.2;
+        this.cameraFocus += (focus - this.cameraFocus) * (1 - Math.exp(-dt * focusRate));
+        this.target.set(
+          Math.sin(effAzimuth) * dist,
+          camY,
+          this.cameraFocus + Math.cos(effAzimuth) * dist,
+        );
+        this.look.set(
+          Math.sin(effAzimuth) * -2.2,
+          0.5,
+          this.cameraFocus - Math.cos(effAzimuth) * lookAhead,
+        );
+        const camLerp = 1 - Math.exp(-dt * (this.possessionGlide > 0 || this.cameraOrbitT < 1 ? 3.2 : 4.6));
+        this.camera.position.lerp(this.target, camLerp);
+        this.currentLook.lerp(this.look, 1 - Math.exp(-dt * 4.8));
+        this.camera.lookAt(this.currentLook);
+      }
+      if (this.ready && this.actors.length === 10) this.drawMarkers();
+      this.uiTime += dt;
+      if (this.uiTime > 0.12) {
+        this.uiTime = 0;
+        this.hud.update(m);
+        this.budget();
+        this.hud.canvas.dataset.render = JSON.stringify({
+          calls: this.renderer.info.render.calls,
+          triangles: this.renderer.info.render.triangles,
+          geometries: this.renderer.info.memory.geometries,
+          textures: this.renderer.info.memory.textures,
+        });
+      }
+    }
+    this.renderer.info.reset();
+    this.renderer.render(this.scene, this.camera);
+    if (active && this.capture.active) {
+      const info = this.frameInfo;
+      info.calls = this.renderer.info.render.calls;
+      info.triangles = this.renderer.info.render.triangles;
+      info.geometries = this.renderer.info.memory.geometries;
+      info.textures = this.renderer.info.memory.textures;
+      info.dpr = this.renderer.getPixelRatio();
+      info.poseUpdates = this.poseUpdates;
+      info.simSteps = this.simSteps;
+      info.width = innerWidth;
+      info.height = innerHeight;
+      info.secondaryActors = this.dpr > 1 ? 10 : 3;
+      info.shadowBudget = this.dpr > 1 ? 3 : 1;
+      info.role = 'match-' + m.possession;
+      info.modelSha256 = this.asset?.database.index.sourceSha256;
+      const result = this.capture.sample(rawDt * 1000, performance.now() - cpuStart, info);
+      if (result) this.hud.showCapture(result);
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    cancelAnimationFrame(this.frame);
+    this.abort.abort();
+    this.capture.cancel();
+    this.input.dispose();
+    this.locker.dispose();
+    this.hud.dispose();
+    for (const a of this.actors) a.dispose();
+    if (this.asset) {
+      disposeTree(this.asset.model);
+      if (this.asset.femaleModel) disposeTree(this.asset.femaleModel);
+    }
+    disposeTree(this.scene);
+    this.scene.clear();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+  }
+}

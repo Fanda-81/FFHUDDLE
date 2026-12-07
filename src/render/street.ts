@@ -1,0 +1,1225 @@
+import {
+  BoxGeometry,
+  BufferGeometry,
+  CanvasTexture,
+  Color,
+  ConeGeometry,
+  CylinderGeometry,
+  DoubleSide,
+  Float32BufferAttribute,
+  Group,
+  InstancedMesh,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  PlaneGeometry,
+  Points,
+  PointsMaterial,
+  RepeatWrapping,
+  SphereGeometry,
+  SRGBColorSpace,
+  TorusGeometry,
+  type Texture,
+} from 'three';
+import { batchStaticMeshes } from './static_batch';
+
+export interface StreetScene {
+  root: Group;
+  update(time: number): void;
+}
+
+/**
+ * Stylized cel-shaded material inspired by BFCM 2026:
+ * quantizes direct sunlight into crisp bands and tints cast/self shadows cool blue-violet.
+ */
+function createCelMaterial(
+  color: number,
+  options: {
+    map?: Texture;
+    roughness?: number;
+    metalness?: number;
+    emissive?: number;
+    emissiveIntensity?: number;
+  } = {},
+): MeshStandardMaterial {
+  const mat = new MeshStandardMaterial({
+    color,
+    map: options.map,
+    roughness: options.roughness ?? 0.85,
+    metalness: options.metalness ?? 0.04,
+    emissive: options.emissive ?? 0x000000,
+    emissiveIntensity: options.emissiveIntensity ?? 0,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `
+      {
+        float baseLuma = max(0.08, dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)));
+        float directLuma = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)) / baseLuma;
+        float celBand = smoothstep(0.06, 0.14, directLuma) * 0.68 + smoothstep(0.46, 0.58, directLuma) * 0.32;
+        vec3 shadowCol = diffuseColor.rgb * vec3(0.58, 0.54, 0.88) + vec3(0.045, 0.032, 0.115);
+        vec3 sunlitCol = diffuseColor.rgb * vec3(1.07, 1.03, 0.97) + reflectedLight.directSpecular * 0.35;
+        outgoingLight = mix(shadowCol, sunlitCol, celBand) + totalEmissiveRadiance;
+      }
+      #include <opaque_fragment>
+      `,
+    );
+  };
+  mat.customProgramCacheKey = () => 'ff-bfcm-cel-v1';
+  return mat;
+}
+
+function makePlazaTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#ead8c4';
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillStyle = '#e4cfba';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(256, 256, 256, 256);
+  // Light winter snow-dust & terrazzo speckles
+  let s = 1337;
+  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 420; i++) {
+    ctx.fillStyle =
+      i % 3 === 0 ? 'rgba(255,255,255,0.55)' : i % 3 === 1 ? 'rgba(130,104,148,0.12)' : 'rgba(196,158,125,0.2)';
+    ctx.fillRect(rnd() * 512, rnd() * 512, 2 + rnd() * 3.2, 2 + rnd() * 3.2);
+  }
+  ctx.strokeStyle = 'rgba(72, 56, 98, 0.2)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(1.5, 1.5, 509, 509);
+  ctx.beginPath();
+  ctx.moveTo(256, 0);
+  ctx.lineTo(256, 512);
+  ctx.moveTo(0, 256);
+  ctx.lineTo(512, 256);
+  ctx.stroke();
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.wrapS = RepeatWrapping;
+  tex.wrapT = RepeatWrapping;
+  tex.repeat.set(22, 22);
+  return tex;
+}
+
+function makeGlassTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#1e88f5');
+  grad.addColorStop(0.55, '#3aa9ff');
+  grad.addColorStop(1, '#76cdff');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillStyle = 'rgba(225, 248, 255, 0.56)';
+  for (let x = -256; x < 768; x += 116) {
+    ctx.beginPath();
+    ctx.moveTo(x, 256);
+    ctx.lineTo(x + 36, 256);
+    ctx.lineTo(x + 150, 0);
+    ctx.lineTo(x + 114, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
+    ctx.beginPath();
+    ctx.moveTo(x + 48, 256);
+    ctx.lineTo(x + 60, 256);
+    ctx.lineTo(x + 174, 0);
+    ctx.lineTo(x + 162, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(225, 248, 255, 0.56)';
+  }
+  ctx.strokeStyle = '#1b1330';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 502, 246);
+  ctx.lineWidth = 7;
+  for (let i = 1; i < 4; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * 128, 0);
+    ctx.lineTo(i * 128, 256);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(0, 128);
+  ctx.lineTo(512, 128);
+  ctx.stroke();
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.wrapS = RepeatWrapping;
+  tex.wrapT = RepeatWrapping;
+  tex.repeat.set(2, 1);
+  return tex;
+}
+
+function makeStripeTexture(bg: string, stripe: string, repeats = 6): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.fillStyle = stripe;
+  for (let x = -64; x < 320; x += 42) {
+    ctx.beginPath();
+    ctx.moveTo(x, 64);
+    ctx.lineTo(x + 20, 64);
+    ctx.lineTo(x + 48, 0);
+    ctx.lineTo(x + 28, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = '#1b1330';
+  ctx.fillRect(0, 0, 256, 5);
+  ctx.fillRect(0, 59, 256, 5);
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.wrapS = RepeatWrapping;
+  tex.wrapT = RepeatWrapping;
+  tex.repeat.set(repeats, 1);
+  return tex;
+}
+
+function makeCandyCaneTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#fffdf8';
+  ctx.fillRect(0, 0, 128, 256);
+  ctx.fillStyle = '#e8343b';
+  for (let y = -128; y < 384; y += 46) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(128, y + 64);
+    ctx.lineTo(128, y + 86);
+    ctx.lineTo(0, y + 22);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.wrapS = RepeatWrapping;
+  tex.wrapT = RepeatWrapping;
+  tex.repeat.set(1, 2);
+  return tex;
+}
+
+function makeAwningTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#e63946' : '#fffdf5';
+    ctx.fillRect(i * 32, 0, 32, 128);
+  }
+  ctx.fillStyle = '#1b1330';
+  ctx.fillRect(0, 118, 256, 10);
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Draws the exact stylized FF-HUDDLE flag-wing & belt-buckle emblem (from user reference image 1)
+ * inside normalized coordinates centered at (0, 0), radius ~100.
+ */
+function drawFFHuddleEmblem(ctx: CanvasRenderingContext2D, size: number): void {
+  const s = size / 200;
+  ctx.save();
+  ctx.scale(s, s);
+  ctx.translate(-100, -100);
+
+  // Upper sweeping white wing blade
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(32, 104);
+  ctx.bezierCurveTo(36, 62, 62, 42, 110, 38);
+  ctx.bezierCurveTo(140, 36, 166, 32, 184, 24);
+  ctx.bezierCurveTo(175, 44, 167, 58, 154, 62);
+  ctx.bezierCurveTo(136, 66, 104, 66, 76, 75);
+  ctx.bezierCurveTo(56, 81, 42, 92, 32, 104);
+  ctx.closePath();
+  ctx.fill();
+
+  // Lower sweeping vibrant blaze-orange flag blade
+  ctx.fillStyle = '#f75e0c';
+  ctx.beginPath();
+  ctx.moveTo(79, 118);
+  ctx.bezierCurveTo(84, 93, 94, 82, 116, 80);
+  ctx.bezierCurveTo(138, 78, 158, 74, 173, 66);
+  ctx.bezierCurveTo(165, 86, 158, 101, 143, 105);
+  ctx.bezierCurveTo(124, 109, 100, 108, 79, 118);
+  ctx.closePath();
+  ctx.fill();
+
+  // Left angled white flag-belt stem
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(78, 88);
+  ctx.bezierCurveTo(56, 92, 42, 102, 36, 118);
+  ctx.lineTo(28, 176);
+  ctx.lineTo(66, 148);
+  ctx.lineTo(74, 112);
+  ctx.closePath();
+  ctx.fill();
+
+  // Iconic bold dark flag-belt buckle cutout in the stem
+  ctx.save();
+  ctx.translate(53, 125);
+  ctx.rotate(-0.14);
+  ctx.fillStyle = '#120c20';
+  ctx.beginPath();
+  ctx.roundRect(-16, -12, 32, 23, 5);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(-9, -6, 18, 11, 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function makeFieldTexture(): CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 1536;
+  const ctx = canvas.getContext('2d')!;
+
+  // Exact 1/7 endzone ratio matching FIELD.goal=21.25 / halfLength=29.75 (full 10-yard end zones both ends!)
+  const endH = 1536 / 7; // 219.43px = full 10 yards (8.5m)
+  const playH = 1536 - endH * 2; // 50 yards (42.5m)
+
+  // Vibrant street emerald turf with crisp 5-yard mowing bands
+  for (let i = 0; i < 10; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#1f9d7c' : '#26ac88';
+    ctx.fillRect(0, endH + i * (playH / 10), 1024, playH / 10 + 1);
+  }
+
+  // North End Zone (Full 10 Yards) — BFCM Cobalt Blue with crisp diagonal stripe accent
+  ctx.fillStyle = '#2d5ce0';
+  ctx.fillRect(0, 0, 1024, endH);
+  ctx.fillStyle = 'rgba(130, 198, 255, 0.24)';
+  for (let x = -240; x < 1260; x += 64) {
+    ctx.beginPath();
+    ctx.moveTo(x, endH);
+    ctx.lineTo(x + 26, endH);
+    ctx.lineTo(x + 110, 0);
+    ctx.lineTo(x + 84, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // South End Zone (Full 10 Yards) — Vibrant Blaze Coral-Orange with diagonal stripe accent
+  ctx.fillStyle = '#eb593c';
+  ctx.fillRect(0, 1536 - endH, 1024, endH);
+  ctx.fillStyle = 'rgba(255, 224, 138, 0.24)';
+  for (let x = -240; x < 1260; x += 64) {
+    ctx.beginPath();
+    ctx.moveTo(x, 1536);
+    ctx.lineTo(x + 26, 1536);
+    ctx.lineTo(x + 110, 1536 - endH);
+    ctx.lineTo(x + 84, 1536 - endH);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Bold end-zone stencil lettering centered cleanly in both full 10-yard end zones
+  const drawEndText = (text: string, y: number, fill: string, shadow: string) => {
+    ctx.save();
+    ctx.font = '900 italic 66px "Arial Black", Impact, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = shadow;
+    ctx.fillText(text, 517, y + 6);
+    ctx.strokeStyle = '#1b1230';
+    ctx.lineWidth = 8;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(text, 512, y);
+    ctx.fillStyle = fill;
+    ctx.fillText(text, 512, y);
+    ctx.restore();
+  };
+  drawEndText('FF-HUDDLE NORTH', endH * 0.5, '#fff9e6', '#162872');
+  drawEndText('XMAS EDITION', 1536 - endH * 0.5, '#fff9e6', '#7d2018');
+
+  // Crisp perimeter & goal lines
+  ctx.strokeStyle = '#f8f6ec';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 1004, 1516);
+  ctx.lineWidth = 11;
+  ctx.beginPath();
+  ctx.moveTo(10, endH);
+  ctx.lineTo(1014, endH);
+  ctx.moveTo(10, 1536 - endH);
+  ctx.lineTo(1014, 1536 - endH);
+  ctx.stroke();
+
+  // 5-yard lines & midfield (exact 50-yard grid: segment 5 = Midfield z=0)
+  for (let i = 1; i < 10; i++) {
+    const y = endH + (playH * i) / 10;
+    const isMid = i === 5;
+    const isTen = i % 2 === 0;
+    ctx.strokeStyle = isMid ? '#fff6a6' : isTen ? 'rgba(250,248,238,0.88)' : 'rgba(250,248,238,0.36)';
+    ctx.lineWidth = isMid ? 8 : isTen ? 5 : 2.5;
+    ctx.beginPath();
+    ctx.moveTo(14, y);
+    ctx.lineTo(1010, y);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,253,245,0.78)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(32, y);
+    ctx.lineTo(54, y);
+    ctx.moveTo(970, y);
+    ctx.lineTo(992, y);
+    ctx.stroke();
+
+    if (isTen || isMid) {
+      const label = isMid ? 'MID' : String(Math.min(i, 10 - i) * 5);
+      ctx.save();
+      ctx.font = '900 28px "Arial Black", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isMid ? '#fff59c' : 'rgba(250, 248, 238, 0.86)';
+      ctx.fillText(label, 92, y - 20);
+      ctx.fillText(label, 932, y - 20);
+      ctx.restore();
+    }
+  }
+
+  // Center Field Crest: Exact FF-HUDDLE Icon (Image 1 design) with world-aspect compensation!
+  // Street root scales X by 1.335 and Z by 1.803 -> px/m ratio is ~1.48x, so scale(1.42, 0.96) yields a crisp circle!
+  ctx.save();
+  ctx.translate(512, 768);
+  ctx.scale(1.38, 0.94);
+
+  // Outer golden-white ring & dark rounded-square/circle badge matching Image 1
+  ctx.fillStyle = 'rgba(18, 12, 32, 0.86)';
+  ctx.beginPath();
+  ctx.roundRect(-102, -102, 204, 204, 42);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 244, 178, 0.92)';
+  ctx.lineWidth = 7;
+  ctx.stroke();
+
+  // Inner subtle festive red/green accent corners
+  ctx.strokeStyle = 'rgba(247, 94, 12, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(-92, -92, 184, 184, 34);
+  ctx.stroke();
+
+  // Draw the FF-HUDDLE Flag-Wing & Buckle Emblem
+  drawFFHuddleEmblem(ctx, 152);
+
+  // Subtle caption tucked below emblem
+  ctx.fillStyle = 'rgba(255, 248, 208, 0.9)';
+  ctx.font = '900 16px "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('FF-HUDDLE', 0, 84);
+  ctx.restore();
+
+  const fieldTexture = new CanvasTexture(canvas);
+  fieldTexture.colorSpace = SRGBColorSpace;
+  fieldTexture.anisotropy = 4;
+  return fieldTexture;
+}
+
+function makeBillboardTexture(
+  eyebrow: string,
+  title: string,
+  sub: string,
+  accent: string,
+  frameStripe: string,
+  width = 1024,
+  height = 240,
+): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#f8f6ee';
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = frameStripe;
+  for (let x = -height; x < width + height; x += 36) {
+    ctx.beginPath();
+    ctx.moveTo(x, height);
+    ctx.lineTo(x + 16, height);
+    ctx.lineTo(x + 16 + height * 0.4, 0);
+    ctx.lineTo(x + height * 0.4, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const compact = height <= 260;
+  const pad = compact ? 15 : 22;
+  ctx.fillStyle = '#1b1330';
+  ctx.fillRect(pad - 4, pad - 4, width - (pad - 4) * 2, height - (pad - 4) * 2);
+  ctx.fillStyle = '#f8f6ee';
+  ctx.fillRect(pad, pad, width - pad * 2, height - pad * 2);
+
+  ctx.fillStyle = '#1b1330';
+  const badgeH = compact ? 30 : 38;
+  const badgeW = Math.min(width - 100, Math.max(240, eyebrow.length * 18 + 44));
+  ctx.fillRect(width / 2 - badgeW / 2, pad + (compact ? 11 : 20), badgeW, badgeH);
+  ctx.fillStyle = '#f6ff8f';
+  ctx.font = `900 ${compact ? 18 : 22}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(eyebrow, width / 2, pad + (compact ? 11 : 20) + badgeH / 2 + 1);
+
+  ctx.fillStyle = accent;
+  ctx.font = `900 italic ${compact ? 62 : 76}px "Arial Black", Impact, sans-serif`;
+  ctx.fillText(title, width / 2, height * 0.57);
+
+  ctx.fillStyle = '#1b1330';
+  ctx.font = `800 ${compact ? 20 : 24}px sans-serif`;
+  ctx.fillText(sub, width / 2, height - pad - (compact ? 20 : 32));
+
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
+
+function makeMarqueeTapeTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#d9323a';
+  ctx.fillRect(0, 0, 1024, 128);
+  ctx.fillStyle = '#1c1230';
+  ctx.fillRect(0, 0, 1024, 10);
+  ctx.fillRect(0, 118, 1024, 10);
+  ctx.fillStyle = '#fff9d6';
+  ctx.font = '900 italic 54px "Arial Black", Impact, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('FF-HUDDLE  ★  XMAS EDITION  ★  ', 512, 66);
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.wrapS = RepeatWrapping;
+  tex.repeat.set(2, 1);
+  return tex;
+}
+
+function makeCocoaSignTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#1b1330';
+  ctx.fillRect(0, 0, 512, 160);
+  ctx.strokeStyle = '#f6e27a';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(8, 8, 496, 144);
+  ctx.fillStyle = '#f6ff8f';
+  ctx.font = '900 36px "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('HOT COCOA ★ XMAS', 256, 60);
+  ctx.fillStyle = '#ff8566';
+  ctx.font = '800 24px sans-serif';
+  ctx.fillText('FF-HUDDLE STREET CAFE', 256, 114);
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
+
+/** Creates an in-world vertical poster texture that loads the real FF-HUDDLE sunset poster (Image 2) */
+function makePosterTexture(titleTag: string): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 768;
+  const ctx = c.getContext('2d')!;
+
+  const drawFrame = (img?: HTMLImageElement) => {
+    // Festive stripe outer frame
+    ctx.fillStyle = '#f8f6ee';
+    ctx.fillRect(0, 0, 512, 768);
+    ctx.fillStyle = '#f55736';
+    for (let x = -768; x < 1280; x += 38) {
+      ctx.beginPath();
+      ctx.moveTo(x, 768);
+      ctx.lineTo(x + 17, 768);
+      ctx.lineTo(x + 260, 0);
+      ctx.lineTo(x + 243, 0);
+      ctx.closePath();
+      ctx.fill();
+    }
+    const pad = 18;
+    ctx.fillStyle = '#1b1330';
+    ctx.fillRect(pad - 4, pad - 4, 512 - (pad - 4) * 2, 768 - (pad - 4) * 2);
+
+    if (img) {
+      ctx.drawImage(img, pad, pad, 512 - pad * 2, 620);
+    } else {
+      const grad = ctx.createLinearGradient(0, pad, 0, 620);
+      grad.addColorStop(0, '#2a1d66');
+      grad.addColorStop(0.55, '#8a2f7e');
+      grad.addColorStop(0.82, '#ff6818');
+      grad.addColorStop(1, '#1e5c2c');
+      ctx.fillStyle = grad;
+      ctx.fillRect(pad, pad, 512 - pad * 2, 620);
+      ctx.save();
+      ctx.translate(256, 360);
+      drawFFHuddleEmblem(ctx, 220);
+      ctx.restore();
+    }
+
+    // Bottom FF-HUDDLE promo footer bar
+    ctx.fillStyle = '#1b1330';
+    ctx.fillRect(pad, 626, 512 - pad * 2, 768 - pad - 626);
+    ctx.fillStyle = '#f6ff8f';
+    ctx.font = '900 italic 42px "Arial Black", Impact, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('FF-HUDDLE', 256, 668);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 20px sans-serif';
+    ctx.fillText(titleTag, 256, 716);
+  };
+
+  drawFrame();
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+
+  // Load the real Image 2 poster asynchronously in browser environments
+  if (typeof Image !== 'undefined') {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      drawFrame(img);
+      tex.needsUpdate = true;
+    };
+    img.src = '/assets/ff-huddle-poster.jpg';
+  }
+  return tex;
+}
+
+export function buildStreet(): StreetScene {
+  const root = new Group();
+
+  // Shared cel-shaded material palette (statically batched into minimal draw calls)
+  const plazaTex = makePlazaTexture();
+  const glassTex = makeGlassTexture();
+  const stripeBlueTex = makeStripeTexture('#f7f5ee', '#3b64e8', 6);
+  const stripeRedTex = makeStripeTexture('#f7f5ee', '#e63946', 6);
+  const candyTex = makeCandyCaneTexture();
+  const awningTex = makeAwningTexture();
+
+  const plaza = createCelMaterial(0xffffff, { map: plazaTex, roughness: 0.95 });
+  const concrete = createCelMaterial(0xf7f3eb, { roughness: 0.9 });
+  const concreteWarm = createCelMaterial(0xe9d6be, { roughness: 0.92 });
+  const ink = createCelMaterial(0x1e1536, { roughness: 0.85 });
+  const cobalt = createCelMaterial(0x325ee8, { roughness: 0.72 });
+  const skyBlue = createCelMaterial(0x34a8ff, { roughness: 0.65 });
+  const coral = createCelMaterial(0xf55b3c, { roughness: 0.72 });
+  const xmasRed = createCelMaterial(0xe0323c, { roughness: 0.68 });
+  const lilac = createCelMaterial(0xc288f7, { roughness: 0.75 });
+  const pine = createCelMaterial(0x1ea068, { roughness: 0.85 });
+  const pineDark = createCelMaterial(0x126045, { roughness: 0.88 });
+  const gold = createCelMaterial(0xf9df64, { roughness: 0.58 });
+  const snow = createCelMaterial(0xffffff, { roughness: 0.82 });
+  const glass = createCelMaterial(0xffffff, { map: glassTex, roughness: 0.35, metalness: 0.08 });
+  const stripeBlue = createCelMaterial(0xffffff, { map: stripeBlueTex, roughness: 0.8 });
+  const stripeRed = createCelMaterial(0xffffff, { map: stripeRedTex, roughness: 0.8 });
+  const candy = createCelMaterial(0xffffff, { map: candyTex, roughness: 0.6 });
+  const awning = createCelMaterial(0xffffff, { map: awningTex, roughness: 0.82 });
+
+  const cube = new BoxGeometry(1, 1, 1);
+  const box = (
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    mat: MeshStandardMaterial | MeshBasicMaterial,
+    castShadow = true,
+    receiveShadow = true,
+  ) => {
+    const m = new Mesh(cube, mat);
+    m.position.set(x, y, z);
+    m.scale.set(w, h, d);
+    m.castShadow = castShadow;
+    m.receiveShadow = receiveShadow;
+    root.add(m);
+    return m;
+  };
+
+  // 1. Warm Sand-Terrazzo Snow-Dusted Plaza Floor + Full-Court Frame
+  box(0, -0.56, 0, 145, 0.5, 145, plaza, false, true);
+  box(0, -0.22, 0, 21.4, 0.38, 34.4, ink, false, true);
+  box(0, -0.09, 0, 21.0, 0.16, 34.0, concrete, false, true);
+  box(0, -0.06, 0, 20.35, 0.14, 33.35, ink, false, true);
+
+  // Main Playing Field (exact 20x33 local contract, y=0.045; full 10-yard North & South endzones!)
+  const fieldTexture = makeFieldTexture();
+  const fieldMat = createCelMaterial(0xffffff, { map: fieldTexture, roughness: 0.96 });
+  const field = new Mesh(new PlaneGeometry(20, 33), fieldMat);
+  field.rotation.x = -Math.PI / 2;
+  field.position.y = 0.045;
+  field.receiveShadow = true;
+  root.add(field);
+
+  // Sideline Festive Striped Coping & Clean Perimeter Rails
+  for (const side of [-1, 1]) {
+    box(side * 11.4, 0.06, 0, 0.9, 0.24, 34.4, concreteWarm, true, true);
+    box(side * 10.95, 0.21, 0, 0.18, 0.08, 34.4, side < 0 ? stripeBlue : stripeRed, false, true);
+    for (let i = 0; i < 13; i++) {
+      const z = -15.6 + i * 2.6;
+      box(side * 11.0, 0.52, z, 0.11, 0.82, 0.11, ink, true, false);
+    }
+    box(side * 11.0, 0.88, 0, 0.09, 0.08, 31.4, snow, true, false);
+    box(side * 11.0, 0.54, 0, 0.06, 0.05, 31.4, side < 0 ? skyBlue : xmasRed, false, false);
+  }
+
+  // Helper: Cheerful Street Snowman Mascot (grounded!)
+  function addSnowman(x: number, z: number, scale: number, scarfMat: MeshStandardMaterial, rotY = 0) {
+    const g = new Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    g.scale.set(scale, scale, scale * 0.74);
+
+    const b1 = new Mesh(new SphereGeometry(0.75, 10, 8), snow);
+    b1.position.y = 0.62;
+    b1.castShadow = true;
+    g.add(b1);
+
+    const b2 = new Mesh(new SphereGeometry(0.54, 10, 8), snow);
+    b2.position.y = 1.52;
+    b2.castShadow = true;
+    g.add(b2);
+
+    const head = new Mesh(new SphereGeometry(0.38, 10, 8), snow);
+    head.position.y = 2.22;
+    head.castShadow = true;
+    g.add(head);
+
+    // Scarf & tail
+    const scarf = new Mesh(new CylinderGeometry(0.42, 0.44, 0.16, 12), scarfMat);
+    scarf.position.y = 1.88;
+    g.add(scarf);
+    const tail = new Mesh(new BoxGeometry(0.18, 0.52, 0.14), scarfMat);
+    tail.position.set(0.3, 1.66, 0.28);
+    tail.rotation.z = -0.25;
+    g.add(tail);
+
+    // Top hat with gold band
+    const brim = new Mesh(new CylinderGeometry(0.46, 0.46, 0.08, 12), ink);
+    brim.position.y = 2.54;
+    g.add(brim);
+    const crown = new Mesh(new CylinderGeometry(0.3, 0.34, 0.46, 12), ink);
+    crown.position.y = 2.78;
+    g.add(crown);
+    const band = new Mesh(new CylinderGeometry(0.33, 0.34, 0.1, 12), gold);
+    band.position.y = 2.62;
+    g.add(band);
+
+    // Carrot nose & coal eyes/buttons
+    const nose = new Mesh(new ConeGeometry(0.08, 0.36, 6), coral);
+    nose.rotation.x = Math.PI / 2;
+    nose.position.set(0, 2.22, 0.42);
+    g.add(nose);
+    for (const ex of [-0.14, 0.14]) {
+      const eye = new Mesh(new SphereGeometry(0.05, 6, 5), ink);
+      eye.position.set(ex, 2.32, 0.34);
+      g.add(eye);
+    }
+    for (const by of [1.35, 1.62]) {
+      const btn = new Mesh(new SphereGeometry(0.06, 6, 5), ink);
+      btn.position.set(0, by, 0.52);
+      g.add(btn);
+    }
+    root.add(g);
+  }
+
+  // Helper: Candy-Cane Holiday Street Lamp (festive striped pole + warm lantern orb)
+  function addCandyLamp(x: number, z: number, faceX: number) {
+    const pole = new Mesh(new CylinderGeometry(0.11, 0.14, 3.8, 10), candy);
+    pole.position.set(x, 1.9, z);
+    pole.castShadow = true;
+    root.add(pole);
+    // Curved hook arm
+    box(x + faceX * 0.42, 3.82, z, 0.86, 0.16, 0.16, candy, true, false);
+    box(x + faceX * 0.82, 3.62, z, 0.16, 0.42, 0.16, ink, false, false);
+    const globe = new Mesh(new SphereGeometry(0.28, 8, 6), gold);
+    globe.position.set(x + faceX * 0.82, 3.3, z);
+    root.add(globe);
+    const base = new Mesh(new CylinderGeometry(0.28, 0.36, 0.36, 8), ink);
+    base.position.set(x, 0.18, z);
+    root.add(base);
+  }
+
+  // Helper: Stylized Snow-Dusted Christmas Tree with Festive Baubles & Gift Clusters
+  function addChristmasTree(x: number, z: number, scale: number, withOrnaments = true) {
+    const base = new Mesh(new CylinderGeometry(1.18 * scale, 1.32 * scale, 0.82, 8), concrete);
+    base.position.set(x, 0.08, z);
+    base.castShadow = true;
+    base.receiveShadow = true;
+    root.add(base);
+    const rim = new Mesh(new CylinderGeometry(1.25 * scale, 1.25 * scale, 0.1, 8), ink);
+    rim.position.set(x, 0.5, z);
+    root.add(rim);
+
+    box(x, 0.85 * scale, z, 0.34 * scale, 1.2 * scale, 0.34 * scale, ink, true, false);
+    for (let i = 0; i < 3; i++) {
+      const r = (1.62 - i * 0.36) * scale;
+      const h = 2.15 * scale;
+      const y = (1.85 + i * 1.18) * scale;
+      const cone = new Mesh(new ConeGeometry(r, h, 8), i % 2 === 0 ? pine : pineDark);
+      cone.position.set(x, y, z);
+      cone.castShadow = true;
+      cone.receiveShadow = true;
+      root.add(cone);
+
+      const cap = new Mesh(new ConeGeometry(r * 0.62, h * 0.34, 8), snow);
+      cap.position.set(x, y + h * 0.35, z);
+      cap.receiveShadow = true;
+      root.add(cap);
+
+      if (withOrnaments) {
+        const ornMats = [xmasRed, gold, skyBlue, lilac];
+        for (let k = 0; k < 4; k++) {
+          const a = k * (Math.PI / 2) + i * 0.7;
+          const orb = new Mesh(new SphereGeometry(0.15 * scale, 6, 5), ornMats[(i + k) % ornMats.length]);
+          orb.position.set(x + Math.cos(a) * r * 0.88, y - h * 0.25, z + Math.sin(a) * r * 0.88);
+          root.add(orb);
+        }
+      }
+    }
+    const star = new Mesh(new SphereGeometry(0.3 * scale, 8, 6), gold);
+    star.position.set(x, 5.25 * scale, z);
+    root.add(star);
+
+    const giftMats = [xmasRed, cobalt, gold, pine];
+    for (let i = 0; i < 4; i++) {
+      const angle = i * 1.55 + 0.4;
+      const gr = 1.48 * scale;
+      const gx = x + Math.cos(angle) * gr;
+      const gz = z + Math.sin(angle) * gr;
+      const gw = 0.58 + (i % 2) * 0.18;
+      const gh = 0.46 + (i % 3) * 0.14;
+      box(gx, gh / 2, gz, gw, gh, gw, giftMats[i % giftMats.length], true, true);
+      box(gx, gh + 0.03, gz, gw + 0.05, 0.06, 0.12, snow, false, false);
+    }
+  }
+
+  // 2. Stepped Skatepark-Style Side Bleachers + Festive Street-Snow Planters (Both Sides!)
+  for (const side of [-1, 1]) {
+    box(side * 15.8, -0.18, 0, 7.6, 0.38, 26, concreteWarm, false, true);
+    box(side * 15.8, 0.03, 0, 7.8, 0.06, 26.2, ink, false, true);
+    for (let tier = 0; tier < 3; tier++) {
+      const tx = side * (13.6 + tier * 1.35);
+      const th = 0.65 + tier * 0.68;
+      const mat = tier === 0 ? concrete : tier === 1 ? (side < 0 ? cobalt : xmasRed) : concrete;
+      box(tx, th / 2, -0.5, 1.32, th, 20.4, mat, true, true);
+      box(tx - side * 0.62, th + 0.04, -0.5, 0.12, 0.1, 20.5, ink, false, true);
+      if (tier === 2) {
+        box(tx + side * 0.64, th + 0.45, -0.5, 0.14, 0.9, 20.5, ink, true, true);
+        box(tx + side * 0.54, th + 0.88, -0.5, 0.22, 0.12, 20.6, side < 0 ? stripeBlue : stripeRed, false, true);
+      }
+    }
+    // Snow-topped street skate rail wall near south corners
+    box(side * 12.1, 0.58, 12.6, 0.24, 0.95, 3.4, side < 0 ? skyBlue : pine, true, true);
+    box(side * 12.1, 1.07, 12.6, 0.32, 0.1, 3.5, snow, false, true);
+
+    // Grounded snow-frosted evergreen planters at north & south ends of bleachers
+    for (const endZ of [-12.2, 11.2]) {
+      box(side * 15.5, 0.42, endZ, 3.8, 0.84, 2.2, concrete, true, true);
+      box(side * 15.5, 0.86, endZ, 3.96, 0.1, 2.36, ink, false, true);
+      for (let b = -1; b <= 1; b++) {
+        const bush = new Mesh(new SphereGeometry(0.68 + (b === 0 ? 0.18 : 0), 8, 6), b === 0 ? pine : pineDark);
+        bush.position.set(side * 15.5 + b * 0.95, 1.15, endZ);
+        bush.scale.set(1.1, 0.85, 0.9);
+        bush.castShadow = true;
+        bush.receiveShadow = true;
+        root.add(bush);
+        const frost = new Mesh(new SphereGeometry(0.42, 7, 5), snow);
+        frost.position.set(side * 15.5 + b * 0.95, 1.56, endZ);
+        frost.scale.set(1.1, 0.35, 0.9);
+        root.add(frost);
+      }
+    }
+    // Festive Candy-Cane Street Lamps along both sides!
+    addCandyLamp(side * 17.8, -10.2, -side);
+    addCandyLamp(side * 17.8, 9.6, -side);
+  }
+
+  // 3. North End Terrace — CLEANLY BEHIND z = -17.6 SO FULL 10-YARD BLUE ENDZONE IS 100% VISIBLE!
+  box(0, -0.08, -24.6, 66, 0.52, 13.6, concreteWarm, false, true); // Front edge at -17.8!
+  box(0, 0.24, -17.85, 23.2, 0.24, 0.34, stripeBlue, true, true);
+
+  // Main Center Glass Stadium Pavilion (two-story sunlit concrete + diagonal-striped glass)
+  box(0, 2.6, -28.6, 22, 5.2, 5.4, concrete, true, true);
+  box(0, 2.6, -25.82, 20.6, 3.9, 0.22, glass, false, true);
+  box(0, 5.35, -28.3, 23.2, 0.48, 6.2, snow, true, true);
+  box(0, 5.64, -25.3, 23.2, 0.18, 0.3, stripeRed, false, true);
+  box(0, 7.6, -29.4, 14.5, 4.1, 4.2, concrete, true, true);
+  box(0, 7.6, -27.22, 13.2, 2.8, 0.22, glass, false, true);
+  box(0, 9.85, -29.2, 15.4, 0.45, 4.8, ink, true, true);
+  for (const ax of [-8.5, -2.8, 2.8, 8.5]) {
+    box(ax, 6.8, -26.0, 0.52, 6.8, 0.65, xmasRed, true, true);
+    box(ax, 10.2, -27.8, 0.6, 0.45, 4.2, xmasRed, true, true);
+  }
+
+  // Flanking Colorful Modern Street Blocks with Snow Roofs
+  const sideBuildings: [number, number, number, number, MeshStandardMaterial, boolean][] = [
+    [-19.5, -28.2, 10.5, 8.2, cobalt, true],
+    [-29.5, -26.8, 9.2, 6.4, xmasRed, false],
+    [19.5, -28.2, 10.5, 8.6, lilac, true],
+    [29.5, -26.8, 9.2, 6.8, cobalt, false],
+    [-27.5, -14.5, 6.6, 6.8, concrete, true],
+    [27.5, -14.5, 6.6, 6.4, coral, true],
+    [27.5, 1.5, 6.4, 5.8, concrete, true],
+    [27.5, 14.5, 7.2, 5.0, lilac, false],
+    [-27.5, 14.5, 7.2, 5.2, cobalt, false],
+  ];
+  for (const [bx, bz, bw, bh, mat, hasGlass] of sideBuildings) {
+    box(bx, bh / 2 - 0.1, bz, bw, bh, 5.2, mat, true, true);
+    box(bx, bh + 0.08, bz, bw + 0.45, 0.38, 5.6, snow, true, true);
+    box(bx, bh - 0.16, bz, bw + 0.5, 0.14, 5.65, ink, false, true);
+    if (hasGlass) {
+      box(bx, bh * 0.54, bz + 2.66, bw * 0.82, bh * 0.48, 0.16, glass, false, true);
+    } else {
+      for (let w = -1; w <= 1; w++) {
+        box(bx + w * (bw * 0.26), bh * 0.56, bz + 2.66, bw * 0.16, bh * 0.34, 0.14, ink, false, false);
+        box(bx + w * (bw * 0.26), bh * 0.56, bz + 2.72, bw * 0.12, bh * 0.28, 0.08, skyBlue, false, false);
+      }
+    }
+  }
+
+  // 4. Low South Terrace Perimeter (for 2H flipped camera views, clears 1H camera!)
+  box(0, -0.1, 23.6, 58, 0.5, 11.6, concreteWarm, false, true);
+  box(0, 0.22, 17.85, 23.2, 0.22, 0.32, stripeRed, true, true);
+  for (const sx of [-19, 19]) {
+    box(sx, 2.3, 27.2, 10, 5.1, 4.5, sx < 0 ? concrete : cobalt, true, true);
+    box(sx, 2.5, 24.88, 8.4, 3.0, 0.18, glass, false, true);
+    box(sx, 4.95, 27.2, 10.4, 0.34, 4.8, snow, true, true);
+  }
+
+  // 5. Christmas Trees + Street Snowman Mascots Around All Four Corners
+  addChristmasTree(-15.0, -20.2, 1.45, true);
+  addChristmasTree(15.0, -20.2, 1.38, true);
+  addChristmasTree(-15.2, 19.4, 1.12, true);
+  addChristmasTree(15.2, 19.4, 1.15, true);
+
+  // Cheerful Courtside Snowmen!
+  addSnowman(-14.2, 14.0, 1.05, xmasRed, 0.55);
+  addSnowman(14.2, 14.0, 1.0, cobalt, -0.55);
+  addSnowman(21.4, 6.2, 1.18, xmasRed, -0.75);
+  addSnowman(19.6, 7.6, 0.85, pine, -0.45);
+
+  // 6. Left Plaza Rich Holiday Attractions:
+  //    (A) Giant Rotating Snow Globe (mounted in exact unit-world-meter container so base & dome are 100% CIRCULAR!)
+  const globeX = -21.2;
+  const globeZ = -4.2;
+  const globeUnitScaleX = 10 / 13.35; // Exact inverse of MatchGame's street.root.scale.x
+  const globeUnitScaleZ = 16.5 / 29.75; // Exact inverse of MatchGame's street.root.scale.z
+  const globePedestalGroup = new Group();
+  globePedestalGroup.position.set(globeX, 0, globeZ);
+  globePedestalGroup.scale.set(globeUnitScaleX, 1, globeUnitScaleZ);
+
+  const pedestalStep = new Mesh(new CylinderGeometry(4.05, 4.35, 0.65, 36), snow);
+  pedestalStep.position.y = 0.02;
+  pedestalStep.receiveShadow = true;
+  globePedestalGroup.add(pedestalStep);
+
+  const globeBase = new Mesh(new CylinderGeometry(3.45, 3.8, 2.25, 36), xmasRed);
+  globeBase.position.y = 1.45;
+  globeBase.castShadow = true;
+  globeBase.receiveShadow = true;
+  globePedestalGroup.add(globeBase);
+
+  const globeGoldRim = new Mesh(new TorusGeometry(3.46, 0.16, 10, 44), gold);
+  globeGoldRim.position.y = 2.55;
+  globeGoldRim.rotation.x = Math.PI / 2;
+  globePedestalGroup.add(globeGoldRim);
+  root.add(globePedestalGroup);
+
+  //    (B) Left Street Holiday Hot Cocoa & Merch Booth (z = +5.6)
+  const boothX = -21.8;
+  const boothZ = 5.4;
+  box(boothX, 0.04, boothZ, 5.2, 0.62, 4.6, concrete, false, true);
+  box(boothX, 1.2, boothZ, 4.2, 2.0, 3.4, concrete, true, true);
+  box(boothX, 2.15, boothZ, 4.45, 0.22, 3.65, ink, true, true);
+  // Corner posts + striped red/white festive awning
+  for (const px of [-1.95, 1.95])
+    for (const pz of [-1.5, 1.5]) box(boothX + px, 2.95, boothZ + pz, 0.18, 1.65, 0.18, ink, true, false);
+  const awningRoof = new Mesh(new BoxGeometry(4.9, 0.28, 4.2), awning);
+  awningRoof.position.set(boothX, 3.95, boothZ);
+  awningRoof.rotation.z = -0.14;
+  awningRoof.castShadow = true;
+  root.add(awningRoof);
+  // Snow drift on booth awning + cozy glowing cocoa sign
+  const cocoaSignTex = makeCocoaSignTexture();
+  const cocoaSign = new Mesh(new PlaneGeometry(3.8, 1.15), new MeshBasicMaterial({ map: cocoaSignTex, side: DoubleSide }));
+  cocoaSign.position.set(boothX + 2.28, 3.05, boothZ);
+  cocoaSign.rotation.y = Math.PI / 2;
+  root.add(cocoaSign);
+  // Wrapped gifts stacked beside cocoa stand
+  box(boothX + 1.8, 0.6, boothZ + 2.3, 0.9, 0.9, 0.9, cobalt, true, true);
+  box(boothX + 1.8, 1.07, boothZ + 2.3, 0.96, 0.08, 0.2, gold, false, false);
+  box(boothX + 0.7, 0.45, boothZ + 2.5, 0.75, 0.65, 0.75, xmasRed, true, true);
+
+  // 7. Right Plaza Rich Holiday Attractions:
+  //    (A) Grand Ornamented Holiday Feature Tree & Giant Striped Gift Tower (z = -4.2)
+  const rightHubX = 21.4;
+  const rightHubZ = -4.2;
+  const rightDais = new Mesh(new CylinderGeometry(4.2, 4.5, 0.65, 8), snow);
+  rightDais.position.set(rightHubX, 0.02, rightHubZ);
+  rightDais.scale.set(1, 1, 0.74);
+  rightDais.receiveShadow = true;
+  root.add(rightDais);
+  const rightDaisInk = new Mesh(new CylinderGeometry(4.32, 4.32, 0.12, 8), ink);
+  rightDaisInk.position.set(rightHubX, 0.36, rightHubZ);
+  rightDaisInk.scale.set(1, 1, 0.74);
+  root.add(rightDaisInk);
+  addChristmasTree(rightHubX, rightHubZ, 1.68, true);
+
+  // Giant Hero Holiday Gift Cubes flanking the right hub
+  box(21.8, 1.4, 1.2, 2.7, 2.4, 2.4, xmasRed, true, true);
+  box(21.8, 1.4, 1.2, 2.82, 0.42, 2.52, gold, false, true);
+  box(21.8, 1.4, 1.2, 0.42, 2.5, 2.52, gold, false, true);
+  box(21.8, 2.66, 1.2, 2.86, 0.22, 2.56, ink, true, true);
+  box(20.0, 0.95, 2.9, 1.6, 1.6, 1.6, cobalt, true, true);
+  box(20.0, 0.95, 2.9, 1.7, 0.26, 1.7, snow, false, true);
+
+  //    (B) Festive Candy-Cane Welcome Arch behind right snowmen (z = +5.8)
+  for (const az of [4.2, 7.8]) {
+    const p = new Mesh(new CylinderGeometry(0.24, 0.28, 3.8, 10), candy);
+    p.position.set(22.4, 1.9, az);
+    p.castShadow = true;
+    root.add(p);
+  }
+  const archBar = new Mesh(new BoxGeometry(0.42, 0.45, 4.1), candy);
+  archBar.position.set(22.4, 3.85, 6.0);
+  archBar.castShadow = true;
+  root.add(archBar);
+  const archWreath = new Mesh(new TorusGeometry(0.65, 0.18, 8, 18), pine);
+  archWreath.position.set(22.1, 3.85, 6.0);
+  archWreath.rotation.y = Math.PI / 2;
+  root.add(archWreath);
+
+  // 8. FF-HUDDLE 圣诞特别版 Low Endzone Fascia + Real Image 2 Sunset Poster Totems!
+  const mainSignTex = makeBillboardTexture(
+    'FF-HUDDLE · 圣诞特别版',
+    'FF-HUDDLE XMAS',
+    '5V5 STREET FLAG FOOTBALL · 2026',
+    '#2d5ce0',
+    '#e63946',
+    1024,
+    220,
+  );
+  const mainSign = new Mesh(new PlaneGeometry(13.8, 1.65), new MeshBasicMaterial({ map: mainSignTex, side: DoubleSide }));
+  mainSign.position.set(0, 1.12, -18.6);
+  root.add(mainSign);
+  box(0, 1.12, -18.74, 14.1, 1.92, 0.22, ink, true, true);
+
+  // Flanking Vertical Stadium Poster Totems showcasing the user's real FF-HUDDLE sunset poster (Image 2)!
+  const leftPosterTex = makePosterTexture('圣诞特别版 · 立即开战');
+  const rightPosterTex = makePosterTexture('主推游戏 · 5V5 街头腰旗');
+  const addPosterTotem = (x: number, z: number, tex: CanvasTexture, rotY: number) => {
+    const g = new Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    const body = new Mesh(new BoxGeometry(3.1, 4.65, 0.36), ink);
+    body.position.y = 2.75;
+    body.castShadow = true;
+    g.add(body);
+    const face = new Mesh(new PlaneGeometry(2.85, 4.3), new MeshBasicMaterial({ map: tex, side: DoubleSide }));
+    face.position.set(0, 2.75, 0.2);
+    g.add(face);
+    const leg = new Mesh(new BoxGeometry(0.48, 0.9, 0.48), concrete);
+    leg.position.y = 0.45;
+    g.add(leg);
+    root.add(g);
+  };
+  addPosterTotem(-10.8, -19.6, leftPosterTex, 0.22);
+  addPosterTotem(10.8, -19.6, rightPosterTex, -0.22);
+
+  // 9. Warm Festive String Lights Across North Plaza
+  const bulbs = new InstancedMesh(new SphereGeometry(0.14, 7, 5), new MeshBasicMaterial({ color: 0xfff3a8 }), 64);
+  const temp = new Object3D();
+  for (let i = 0; i < 64; i++) {
+    const t = i / 63;
+    const x = -18 + t * 36;
+    const sag = Math.sin(t * Math.PI * 2) * 0.55;
+    temp.position.set(x, 6.2 - Math.abs(sag), -18.2);
+    temp.updateMatrix();
+    bulbs.setMatrixAt(i, temp.matrix);
+  }
+  root.add(bulbs);
+  for (const px of [-18, 0, 18]) {
+    box(px, 3.1, -18.2, 0.16, 6.2, 0.16, ink, true, false);
+  }
+
+  // Batch all static geometry before attaching animated Snow Globe & particles!
+  batchStaticMeshes(root);
+
+  // 10. Animated Left Rotating 3D Snow Globe (100% TRUE SPHERE & CIRCULAR BASE in world meters!)
+  const globeAnimGroup = new Group();
+  globeAnimGroup.position.set(globeX, 0, globeZ);
+  globeAnimGroup.scale.set(globeUnitScaleX, 1, globeUnitScaleZ);
+  root.add(globeAnimGroup);
+
+  const tapeTex = makeMarqueeTapeTexture();
+  const marqueeBand = new Mesh(
+    new CylinderGeometry(3.58, 3.58, 0.92, 48, 1, true),
+    new MeshBasicMaterial({ map: tapeTex, side: DoubleSide }),
+  );
+  marqueeBand.position.y = 1.48;
+  globeAnimGroup.add(marqueeBand);
+
+  // Rotating Diorama Group inside the Snow Globe
+  const snowGlobeRotor = new Group();
+  snowGlobeRotor.position.y = 2.58;
+
+  // Snow-mound floor inside globe
+  const mound = new Mesh(new CylinderGeometry(3.15, 3.28, 0.35, 32), snow);
+  mound.position.y = 0.12;
+  snowGlobeRotor.add(mound);
+
+  // Mini Christmas Tree inside globe
+  const miniTrunk = new Mesh(new CylinderGeometry(0.18, 0.22, 0.7, 8), ink);
+  miniTrunk.position.set(-0.55, 0.55, -0.2);
+  snowGlobeRotor.add(miniTrunk);
+  for (let i = 0; i < 3; i++) {
+    const cone = new Mesh(new ConeGeometry(1.12 - i * 0.27, 1.32, 8), i % 2 === 0 ? pine : pineDark);
+    cone.position.set(-0.55, 1.32 + i * 0.74, -0.2);
+    snowGlobeRotor.add(cone);
+    const tip = new Mesh(new ConeGeometry((1.12 - i * 0.27) * 0.58, 0.44, 8), snow);
+    tip.position.set(-0.55, 1.78 + i * 0.74, -0.2);
+    snowGlobeRotor.add(tip);
+  }
+  const miniStar = new Mesh(new SphereGeometry(0.24, 8, 6), gold);
+  miniStar.position.set(-0.55, 3.56, -0.2);
+  snowGlobeRotor.add(miniStar);
+
+  // Cute Mini Snowman inside globe
+  const ms1 = new Mesh(new SphereGeometry(0.54, 10, 8), snow);
+  ms1.position.set(1.02, 0.65, 0.45);
+  snowGlobeRotor.add(ms1);
+  const ms2 = new Mesh(new SphereGeometry(0.37, 10, 8), snow);
+  ms2.position.set(1.02, 1.34, 0.45);
+  snowGlobeRotor.add(ms2);
+  const msHat = new Mesh(new CylinderGeometry(0.26, 0.32, 0.36, 10), ink);
+  msHat.position.set(1.02, 1.76, 0.45);
+  snowGlobeRotor.add(msHat);
+  const msScarf = new Mesh(new CylinderGeometry(0.35, 0.37, 0.12, 10), xmasRed);
+  msScarf.position.set(1.02, 1.04, 0.45);
+  snowGlobeRotor.add(msScarf);
+
+  // Mini Wrapped Holiday Gifts inside globe
+  const mg1 = new Mesh(new BoxGeometry(0.62, 0.52, 0.62), cobalt);
+  mg1.position.set(0.3, 0.5, -1.0);
+  snowGlobeRotor.add(mg1);
+  const mg2 = new Mesh(new BoxGeometry(0.52, 0.44, 0.52), xmasRed);
+  mg2.position.set(-1.3, 0.46, 0.8);
+  snowGlobeRotor.add(mg2);
+  const mg3 = new Mesh(new BoxGeometry(0.48, 0.48, 0.48), gold);
+  mg3.position.set(0.05, 0.48, 1.1);
+  snowGlobeRotor.add(mg3);
+
+  // Swirling Snow Particles INSIDE the Snow Globe
+  let gSeed = 2026;
+  const gRand = () => ((gSeed = (gSeed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const innerCount = 95;
+  const innerPos = new Float32Array(innerCount * 3);
+  for (let i = 0; i < innerCount; i++) {
+    const theta = gRand() * Math.PI * 2;
+    const rad = Math.sqrt(gRand()) * 2.75;
+    const y = 0.5 + gRand() * 3.5;
+    const maxR = Math.sqrt(Math.max(0.1, 3.0 * 3.0 - (y - 1.9) * (y - 1.9)));
+    const r = Math.min(rad, maxR * 0.92);
+    innerPos[i * 3] = Math.cos(theta) * r;
+    innerPos[i * 3 + 1] = y;
+    innerPos[i * 3 + 2] = Math.sin(theta) * r;
+  }
+  const innerGeo = new BufferGeometry();
+  innerGeo.setAttribute('position', new Float32BufferAttribute(innerPos, 3));
+  const innerSnow = new Points(
+    innerGeo,
+    new PointsMaterial({ size: 0.16, color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false }),
+  );
+  snowGlobeRotor.add(innerSnow);
+  globeAnimGroup.add(snowGlobeRotor);
+
+  // True Spherical Glass Snow-Globe Dome + Crisp Specular Rim + Golden Crown
+  const dome = new Mesh(
+    new SphereGeometry(3.4, 30, 22),
+    new MeshStandardMaterial({
+      color: 0xc2ecff,
+      transparent: true,
+      opacity: 0.24,
+      roughness: 0.08,
+      metalness: 0.18,
+      depthWrite: false,
+    }),
+  );
+  dome.position.y = 4.65;
+  globeAnimGroup.add(dome);
+
+  const glassRim = new Mesh(
+    new TorusGeometry(3.4, 0.075, 8, 48),
+    new MeshBasicMaterial({ color: 0xe6f9ff, transparent: true, opacity: 0.72 }),
+  );
+  glassRim.position.y = 4.65;
+  glassRim.rotation.y = 0.42;
+  globeAnimGroup.add(glassRim);
+
+  const crownHalo = new Mesh(new TorusGeometry(1.65, 0.1, 8, 40), gold);
+  crownHalo.position.y = 8.12;
+  crownHalo.rotation.x = Math.PI / 2 - 0.12;
+  globeAnimGroup.add(crownHalo);
+
+  // 11. Bounded Festive Confetti & Snow-Sparkle Particles (420 points, zero per-frame rebuild)
+  let seed = 42;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const count = 420;
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const shades = ['#ffffff', '#ffe97a', '#ff525e', '#6be4ff', '#4ce08a'];
+  for (let i = 0; i < count; i++) {
+    positions[i * 3] = (rand() - 0.5) * 68;
+    positions[i * 3 + 1] = rand() * 17;
+    positions[i * 3 + 2] = (rand() - 0.5) * 68;
+    const c = new Color(shades[i % shades.length]);
+    colors.set([c.r, c.g, c.b], i * 3);
+  }
+  const particleGeo = new BufferGeometry();
+  particleGeo.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  particleGeo.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  const particles = new Points(
+    particleGeo,
+    new PointsMaterial({ size: 0.14, vertexColors: true, transparent: true, opacity: 0.88, depthWrite: false }),
+  );
+  root.add(particles);
+
+  return {
+    root,
+    update(time: number) {
+      tapeTex.offset.x = time * 0.065;
+      snowGlobeRotor.rotation.y = time * 0.52;
+      innerSnow.rotation.y = -time * 0.85;
+      innerSnow.position.y = Math.sin(time * 1.8) * 0.22;
+      crownHalo.rotation.z = time * 0.6;
+      particles.position.y = -((time * 0.42) % 14);
+      particles.rotation.y = Math.sin(time * 0.05) * 0.12;
+    },
+  };
+}
