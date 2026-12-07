@@ -397,37 +397,37 @@ function makeFieldTexture(): CanvasTexture {
     }
   }
 
-  // Center Field Crest: Exact FF-HUDDLE Icon (Image 1 design) with world-aspect compensation!
-  // Street root scales X by 1.335 and Z by 1.803 -> px/m ratio is ~1.48x, so scale(1.42, 0.96) yields a crisp circle!
+  // Center Field Crest: Soft translucent projected decal blended naturally into the grass grain!
   ctx.save();
   ctx.translate(512, 768);
   ctx.scale(1.38, 0.94);
 
-  // Outer golden-white ring & dark rounded-square/circle badge matching Image 1
-  ctx.fillStyle = 'rgba(18, 12, 32, 0.86)';
+  // Subtle soft light projection halo (blends gently onto grass without blocking turf texture)
+  const halo = ctx.createRadialGradient(0, 0, 18, 0, 0, 118);
+  halo.addColorStop(0, 'rgba(255, 252, 230, 0.22)');
+  halo.addColorStop(0.65, 'rgba(255, 248, 210, 0.10)');
+  halo.addColorStop(1, 'rgba(255, 248, 210, 0.0)');
+  ctx.fillStyle = halo;
   ctx.beginPath();
-  ctx.roundRect(-102, -102, 204, 204, 42);
+  ctx.arc(0, 0, 118, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 244, 178, 0.92)';
-  ctx.lineWidth = 7;
-  ctx.stroke();
 
-  // Inner subtle festive red/green accent corners
-  ctx.strokeStyle = 'rgba(247, 94, 12, 0.55)';
-  ctx.lineWidth = 3;
+  // Faint projected ring & FF-HUDDLE crest (soft translucent projection so turf & midfield line show through)
+  ctx.globalAlpha = 0.30;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.roundRect(-92, -92, 184, 184, 34);
+  ctx.arc(0, 0, 96, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Draw the FF-HUDDLE Flag-Wing & Buckle Emblem
-  drawFFHuddleEmblem(ctx, 152);
+  drawFFHuddleEmblem(ctx, 136);
 
-  // Subtle caption tucked below emblem
-  ctx.fillStyle = 'rgba(255, 248, 208, 0.9)';
-  ctx.font = '900 16px "Arial Black", sans-serif';
+  ctx.globalAlpha = 0.26;
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 15px "Arial Black", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('FF-HUDDLE', 0, 84);
+  ctx.fillText('FF-HUDDLE', 0, 76);
   ctx.restore();
 
   const fieldTexture = new CanvasTexture(canvas);
@@ -673,16 +673,10 @@ export function buildStreet(): StreetScene {
   field.receiveShadow = true;
   root.add(field);
 
-  // Sideline Festive Striped Coping & Clean Perimeter Rails
+  // Clean Flush Sideline Apron (sideline fences removed for open street-court visibility!)
   for (const side of [-1, 1]) {
-    box(side * 11.4, 0.06, 0, 0.9, 0.24, 34.4, concreteWarm, true, true);
-    box(side * 10.95, 0.21, 0, 0.18, 0.08, 34.4, side < 0 ? stripeBlue : stripeRed, false, true);
-    for (let i = 0; i < 13; i++) {
-      const z = -15.6 + i * 2.6;
-      box(side * 11.0, 0.52, z, 0.11, 0.82, 0.11, ink, true, false);
-    }
-    box(side * 11.0, 0.88, 0, 0.09, 0.08, 31.4, snow, true, false);
-    box(side * 11.0, 0.54, 0, 0.06, 0.05, 31.4, side < 0 ? skyBlue : xmasRed, false, false);
+    box(side * 11.4, 0.04, 0, 0.9, 0.16, 34.4, concreteWarm, false, true);
+    box(side * 10.95, 0.14, 0, 0.16, 0.05, 34.4, side < 0 ? stripeBlue : stripeRed, false, true);
   }
 
   // Helper: Cheerful Street Snowman Mascot (grounded!)
@@ -831,10 +825,6 @@ export function buildStreet(): StreetScene {
         box(tx + side * 0.54, th + 0.88, -0.5, 0.22, 0.12, 20.6, side < 0 ? stripeBlue : stripeRed, false, true);
       }
     }
-    // Snow-topped street skate rail wall near south corners
-    box(side * 12.1, 0.58, 12.6, 0.24, 0.95, 3.4, side < 0 ? skyBlue : pine, true, true);
-    box(side * 12.1, 1.07, 12.6, 0.32, 0.1, 3.5, snow, false, true);
-
     // Grounded snow-frosted evergreen planters at north & south ends of bleachers
     for (const endZ of [-12.2, 11.2]) {
       box(side * 15.5, 0.42, endZ, 3.8, 0.84, 2.2, concrete, true, true);
@@ -857,9 +847,56 @@ export function buildStreet(): StreetScene {
     addCandyLamp(side * 17.8, 9.6, -side);
   }
 
-  // 3. North End Terrace — CLEANLY BEHIND z = -17.6 SO FULL 10-YARD BLUE ENDZONE IS 100% VISIBLE!
-  box(0, -0.08, -24.6, 66, 0.52, 13.6, concreteWarm, false, true); // Front edge at -17.8!
-  box(0, 0.24, -17.85, 23.2, 0.24, 0.34, stripeBlue, true, true);
+  // 3. North End Terrace + Celebratory Foam Pits Outside Both Endzones!
+  box(0, -0.08, -25.2, 66, 0.52, 12.4, concreteWarm, false, true);
+
+  // Build cushioned Foam Pits right outside North (z = -17.65) and South (z = +17.65) endzones
+  const foamPalette = [
+    createCelMaterial(0x52e5ff),
+    createCelMaterial(0xffe66d),
+    createCelMaterial(0xff6b81),
+    createCelMaterial(0xc084fc),
+    createCelMaterial(0x4ade80),
+    createCelMaterial(0xf8fafc),
+  ];
+  const pitPadBlue = createCelMaterial(0x2856d6, { roughness: 0.72 });
+  const pitPadCoral = createCelMaterial(0xef4444, { roughness: 0.72 });
+  const pitBed = createCelMaterial(0x161029, { roughness: 0.95 });
+
+  const buildFoamPit = (endSign: -1 | 1) => {
+    const pz = endSign * 17.75;
+    const padMat = endSign < 0 ? pitPadBlue : pitPadCoral;
+    // Recessed pit bed + padded perimeter cushions (width 9.6, depth 2.1)
+    box(0, 0.04, pz, 9.2, 0.08, 1.9, pitBed, false, true);
+    box(0, 0.34, pz - endSign * 1.02, 9.8, 0.56, 0.24, padMat, true, true); // field-facing pad
+    box(0, 0.38, pz + endSign * 1.02, 9.8, 0.64, 0.26, padMat, true, true); // back pad
+    box(-4.82, 0.36, pz, 0.26, 0.6, 2.28, ink, true, true);
+    box(4.82, 0.36, pz, 0.26, 0.6, 2.28, ink, true, true);
+    // Soft top bumper stripes
+    box(0, 0.64, pz - endSign * 1.02, 9.86, 0.06, 0.26, snow, false, false);
+    box(0, 0.72, pz + endSign * 1.02, 9.86, 0.06, 0.28, gold, false, false);
+
+    // Fill pit with 72 squishy colorful tilted foam cubes (batched cleanly with static meshes!)
+    let pSeed = endSign < 0 ? 731 : 947;
+    const pRand = () => ((pSeed = (pSeed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const cubeGeo = new BoxGeometry(0.42, 0.42, 0.42);
+    for (let i = 0; i < 72; i++) {
+      const col = i % 18;
+      const row = Math.floor(i / 18);
+      const cx = -4.25 + col * 0.5 + (pRand() - 0.5) * 0.2;
+      const cz = pz - 0.68 + row * 0.44 + (pRand() - 0.5) * 0.16;
+      const cy = 0.28 + (row % 2) * 0.1 + pRand() * 0.16;
+      const cube = new Mesh(cubeGeo, foamPalette[i % foamPalette.length]);
+      cube.position.set(cx, cy, cz);
+      cube.rotation.set((pRand() - 0.5) * 0.85, pRand() * Math.PI, (pRand() - 0.5) * 0.85);
+      cube.scale.setScalar(0.85 + pRand() * 0.34);
+      cube.castShadow = false;
+      cube.receiveShadow = true;
+      root.add(cube);
+    }
+  };
+  buildFoamPit(-1);
+  buildFoamPit(1);
 
   // Main Center Glass Stadium Pavilion (two-story sunlit concrete + diagonal-striped glass)
   box(0, 2.6, -28.6, 22, 5.2, 5.4, concrete, true, true);
@@ -900,9 +937,8 @@ export function buildStreet(): StreetScene {
     }
   }
 
-  // 4. Low South Terrace Perimeter (for 2H flipped camera views, clears 1H camera!)
-  box(0, -0.1, 23.6, 58, 0.5, 11.6, concreteWarm, false, true);
-  box(0, 0.22, 17.85, 23.2, 0.22, 0.32, stripeRed, true, true);
+  // 4. Low South Terrace Perimeter (cleanly behind South Foam Pit!)
+  box(0, -0.1, 24.6, 58, 0.5, 10.2, concreteWarm, false, true);
   for (const sx of [-19, 19]) {
     box(sx, 2.3, 27.2, 10, 5.1, 4.5, sx < 0 ? concrete : cobalt, true, true);
     box(sx, 2.5, 24.88, 8.4, 3.0, 0.18, glass, false, true);
@@ -1023,9 +1059,9 @@ export function buildStreet(): StreetScene {
     220,
   );
   const mainSign = new Mesh(new PlaneGeometry(13.8, 1.65), new MeshBasicMaterial({ map: mainSignTex, side: DoubleSide }));
-  mainSign.position.set(0, 1.12, -18.6);
+  mainSign.position.set(0, 1.18, -19.8);
   root.add(mainSign);
-  box(0, 1.12, -18.74, 14.1, 1.92, 0.22, ink, true, true);
+  box(0, 1.18, -19.94, 14.1, 1.92, 0.22, ink, true, true);
 
   // Flanking Vertical Stadium Poster Totems showcasing the user's real FF-HUDDLE sunset poster (Image 2)!
   const leftPosterTex = makePosterTexture('圣诞特别版 · 立即开战');

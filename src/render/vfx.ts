@@ -7,11 +7,15 @@ import {
   DoubleSide,
   DynamicDrawUsage,
   Group,
+  InstancedMesh,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Object3D,
+  PlaneGeometry,
   Points,
   PointsMaterial,
+  ShaderMaterial,
   Vector3,
 } from 'three';
 import type { PlayerState } from '../core/simulation';
@@ -387,5 +391,225 @@ export class TouchdownCelebration {
     }
     (this.points.geometry.getAttribute('position') as BufferAttribute).needsUpdate = true;
     this.mat.opacity = Math.min(1, this.life / 0.85);
+  }
+}
+
+export type EndzoneSide = 'north' | 'south';
+
+/**
+ * Restrained, premium ambient dynamic lighting over both 10-yard endzones +
+ * reserved `triggerTouchdownBurst(side, accentHex)` celebration sweep/shockwave API!
+ */
+export class EndzoneLightFX {
+  readonly root = new Group();
+  private northMat: ShaderMaterial;
+  private southMat: ShaderMaterial;
+  private northBurst = 0;
+  private southBurst = 0;
+
+  constructor() {
+    const endDepth = FIELD.halfLength - FIELD.goal; // 10 yards (~8.5m)
+    const geo = new PlaneGeometry(FIELD.halfWidth * 2 - 0.2, endDepth - 0.12);
+
+    const makeMat = (baseColor: number, burstColor: number) =>
+      new ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uBurst: { value: 0 },
+          uBaseColor: { value: new Color(baseColor) },
+          uBurstColor: { value: new Color(burstColor) },
+        },
+        transparent: true,
+        depthWrite: false,
+        blending: AdditiveBlending,
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uBurst;
+          uniform vec3 uBaseColor;
+          uniform vec3 uBurstColor;
+          varying vec2 vUv;
+          void main() {
+            // 1. Restrained ambient diagonal sheen + crisp edge glow when idle
+            float sweep = smoothstep(0.68, 0.99, sin((vUv.x * 3.8 + vUv.y * 1.9) - uTime * 0.95));
+            float edgeX = smoothstep(0.42, 0.5, abs(vUv.x - 0.5));
+            float edgeY = smoothstep(0.38, 0.5, abs(vUv.y - 0.5));
+            float rim = max(edgeX, edgeY);
+            float breath = 0.75 + 0.25 * sin(uTime * 1.6);
+            float ambientAlpha = (rim * 0.17 + sweep * 0.09) * breath;
+
+            // 2. Reserved Touchdown Burst shockwave + rapid celebratory gold/team sweep
+            float d = length((vUv - vec2(0.5)) * vec2(1.4, 1.0));
+            float ringPos = (1.0 - uBurst) * 1.15;
+            float wave = smoothstep(0.14, 0.0, abs(d - ringPos)) * uBurst;
+            float flashSweep = smoothstep(0.35, 0.95, sin((vUv.x * 8.0 - vUv.y * 3.0) - uTime * 7.5)) * uBurst;
+            float burstAlpha = (wave * 0.65 + flashSweep * 0.32 + rim * uBurst * 0.38);
+
+            vec3 col = mix(uBaseColor, uBurstColor, clamp(uBurst * 0.85 + wave, 0.0, 1.0));
+            float alpha = clamp(ambientAlpha + burstAlpha, 0.0, 0.82);
+            if (alpha < 0.005) discard;
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+      });
+
+    this.northMat = makeMat(0x52c4ff, 0xffe45e);
+    this.southMat = makeMat(0xff925c, 0xffe45e);
+
+    const northMesh = new Mesh(geo, this.northMat);
+    northMesh.rotation.x = -Math.PI / 2;
+    northMesh.position.set(0, 0.056, -(FIELD.goal + endDepth * 0.5));
+    const southMesh = new Mesh(geo, this.southMat);
+    southMesh.rotation.x = -Math.PI / 2;
+    southMesh.position.set(0, 0.056, FIELD.goal + endDepth * 0.5);
+
+    this.root.add(northMesh, southMesh);
+  }
+
+  /** Reserved API for Touchdown celebration light-burst animation! */
+  triggerTouchdownBurst(side: EndzoneSide, burstHex?: string): void {
+    if (side === 'north') {
+      this.northBurst = 1;
+      if (burstHex) (this.northMat.uniforms.uBurstColor.value as Color).set(burstHex);
+    } else {
+      this.southBurst = 1;
+      if (burstHex) (this.southMat.uniforms.uBurstColor.value as Color).set(burstHex);
+    }
+  }
+
+  clear(): void {
+    this.northBurst = 0;
+    this.southBurst = 0;
+    this.northMat.uniforms.uBurst.value = 0;
+    this.southMat.uniforms.uBurst.value = 0;
+  }
+
+  update(dt: number, time: number): void {
+    this.northBurst = Math.max(0, this.northBurst - dt * 0.42);
+    this.southBurst = Math.max(0, this.southBurst - dt * 0.42);
+    this.northMat.uniforms.uTime.value = time;
+    this.southMat.uniforms.uTime.value = time;
+    this.northMat.uniforms.uBurst.value = this.northBurst;
+    this.southMat.uniforms.uBurst.value = this.southBurst;
+  }
+}
+
+interface FoamCubeBody {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  vrx: number;
+  vry: number;
+  scale: number;
+}
+
+/**
+ * Reserved Foam-Pit Dive Celebration VFX (`triggerFoamPitDive`):
+ * Launches 48 tumbling colorful 3D foam cubes when a player dives into the North or South foam pit!
+ */
+export class FoamPitSplash {
+  readonly root = new Group();
+  private readonly count = 48;
+  private mesh: InstancedMesh;
+  private bodies: FoamCubeBody[] = [];
+  private dummy = new Object3D();
+  private life = 0;
+  private readonly maxLife = 2.6;
+
+  constructor() {
+    const geo = new BoxGeometry(0.46, 0.46, 0.46);
+    const mat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.02 });
+    this.mesh = new InstancedMesh(geo, mat, this.count);
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+
+    const palette = [0x52e5ff, 0xffe66d, 0xff6b81, 0xc084fc, 0x4ade80, 0xf8fafc];
+    const tmpCol = new Color();
+    for (let i = 0; i < this.count; i++) {
+      tmpCol.setHex(palette[i % palette.length]);
+      this.mesh.setColorAt(i, tmpCol);
+      this.bodies.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, vrx: 0, vry: 0, scale: 1 });
+    }
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.root.add(this.mesh);
+  }
+
+  /** Reserved public trigger: fire when a touchdown scorer dives into the endzone exterior foam pit! */
+  triggerFoamPitDive(side: EndzoneSide, x = 0): void {
+    this.life = this.maxLife;
+    const pitZ = side === 'north' ? -(FIELD.halfLength + 2.2) : FIELD.halfLength + 2.2;
+    const clampedX = Math.max(-5.2, Math.min(5.2, x));
+    let seed = ((Math.abs(Math.floor(clampedX * 100)) + (side === 'north' ? 401 : 809)) ^ 0x9e3779b9) >>> 0;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+    for (let i = 0; i < this.count; i++) {
+      const b = this.bodies[i];
+      const angle = rnd() * Math.PI * 2;
+      const spd = 1.6 + rnd() * 4.4;
+      b.x = clampedX + (rnd() - 0.5) * 2.2;
+      b.y = 0.45 + rnd() * 0.4;
+      b.z = pitZ + (rnd() - 0.5) * 1.4;
+      b.vx = Math.cos(angle) * spd;
+      b.vy = 4.5 + rnd() * 5.2;
+      b.vz = Math.sin(angle) * spd * 0.85;
+      b.rx = rnd() * Math.PI;
+      b.ry = rnd() * Math.PI;
+      b.rz = rnd() * Math.PI;
+      b.vrx = (rnd() - 0.5) * 10;
+      b.vry = (rnd() - 0.5) * 10;
+      b.scale = 0.72 + rnd() * 0.52;
+    }
+    this.mesh.visible = true;
+  }
+
+  clear(): void {
+    this.life = 0;
+    this.mesh.visible = false;
+  }
+
+  update(dt: number): void {
+    if (this.life <= 0) return;
+    this.life = Math.max(0, this.life - dt);
+    if (this.life <= 0) {
+      this.mesh.visible = false;
+      return;
+    }
+    const fadeScale = Math.min(1, this.life / 0.55);
+    const drag = Math.exp(-dt * 1.3);
+    for (let i = 0; i < this.count; i++) {
+      const b = this.bodies[i];
+      b.vx *= drag;
+      b.vz *= drag;
+      b.vy -= 13.5 * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.z += b.vz * dt;
+      if (b.y < 0.32) {
+        b.y = 0.32;
+        b.vy = Math.abs(b.vy) > 1.2 ? -b.vy * 0.38 : 0;
+        b.vx *= 0.65;
+        b.vz *= 0.65;
+      }
+      b.rx += b.vrx * dt;
+      b.ry += b.vry * dt;
+      this.dummy.position.set(b.x, b.y, b.z);
+      this.dummy.rotation.set(b.rx, b.ry, b.rz);
+      this.dummy.scale.setScalar(b.scale * fadeScale);
+      this.dummy.updateMatrix();
+      this.mesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
