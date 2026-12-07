@@ -613,3 +613,73 @@ export class FoamPitSplash {
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
+
+interface DroppedFlagBody {
+  mesh: Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  vrx: number;
+  vrz: number;
+  settled: boolean;
+}
+
+/**
+ * Physical 3D dropped flag entities rendered on the turf at the exact `dropPosition`
+ * emitted by Codex's `pullFlag()` rule engine! Cleared cleanly on every new down.
+ */
+export class DroppedFlagsFX {
+  readonly root = new Group();
+  private items: DroppedFlagBody[] = [];
+  private geo = new BoxGeometry(0.08, 0.34, 0.015);
+
+  spawn(x: number, y: number, z: number, colorHex = 0xffcc46): void {
+    const mat = new MeshStandardMaterial({ color: colorHex, roughness: 0.72, side: DoubleSide });
+    const mesh = new Mesh(this.geo, mat);
+    mesh.position.set(x, Math.max(0.25, y), z);
+    mesh.rotation.set(0.3, Math.random() * Math.PI * 2, 0.2);
+    mesh.castShadow = true;
+    this.root.add(mesh);
+    const angle = Math.random() * Math.PI * 2;
+    this.items.push({
+      mesh,
+      vx: Math.cos(angle) * 1.15,
+      vy: 1.85,
+      vz: Math.sin(angle) * 1.15,
+      vrx: (Math.random() - 0.5) * 9,
+      vrz: (Math.random() - 0.5) * 9,
+      settled: false,
+    });
+  }
+
+  clear(): void {
+    for (const item of this.items) {
+      item.mesh.removeFromParent();
+      (item.mesh.material as MeshStandardMaterial).dispose();
+    }
+    this.items = [];
+  }
+
+  update(dt: number): void {
+    for (const item of this.items) {
+      if (item.settled) continue;
+      item.vy -= 9.8 * dt;
+      item.mesh.position.x += item.vx * dt;
+      item.mesh.position.y += item.vy * dt;
+      item.mesh.position.z += item.vz * dt;
+      item.mesh.rotation.x += item.vrx * dt;
+      item.mesh.rotation.z += item.vrz * dt;
+      if (item.mesh.position.y <= 0.068) {
+        item.mesh.position.y = 0.068;
+        item.mesh.rotation.x = Math.PI / 2;
+        item.mesh.rotation.z = 0;
+        item.settled = true;
+      }
+    }
+  }
+
+  dispose(): void {
+    this.clear();
+    this.geo.dispose();
+  }
+}

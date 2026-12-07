@@ -1675,3 +1675,63 @@
   .locker-bottom { bottom: 8px; gap: 8px; }
   .locker-btn { min-width: 96px; height: 34px; padding: 0 12px; font-size: 11px; }
 }
+
+/* Independent Left/Right Flag Status Icons & Fancy Cooldown Indicator (Wave 1 Codex Integration) */
+.flag-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+}
+.flag-pip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
+  background: #facc15;
+  color: #1b1230;
+  border: 2px solid #1b1230;
+  border-radius: 5px;
+  box-shadow: 2px 2px 0 #1b1230;
+  font-family: "Arial Black", Impact, sans-serif;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.4px;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.flag-pip.pulled {
+  opacity: 0;
+  transform: scale(0.45) translateY(8px);
+  pointer-events: none;
+}
+.control-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.control-info em {
+  font-style: normal;
+}
+.cd-meter {
+  display: inline-block;
+  width: 48px;
+  height: 7px;
+  background: rgba(255, 255, 255, 0.22);
+  border: 1.5px solid #1b1230;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.cd-meter[hidden] {
+  display: none;
+}
+.cd-meter i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #38bdf8, #b8ff3c);
+  transition: width 0.08s linear;
+}
+.locker-side-card {
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}

@@ -30,10 +30,13 @@ import { ActorView, loadActorAsset, type ActorAsset } from '../render/actors';
 import { loadFootball } from '../render/football';
 import { disposeTree } from '../render/resources';
 import { buildStreet } from '../render/street';
-import { EndzoneLightFX, EndzonePylons, FoamPitSplash, PassTrail, TouchdownCelebration, type EndzoneSide } from '../render/vfx';
+import { chooseAiUniform } from '../logic';
+import { installAutoFullscreen, registerGameServiceWorker } from '../../pwa-client';
+import { DroppedFlagsFX, EndzoneLightFX, EndzonePylons, FoamPitSplash, PassTrail, TouchdownCelebration, type EndzoneSide } from '../render/vfx';
 import {
   applyRosterLookChange,
   loadSavedRosterLooks,
+  OUTFIT_PRESETS,
   resetSavedRosterLooks,
   saveRosterLooks,
   type PlayerLook,
@@ -184,6 +187,9 @@ export class MatchGame {
   private tdVfx = new TouchdownCelebration();
   private endzoneFX = new EndzoneLightFX();
   private foamSplash = new FoamPitSplash();
+  private droppedFlagsFX = new DroppedFlagsFX();
+  private lastDroppedCount = 0;
+  private disposeFullscreen?: () => void;
   private asset?: ActorAsset;
   private actors: ActorView[] = [];
   private rosterLooks: PlayerLook[] = loadSavedRosterLooks();
@@ -268,9 +274,16 @@ export class MatchGame {
     Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 54, bottom: -54 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.035;
-    this.scene.add(sun, this.street.root, this.pylons.root, this.passTrail.root, this.tdVfx.root, this.endzoneFX.root, this.foamSplash.root);
+    this.scene.add(sun, this.street.root, this.pylons.root, this.passTrail.root, this.tdVfx.root, this.endzoneFX.root, this.foamSplash.root, this.droppedFlagsFX.root);
     this.street.root.scale.set(FIELD.halfWidth / 10, 1, FIELD.halfLength / 16.5);
     this.applyStadium(this.stadiumId);
+
+    // PWA mobile auto-fullscreen on first trusted gesture & service worker registration
+    this.disposeFullscreen = installAutoFullscreen(container);
+    if (typeof location !== 'undefined' && typeof navigator !== 'undefined') {
+      const base = new URL('./', location.href).href;
+      void registerGameServiceWorker(base, navigator).catch(() => {});
+    }
 
     // Bold double-layered LOS & First-Down lines (ink outer trim + glowing core so clearly legible from broadcast camera!)
     const boldLine = (coreColor: number, coreWidth: number, borderWidth: number) => {
@@ -409,6 +422,7 @@ export class MatchGame {
       saveRosterLooks(this.rosterLooks);
       if (teamOutfitChanged || result.teamOutfitChanged) {
         for (let i = 0; i < 5; i++) this.syncActorSlot(i);
+        this.applyAiContrastStyle();
       } else {
         this.syncActorSlot(slot);
       }
@@ -417,6 +431,7 @@ export class MatchGame {
     this.locker.onResetDefaults = () => {
       this.rosterLooks = resetSavedRosterLooks();
       for (let i = 0; i < 5; i++) this.syncActorSlot(i);
+      this.applyAiContrastStyle();
       this.budget();
       return this.rosterLooks;
     };
@@ -433,6 +448,8 @@ export class MatchGame {
       this.pylons.reset();
       this.passTrail.clear();
       this.tdVfx.clear();
+      this.droppedFlagsFX.clear();
+      this.lastDroppedCount = 0;
       this.charging = undefined;
       this.lastScoreTotal = 0;
       this.input.reset();
@@ -442,6 +459,8 @@ export class MatchGame {
       this.pylons.reset();
       this.passTrail.clear();
       this.tdVfx.clear();
+      this.droppedFlagsFX.clear();
+      this.lastDroppedCount = 0;
       this.charging = undefined;
       this.lastScoreTotal = 0;
       this.input.reset();
@@ -506,6 +525,7 @@ export class MatchGame {
         a.update(this.match.players[i], 0);
         if (i % 2 === 1) await new Promise((r) => setTimeout(r, 0));
       }
+      this.applyAiContrastStyle();
       this.storePrevious();
       this.rebuildRouteLines(this.match);
       this.budget();
@@ -695,6 +715,15 @@ export class MatchGame {
     }
   }
 
+  /** Applies Codex's contrast-checked AI uniform + greyish semi-transparent ghost look on players 5..9. */
+  private applyAiContrastStyle(): void {
+    const homeOutfit = OUTFIT_PRESETS[this.rosterLooks[0]?.outfit ?? 0] ?? OUTFIT_PRESETS[0];
+    const aiColors = chooseAiUniform({ primary: homeOutfit.jerseyBg, secondary: homeOutfit.accent });
+    for (let i = 5; i < 10; i++) {
+      this.actors[i]?.setAiGhostStyle(aiColors.primary, aiColors.secondary);
+    }
+  }
+
   private rebuildRouteLines(m: MatchSimulation): void {
     for (let i = 0; i < 4; i++) {
       updateRouteRibbon(this.routes[i], m.routeWaypoints(i + 1));
@@ -734,9 +763,23 @@ export class MatchGame {
         this.charging = undefined;
         this.pylons.reset();
         this.passTrail.clear();
-        for (const a of this.actors) a.reset();
+        this.droppedFlagsFX.clear();
+        this.lastDroppedCount = 0;
+        for (const a of this.actors) {
+          a.reset();
+          a.setFlagSides(true, true);
+        }
         this.lastOwner = null;
         this.rebuildRouteLines(m);
+      }
+
+      // Sync Codex's 2-flag state machine -> 3D dropped flags on turf + carrier's remaining L/R flags
+      while (this.lastDroppedCount < m.droppedFlags.length) {
+        const drop = m.droppedFlags[this.lastDroppedCount++];
+        this.droppedFlagsFX.spawn(drop.x, drop.y, drop.z, drop.side === 'left' ? 0xfacc15 : 0xf97316);
+      }
+      if (m.owner !== null) {
+        this.actors[m.owner]?.setFlagSides(m.carrierFlags.leftFlag, m.carrierFlags.rightFlag);
       }
 
       const scoreTotal = m.score.home + m.score.away;
@@ -814,6 +857,7 @@ export class MatchGame {
       this.tdVfx.update(dt, m.totalTime);
       this.endzoneFX.update(dt, m.totalTime);
       this.foamSplash.update(dt);
+      this.droppedFlagsFX.update(dt);
       for (const r of this.routes) r.mesh.visible = m.possession === 'home' && m.phase === 'ready';
       this.street.update(m.totalTime);
       if (this.capturePending) {
@@ -895,6 +939,8 @@ export class MatchGame {
         this.currentLook.lerp(this.look, 1 - Math.exp(-dt * 4.8));
         this.camera.lookAt(this.currentLook);
       }
+      // Sync field yardage numbers, endzone text & center logo 180° upright with camera azimuth!
+      this.street.setFlipped(Math.cos(this.cameraAzimuth) < 0);
       if (this.ready && this.actors.length === 10) this.drawMarkers();
       this.uiTime += dt;
       if (this.uiTime > 0.12) {
@@ -959,6 +1005,8 @@ export class MatchGame {
     cancelAnimationFrame(this.frame);
     this.abort.abort();
     this.capture.cancel();
+    this.disposeFullscreen?.();
+    this.droppedFlagsFX.dispose();
     this.input.dispose();
     this.worldMap.dispose();
     this.locker.dispose();

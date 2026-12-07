@@ -253,7 +253,14 @@ export class MatchHud {
     </div>
     <div class="match-stick left-stick" id="left-stick" role="application" aria-label="左摇杆：移动"><i></i><span><em></em></span></div>
     <div class="match-stick right-stick" id="right-stick" role="application" aria-label="右摇杆：滑动花式，点按开球"><i></i><span><em></em></span></div>
-    <div class="bottom-hud-dock"><span class="control-info" id="control-info"></span><div class="match-toast" id="match-toast" role="status">准备球场…</div></div>
+    <div class="bottom-hud-dock">
+      <div class="flag-status" id="flag-status" aria-label="持球人左右腰旗状态">
+        <span class="flag-pip" id="flag-left" title="左腰旗">⚑L</span>
+        <span class="flag-pip" id="flag-right" title="右腰旗">⚑R</span>
+      </div>
+      <span class="control-info" id="control-info"><em id="control-role">QB ★★★</em><span class="cd-meter" id="cd-meter" hidden><i id="cd-fill"></i></span></span>
+      <div class="match-toast" id="match-toast" role="status">准备球场…</div>
+    </div>
     <div class="portrait-gate"><div class="rotate-phone">↻</div><h2>转动屏幕，进入球场。</h2><p>FF-HUDDLE 圣诞特别版仅支持横屏游玩</p></div>
     <div class="loading" id="loading"><div class="load-emblem">${FF_LOGO_SVG}</div><div class="load-title">FF-HUDDLE</div><h2>圣诞特别版 · 街头开战</h2><p id="load-detail">准备比赛…</p><div class="loader"></div></div>
     <dialog id="match-dialog"><button class="close" aria-label="关闭">×</button><div id="match-panel"></div></dialog>`;
@@ -663,12 +670,35 @@ export class MatchHud {
         : m.rbIndex === m.controlled && m.rbTask === 'carrying'
           ? 'RB'
           : (['QB', 'C', 'X', 'Y', 'Z'][p.slot] ?? 'WR');
-    this.container.querySelector('#control-info')!.textContent = `${roleLabel} ${'★'.repeat(p.stars)}${p.cooldown > 0.05 ? ' · ' + p.cooldown.toFixed(1) + 's' : ''}`;
+    const fancyStatus = m.skillCooldowns.status('fancy');
+    const activeCd = Math.max(p.cooldown, fancyStatus.remaining);
+    const roleEl = this.container.querySelector('#control-role');
+    if (roleEl) {
+      roleEl.textContent = `${roleLabel} ${'★'.repeat(p.stars)}${activeCd > 0.05 ? ' · ' + activeCd.toFixed(1) + 's' : ''}`;
+    }
+    const cdMeter = this.container.querySelector<HTMLElement>('#cd-meter');
+    const cdFill = this.container.querySelector<HTMLElement>('#cd-fill');
+    if (cdMeter && cdFill) {
+      const cooling = activeCd > 0.05;
+      cdMeter.hidden = !cooling;
+      if (cooling) {
+        const pct = fancyStatus.remaining > 0 ? Math.round(fancyStatus.progress * 100) : Math.max(5, Math.min(100, Math.round((1 - activeCd / 2.2) * 100)));
+        cdFill.style.width = `${pct}%`;
+      }
+    }
+    // Independent Left/Right Flag UI icons (pulled side disappears; both pulled -> both disappear)
+    const flagLeft = this.container.querySelector<HTMLElement>('#flag-left');
+    const flagRight = this.container.querySelector<HTMLElement>('#flag-right');
+    if (flagLeft && flagRight) {
+      flagLeft.classList.toggle('pulled', !m.carrierFlags.leftFlag);
+      flagRight.classList.toggle('pulled', !m.carrierFlags.rightFlag);
+    }
     this.canvas.dataset.result = m.lastResult;
     this.canvas.dataset.phase = m.phase;
     this.canvas.dataset.owner = String(m.owner);
     this.canvas.dataset.possession = m.possession;
     this.canvas.dataset.controlled = String(m.controlled);
+    this.canvas.dataset.flags = `${m.carrierFlags.leftFlag ? 'L' : '-'}${m.carrierFlags.rightFlag ? 'R' : '-'}`;
   }
 
   dispose(): void {
