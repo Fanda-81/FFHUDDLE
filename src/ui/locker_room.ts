@@ -22,7 +22,6 @@ import { getStadiumMeta, type StadiumId } from './stadiums';
 import {
   applyRosterLookChange,
   BOTTOM_STYLES,
-  FACE_PRESETS,
   GLOVE_STYLES,
   HAIR_COLORS,
   hairStylesForGender,
@@ -34,7 +33,7 @@ import {
   type PlayerLook,
 } from '../render/wardrobe';
 
-const SLOT_TITLES = ['QB / LB', 'C / CB1', 'X / CB2', 'Y / SS', 'Z / FS'] as const;
+const SLOT_TITLES = ['QB', 'C', 'X', 'Y', 'Z', 'LB', 'CB1', 'CB2', 'SS', 'FS'] as const;
 
 const ARROW_LEFT_SVG = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M29 6L9 20L29 34L24 20Z" fill="currentColor" stroke="#1b1230" stroke-width="4" stroke-linejoin="round"/></svg>`;
 const ARROW_RIGHT_SVG = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M11 6L31 20L11 34L16 20Z" fill="currentColor" stroke="#1b1230" stroke-width="4" stroke-linejoin="round"/></svg>`;
@@ -94,19 +93,12 @@ export class LockerRoomOverlay {
       <div class="locker-top">
         <span class="locker-stadium-pill" id="locker-stadium-pill">圣诞特别场</span>
         <div class="locker-roster" id="locker-roster">
-          ${SLOT_TITLES.map((t, i) => `<button type="button" data-slot="${i}" class="${i === 0 ? 'active' : ''}">${t}</button>`).join('')}
+          ${SLOT_TITLES.map((t, i) => `${i === 5 ? '<span class="roster-sep" aria-hidden="true"></span>' : ''}<button type="button" data-slot="${i}" class="${i === 0 ? 'active' : ''}">${t}</button>`).join('')}
         </div>
         <div class="locker-gender" id="locker-gender">
           <button type="button" data-gender="male" class="active">男球员</button>
           <button type="button" data-gender="female">女球员</button>
         </div>
-        <label class="locker-stars">星级
-          <select id="locker-stars-select">
-            <option value="1">1★ 基础</option>
-            <option value="2">2★ 进阶</option>
-            <option value="3" selected>3★ 花式</option>
-          </select>
-        </label>
       </div>
       <div class="locker-stage-ui">
         ${[0, 1, 2, 3]
@@ -122,6 +114,17 @@ export class LockerRoomOverlay {
       </div>
       <aside class="locker-side-card" aria-label="队服颜色与配饰设置">
         <div class="side-block">
+          <div class="side-head"><b>比赛用球</b><span class="badge-solo">夜场可选荧光</span></div>
+          <div class="stepper-row">
+            <button type="button" class="mini-step" data-field="ball" data-dir="-1" aria-label="上一款比赛用球">◀</button>
+            <span class="step-val" id="locker-ball-val"></span>
+            <button type="button" class="mini-step" data-field="ball" data-dir="1" aria-label="下一款比赛用球">▶</button>
+          </div>
+          <div class="swatch-grid ball-grid" id="locker-ball-swatches">
+            ${BALL_STYLES.map((s) => `<button type="button" class="dot-swatch" data-ball="${s.id}" title="${s.label}" style="background:${s.color}"></button>`).join('')}
+          </div>
+        </div>
+        <div class="side-block">
           <div class="side-head"><b>球衣套装</b><span class="badge-team">全队同步</span></div>
           <div class="stepper-row">
             <button type="button" class="mini-step" data-field="outfit" data-dir="-1" aria-label="上一套球衣">◀</button>
@@ -131,7 +134,7 @@ export class LockerRoomOverlay {
           <div class="swatch-grid" id="locker-outfit-swatches">
             ${OUTFIT_PRESETS.map(
               (o, i) =>
-                `<button type="button" class="dot-swatch ${o.kind !== 'custom' ? 'orig-badge' : ''}" data-outfit="${i}" title="${o.name}" style="background:${o.accent}">${o.kind === 'original_flames' ? 'F' : o.kind === 'original_lug' ? 'L' : o.kind === 'team_kit_a' ? 'A' : o.kind === 'team_kit_b' ? 'B' : ''}</button>`,
+                `<button type="button" class="dot-swatch orig-badge" data-outfit="${i}" title="${o.name}" style="background:${o.accent}">${o.kind === 'original_flames' ? 'F' : o.kind === 'original_lug' ? 'L' : o.kind === 'nova' ? 'N' : ''}</button>`,
             ).join('')}
           </div>
         </div>
@@ -162,19 +165,17 @@ export class LockerRoomOverlay {
           </div>
         </div>
         <div class="side-block">
-          <div class="side-head"><b>脸型</b><span class="badge-solo">9 款</span></div>
-          <div class="stepper-row">
-            <button type="button" class="mini-step" data-field="face" data-dir="-1" aria-label="上一款脸型">◀</button>
-            <span class="step-val" id="locker-face-val"></span>
-            <button type="button" class="mini-step" data-field="face" data-dir="1" aria-label="下一款脸型">▶</button>
-          </div>
-        </div>
-        <div class="side-block">
           <div class="side-head"><b>头部配件</b><span class="badge-solo">防撞头套</span></div>
           <div class="stepper-row">
             <button type="button" class="mini-step" data-field="headgear" data-dir="-1" aria-label="上一款头套">◀</button>
             <span class="step-val" id="locker-headgear-val"></span>
             <button type="button" class="mini-step" data-field="headgear" data-dir="1" aria-label="下一款头套">▶</button>
+          </div>
+          <div class="swatch-grid headgear-grid" id="locker-headgear-swatches">
+            ${HEADGEAR_STYLES.map(
+              (h, i) =>
+                `<button type="button" class="dot-swatch ${i === 0 ? 'none-swatch' : ''}" data-headgear="${i}" title="${h.name}" style="background:${i === 0 ? '#f1f5f9' : h.swatch}">${i === 0 ? '×' : ''}</button>`,
+            ).join('')}
           </div>
         </div>
       </aside>
@@ -194,14 +195,6 @@ export class LockerRoomOverlay {
       </div>
     `;
     parent.appendChild(this.root);
-    const block=document.createElement('label');block.className='side-block';
-    block.textContent='比赛用球 · 夜场可选荧光 ';
-    const ballSelect=document.createElement('select');
-    ballSelect.id='locker-ball-style';
-    for(const style of BALL_STYLES){const opt=document.createElement('option');opt.value=style.id;opt.textContent=style.label;ballSelect.append(opt);}
-    block.append(ballSelect);this.root.querySelector('.locker-side-card')!.prepend(block);
-    ballSelect.value=getBallStyle();
-    ballSelect.addEventListener('change',()=>setBallStyle(ballSelect.value as Parameters<typeof setBallStyle>[0]),{signal:this.abort.signal});
     this.bgCanvas = this.root.querySelector<HTMLCanvasElement>('#locker-bg-canvas')!;
     this.canvas = this.root.querySelector<HTMLCanvasElement>('#locker-canvas')!;
     this.bindEvents();
@@ -272,6 +265,29 @@ export class LockerRoomOverlay {
         { signal },
       ),
     );
+    this.root.querySelectorAll<HTMLButtonElement>('[data-ball]').forEach((btn) =>
+      btn.addEventListener(
+        'click',
+        () => {
+          const id = btn.dataset.ball as Parameters<typeof setBallStyle>[0];
+          setBallStyle(id);
+          this.syncUI();
+        },
+        { signal },
+      ),
+    );
+    this.root.querySelectorAll<HTMLButtonElement>('[data-headgear]').forEach((btn) =>
+      btn.addEventListener(
+        'click',
+        () => {
+          const look = this.looks[this.selectedSlot];
+          if (!look) return;
+          look.headgear = Number(btn.dataset.headgear);
+          this.commitCurrent(false);
+        },
+        { signal },
+      ),
+    );
     this.root.querySelectorAll<HTMLButtonElement>('[data-haircolor]').forEach((btn) =>
       btn.addEventListener(
         'click',
@@ -308,11 +324,6 @@ export class LockerRoomOverlay {
     );
     this.root.querySelector('#locker-reset')!.addEventListener('click', () => this.resetAllDefaults(), { signal });
     this.root.querySelector('#locker-done')!.addEventListener('click', () => this.close(), { signal });
-    this.root.querySelector<HTMLSelectElement>('#locker-stars-select')!.addEventListener(
-      'change',
-      (e) => this.onStarsChange(Number((e.target as HTMLSelectElement).value) as 1 | 2 | 3),
-      { signal },
-    );
 
     // Drag anywhere on the lavender stage to rotate the 3D character 360°
     this.canvas.addEventListener(
@@ -488,6 +499,13 @@ export class LockerRoomOverlay {
   }
 
   private stepSideField(field: string, dir: number): void {
+    if (field === 'ball') {
+      const idx = Math.max(0, BALL_STYLES.findIndex((s) => s.id === getBallStyle()));
+      const next = BALL_STYLES[(idx + dir + BALL_STYLES.length) % BALL_STYLES.length];
+      setBallStyle(next.id);
+      this.syncUI();
+      return;
+    }
     const look = this.looks[this.selectedSlot];
     if (!look) return;
     let outfitChanged = false;
@@ -498,8 +516,6 @@ export class LockerRoomOverlay {
       look.number = (look.number + dir + 100) % 100;
     } else if (field === 'glove') {
       look.gloveStyle = (look.gloveStyle + dir + GLOVE_STYLES.length) % GLOVE_STYLES.length;
-    } else if (field === 'face') {
-      look.face = ((look.face ?? 0) + dir + FACE_PRESETS.length) % FACE_PRESETS.length;
     } else if (field === 'headgear') {
       look.headgear = ((look.headgear ?? 0) + dir + HEADGEAR_STYLES.length) % HEADGEAR_STYLES.length;
     }
@@ -516,16 +532,16 @@ export class LockerRoomOverlay {
     look.bottomStyle = BOTTOM_STYLES[Math.floor(Math.random() * BOTTOM_STYLES.length)].id;
     look.shoeStyle = Math.floor(Math.random() * SHOE_STYLES.length);
     look.gloveStyle = Math.floor(Math.random() * GLOVE_STYLES.length);
-    look.face = Math.floor(Math.random() * FACE_PRESETS.length);
-    look.headgear = Math.random() < 0.35 ? Math.floor(Math.random() * HEADGEAR_STYLES.length) : 0;
+    look.face = 0;
+    look.headgear = Math.random() < 0.4 ? Math.floor(Math.random() * HEADGEAR_STYLES.length) : 0;
     look.number = Math.floor(Math.random() * 100);
-    // Keep team jersey color consistent across teammates unless explicitly changed via 球衣套装!
+    // Never randomize team jersey outfit — only textured jerseys chosen explicitly!
     this.commitCurrent(false);
   }
 
   private resetAllDefaults(): void {
     const fresh = this.onResetDefaults();
-    if (fresh.length === 5) {
+    if (fresh.length === SLOT_TITLES.length) {
       this.looks = fresh.map((l) => ({ ...l }));
     }
     this.syncUI();
@@ -561,15 +577,17 @@ export class LockerRoomOverlay {
     const bottom = BOTTOM_STYLES.find((b) => b.id === look.bottomStyle) ?? BOTTOM_STYLES[0];
     const shoe = SHOE_STYLES[look.shoeStyle % SHOE_STYLES.length] ?? SHOE_STYLES[0];
     const glove = GLOVE_STYLES[look.gloveStyle % GLOVE_STYLES.length] ?? GLOVE_STYLES[0];
-    const face = FACE_PRESETS[(look.face ?? 0) % FACE_PRESETS.length] ?? FACE_PRESETS[0];
     const headgear = HEADGEAR_STYLES[(look.headgear ?? 0) % HEADGEAR_STYLES.length] ?? HEADGEAR_STYLES[0];
     const outfit = OUTFIT_PRESETS[look.outfit % OUTFIT_PRESETS.length] ?? OUTFIT_PRESETS[0];
+    const ballId = getBallStyle();
+    const ballStyle = BALL_STYLES.find((s) => s.id === ballId) ?? BALL_STYLES[0];
 
     this.root.querySelector('#locker-tag-0')!.innerHTML = `<em>发型</em> <b>${hair.label}</b>`;
     this.root.querySelector('#locker-tag-1')!.innerHTML = `<em>上衣</em> <b>${top.label}</b>`;
     this.root.querySelector('#locker-tag-2')!.innerHTML = `<em>下装</em> <b>${bottom.label}</b>`;
     this.root.querySelector('#locker-tag-3')!.innerHTML = `<em>球鞋</em> <i class="swatch" style="background:${shoe.accent}"></i><b>${shoe.name}</b>`;
 
+    this.root.querySelector('#locker-ball-val')!.textContent = ballStyle.label;
     this.root.querySelector('#locker-outfit-val')!.textContent = outfit.name;
     const nameInput = this.root.querySelector<HTMLInputElement>('#locker-name-input');
     if (nameInput && document.activeElement !== nameInput) {
@@ -578,21 +596,26 @@ export class LockerRoomOverlay {
     this.root.querySelector('#locker-number-val')!.textContent = `#${look.number}`;
     this.root.querySelector('#locker-haircolor-name')!.textContent = color.name;
     this.root.querySelector('#locker-glove-val')!.textContent = glove.name;
-    this.root.querySelector('#locker-face-val')!.textContent = face.name;
     this.root.querySelector('#locker-headgear-val')!.textContent = headgear.name;
 
+    this.root.querySelectorAll<HTMLButtonElement>('[data-ball]').forEach((b) =>
+      b.classList.toggle('active', b.dataset.ball === ballId),
+    );
     this.root.querySelectorAll<HTMLButtonElement>('[data-outfit]').forEach((b) =>
       b.classList.toggle('active', Number(b.dataset.outfit) === look.outfit),
     );
     this.root.querySelectorAll<HTMLButtonElement>('[data-haircolor]').forEach((b) =>
       b.classList.toggle('active', Number(b.dataset.haircolor) === look.hairColor),
     );
+    this.root.querySelectorAll<HTMLButtonElement>('[data-headgear]').forEach((b) =>
+      b.classList.toggle('active', Number(b.dataset.headgear) === (look.headgear ?? 0)),
+    );
   }
 
   open(asset: ActorAsset, looks: PlayerLook[], initialSlot = 0): void {
     this.asset = asset;
     this.looks = looks.map((l) => ({ ...l }));
-    this.selectedSlot = Math.max(0, Math.min(4, initialSlot));
+    this.selectedSlot = Math.max(0, Math.min(SLOT_TITLES.length - 1, initialSlot));
     this.yaw = 0.08;
     this.visible = true;
     this.root.hidden = false;

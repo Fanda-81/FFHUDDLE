@@ -46,7 +46,6 @@ import {
   createDefaultRosters,
   MatchStats,
   PlayerNames,
-  quaternionFromYaw,
   ReplayCameraController,
   ReplayPlayer,
   ReplayRecorder,
@@ -56,7 +55,6 @@ import {
   type ReplayCameraInput,
   type ReplayClip,
   type ReplaySample,
-  type ReplaySnapshot,
   type ReplayView,
 } from '../logic';
 import { OFFENSE_SLOTS } from '../core/playbook';
@@ -241,7 +239,6 @@ export class MatchGame {
   private replayPlayer = new ReplayPlayer();
   private replayCamera = new ReplayCameraController({ sideline: 1, transitionSeconds: 0.65 });
   private lastHighlight?: { clip: ReplayClip; idToIndex: Map<string, number>; attackDirection: 1 | -1 };
-  private lastReplayRecordTime = -1;
   private replayActive = false;
   private savedLiveCamera?: { pos: Vector3; look: Vector3; fov: number };
   private asset?: ActorAsset;
@@ -662,24 +659,31 @@ export class MatchGame {
       this.charging = undefined;
       this.accumulator = 0;
       this.capture.cancel();
-      this.locker.open(this.asset, this.rosterLooks, Math.min(4, this.match.controlled));
+      const offset = this.activeRosterOffset();
+      this.locker.open(this.asset, this.rosterLooks, offset + Math.min(4, this.match.controlled));
     };
 
     // Real-time sync from 3D Locker Room straight onto the live match pitch players!
-    // Team outfit color syncs across all 5 home players; hair/style/accessories/number stay independent per player!
+    // Team outfit syncs across all 10 home players; hair/style/accessories/number stay independent per position!
     this.locker.onChange = (slot, look, teamOutfitChanged) => {
       const result = applyRosterLookChange(this.rosterLooks, slot, look);
       saveRosterLooks(this.rosterLooks);
       if (teamOutfitChanged || result.teamOutfitChanged) {
-        for (let i = 0; i < 5; i++) this.syncActorSlot(i);
+        this.syncActiveHomeUnit();
         this.applyAiContrastStyle();
       } else {
-        this.syncActorSlot(slot);
+        const offset = this.activeRosterOffset();
+        if (slot >= offset && slot < offset + 5) {
+          this.syncActorSlot(slot - offset, slot);
+        }
       }
       this.budget();
     };
     this.locker.getPlayerName = (slot) => {
-      const id = `home-O-${OFFENSE_SLOTS[slot] ?? 'QB'}`;
+      const id =
+        slot < 5
+          ? `home-O-${OFFENSE_SLOTS[slot] ?? 'QB'}`
+          : `home-D-${DEF_SLOT_BY_INDEX[slot - 5] ?? 'LB'}`;
       try {
         return this.playerNames.get(id).name;
       } catch {
@@ -687,24 +691,25 @@ export class MatchGame {
       }
     };
     this.locker.onRename = (slot, name) => {
-      const offId = `home-O-${OFFENSE_SLOTS[slot] ?? 'QB'}`;
-      const defId = `home-D-${DEF_SLOT_BY_INDEX[slot] ?? 'LB'}`;
+      const id =
+        slot < 5
+          ? `home-O-${OFFENSE_SLOTS[slot] ?? 'QB'}`
+          : `home-D-${DEF_SLOT_BY_INDEX[slot - 5] ?? 'LB'}`;
       try {
-        this.playerNames.rename(offId, name);
-        this.playerNames.rename(defId, name);
+        this.playerNames.rename(id, name);
       } catch {
         // Invalid/empty name rejected cleanly by PlayerNames
       }
     };
     this.locker.onResetDefaults = () => {
       this.rosterLooks = resetSavedRosterLooks();
-      for (let i = 0; i < 5; i++) this.syncActorSlot(i);
+      this.syncActiveHomeUnit();
       this.applyAiContrastStyle();
       this.budget();
       return this.rosterLooks;
     };
-    this.locker.onStarsChange = (stars) => {
-      if (this.match) for (const p of this.match.players) if (p.team === 'home') p.stars = stars;
+    this.locker.onStarsChange = () => {
+      if (this.match) for (const p of this.match.players) if (p.team === 'home') p.stars = 3;
     };
     this.locker.onClose = () => {
       this.hud.paused = false;
@@ -714,6 +719,7 @@ export class MatchGame {
     this.hud.onReset = () => {
       this.resetMatchTrackers();
       this.match?.restart();
+      this.syncActiveHomeUnit();
       this.pylons.reset();
       this.passTrail.clear();
       this.tdVfx.clear();
@@ -726,6 +732,7 @@ export class MatchGame {
     this.hud.onSide = () => {
       this.resetMatchTrackers();
       this.match?.restart('away');
+      this.syncActiveHomeUnit();
       this.pylons.reset();
       this.passTrail.clear();
       this.tdVfx.clear();
@@ -801,11 +808,13 @@ export class MatchGame {
         else this.sfx.trigger(effect, gender);
       };
       if (new URLSearchParams(location.search).get('side') === 'defense') this.match.restart('away');
+      const homeOffset = this.activeRosterOffset();
       for (let i = 0; i < 10; i++) {
         if (this.disposed) return;
-        const gender = i < 5 ? this.rosterLooks[i].gender : i === 7 || i === 9 ? 'female' : 'male';
+        const homeLook = i < 5 ? this.rosterLooks[homeOffset + i] : undefined;
+        const gender = homeLook ? homeLook.gender : i === 7 || i === 9 ? 'female' : 'male';
         const a = new ActorView(asset, i < 5 ? 0x35e4ff : 0xff5a8a, i / 10, 0.0085, gender);
-        if (i < 5 && this.rosterLooks[i]) a.applyLook(this.rosterLooks[i]);
+        if (homeLook) a.applyLook(homeLook);
         else a.setTeam('away');
         this.actors.push(a);
         this.scene.add(a.root);
@@ -988,18 +997,29 @@ export class MatchGame {
     }
   }
 
-  private syncActorSlot(slot: number): void {
-    const look = this.rosterLooks[slot];
-    const current = this.actors[slot];
+  private activeRosterOffset(): number {
+    return this.match?.possession === 'away' ? 5 : 0;
+  }
+
+  private syncActiveHomeUnit(): void {
+    const offset = this.activeRosterOffset();
+    for (let i = 0; i < 5; i++) {
+      this.syncActorSlot(i, offset + i);
+    }
+  }
+
+  private syncActorSlot(actorIndex: number, lookSlot = this.activeRosterOffset() + actorIndex): void {
+    const look = this.rosterLooks[lookSlot];
+    const current = this.actors[actorIndex];
     if (!look || !current || !this.asset) return;
     if (current.gender !== look.gender) {
       this.scene.remove(current.root);
       current.dispose();
-      const next = new ActorView(this.asset, 0x35e4ff, slot / 10, 0.0085, look.gender);
+      const next = new ActorView(this.asset, 0x35e4ff, actorIndex / 10, 0.0085, look.gender);
       next.applyLook(look);
-      this.actors[slot] = next;
+      this.actors[actorIndex] = next;
       this.scene.add(next.root);
-      if (this.match) next.update(this.match.players[slot], 0);
+      if (this.match) next.update(this.match.players[actorIndex], 0);
     } else {
       current.applyLook(look);
     }
@@ -1126,10 +1146,8 @@ export class MatchGame {
       if (scoreTotal > this.lastScoreTotal) {
         const scorer = m.players[m.owner ?? m.controlled];
         const endSide: EndzoneSide = scorer.position.z < 0 ? 'north' : 'south';
-        this.tdVfx.burst(scorer.position.x, scorer.position.z);
+        // Fireworks (tdVfx.burst), foam-pit explosion (foamSplash), and instant replay disabled per user spec
         this.triggerEndzoneTouchdownFX(endSide);
-        this.triggerFoamPitCelebration(endSide, scorer.position.x);
-        this.freezeCurrentHighlight(m, 'touchdown', `play${m.playSerial}:td:${scoreTotal}`);
       }
       this.lastScoreTotal = scoreTotal;
 
@@ -1201,14 +1219,7 @@ export class MatchGame {
       this.foamSplash.update(dt);
       this.droppedFlagsFX.update(dt);
 
-      // Record bounded 30Hz replay snapshot after authoritative pose & ball update
-      this.recordReplaySnapshot(m);
-      if (scoreTotal > 0 && scoreTotal === this.lastScoreTotal && this.replayRecorder.size > 0 && !this.lastHighlight) {
-        // Fallback highlight capture if not frozen yet
-      }
-      if (this.replayRecorder.size >= 15) {
-        this.hud.setReplayAvailable(true);
-      }
+      // Replay mechanism disabled
       for (const r of this.routes) r.mesh.visible = m.possession === 'home' && m.phase === 'ready';
       this.street.update(m.totalTime);
       if (this.capturePending) {
@@ -1254,6 +1265,8 @@ export class MatchGame {
         if (m.possession !== this.lastPossession) {
           this.lastPossession = m.possession;
           this.possessionGlide = 1;
+          this.syncActiveHomeUnit();
+          this.budget();
         }
 
         if (this.cameraOrbitT < 1) {
@@ -1333,26 +1346,28 @@ export class MatchGame {
   }
 
   private createSessionPlayerNames(): PlayerNames {
-    const homeDefaults = ['林锋', '陈浩', '苏瑶', '周扬', '林雪'];
-    const awayDefaults = ['雷克', '阿杰', '莉娜', '凯文', '艾米'];
+    const homeOffDefaults = ['林锋', '陈浩', '苏瑶', '周扬', '林雪'];
+    const homeDefDefaults = ['陆沉', '顾野', '沈晴', '陆川', '唐糖'];
+    const awayOffDefaults = ['雷克', '阿杰', '莉娜', '凯文', '艾米'];
+    const awayDefDefaults = ['布莱克', '马库斯', '佐伊', '德文', '艾娃'];
     const rosters = createDefaultRosters();
     const identities: PlayerIdentity[] = [];
-    const addUnit = (team: 'home' | 'away', unit: readonly { id: string }[], names: string[]) => {
+    const addUnit = (team: 'home' | 'away', unit: readonly { id: string }[], names: string[], lookOffset: number) => {
       unit.forEach((slotObj, i) => {
-        const look = team === 'home' ? this.rosterLooks[i] : undefined;
+        const look = team === 'home' ? this.rosterLooks[lookOffset + i] : undefined;
         identities.push({
           id: slotObj.id,
-          name: names[i] ?? `${team === 'home' ? '主队' : '客队'}${i + 1}`,
+          name: names[i] ?? `${team === 'home' ? '主队' : '客队'}${lookOffset + i + 1}`,
           number: look ? look.number : 10 + i * 7,
           gender: look ? look.gender : i === 2 || i === 4 ? 'female' : 'male',
           team,
         });
       });
     };
-    addUnit('home', rosters.home.offense, homeDefaults);
-    addUnit('home', rosters.home.defense, homeDefaults);
-    addUnit('away', rosters.away.offense, awayDefaults);
-    addUnit('away', rosters.away.defense, awayDefaults);
+    addUnit('home', rosters.home.offense, homeOffDefaults, 0);
+    addUnit('home', rosters.home.defense, homeDefDefaults, 5);
+    addUnit('away', rosters.away.offense, awayOffDefaults, 0);
+    addUnit('away', rosters.away.defense, awayDefDefaults, 5);
     return new PlayerNames(identities);
   }
 
@@ -1363,59 +1378,8 @@ export class MatchGame {
     this.matchStats = new MatchStats(this.playerNames, this.announcementBus);
     this.replayRecorder.clear();
     this.lastHighlight = undefined;
-    this.lastReplayRecordTime = -1;
     this.hud.setReplayAvailable(false);
     this.sfx.stopAll();
-  }
-
-  private recordReplaySnapshot(m: MatchSimulation): void {
-    if (m.totalTime <= this.lastReplayRecordTime + 0.0005 || this.actors.length < 10) return;
-    const players = m.players.map((p, i) => ({
-      id: m.stablePlayerId(i),
-      position: { x: p.position.x, y: 0, z: p.position.z },
-      rotation: quaternionFromYaw(p.yaw),
-      motion: this.actors[i].clip || 'idle',
-      animationTime: Math.max(0, this.actors[i].clipTime || 0),
-      actionSerial: p.actionSerial,
-      leftFlag: i === m.owner ? m.carrierFlags.leftFlag : true,
-      rightFlag: i === m.owner ? m.carrierFlags.rightFlag : true,
-    }));
-    const ballPos = this.ball
-      ? { x: this.ball.position.x, y: this.ball.position.y, z: this.ball.position.z }
-      : { x: m.ball.x, y: m.ball.y, z: m.ball.z };
-    const ballQuat = this.ball
-      ? { x: this.ball.quaternion.x, y: this.ball.quaternion.y, z: this.ball.quaternion.z, w: this.ball.quaternion.w }
-      : { x: 0, y: 0, z: 0, w: 1 };
-    const snapshot: ReplaySnapshot = {
-      segmentId: `play-${m.playSerial}`,
-      players,
-      ball: {
-        position: ballPos,
-        rotation: ballQuat,
-        ...(m.owner !== null ? { ownerId: m.stablePlayerId(m.owner) } : {}),
-      },
-    };
-    try {
-      this.replayRecorder.record(m.totalTime, snapshot);
-      this.lastReplayRecordTime = m.totalTime;
-    } catch {
-      // Ignore non-monotonic timestamp edge cases
-    }
-  }
-
-  private freezeCurrentHighlight(m: MatchSimulation, reason: 'touchdown' | 'custom', eventId: string): boolean {
-    if (this.replayRecorder.size === 0) return false;
-    try {
-      const clip = this.replayRecorder.freezeHighlight({ eventId, reason }, Math.min(8, this.replayRecorder.seconds));
-      const idToIndex = new Map<string, number>();
-      for (let i = 0; i < 10; i++) idToIndex.set(m.stablePlayerId(i), i);
-      this.lastHighlight = { clip, idToIndex, attackDirection: m.direction(m.possession) as 1 | -1 };
-      this.replayRecorder.resume();
-      this.hud.setReplayAvailable(true);
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   private buildReplayCameraInput(frame: ReplaySample): ReplayCameraInput {
@@ -1453,39 +1417,7 @@ export class MatchGame {
   }
 
   private enterReplay(): void {
-    if (!this.match || this.replayActive) return;
-    if (!this.lastHighlight) {
-      this.recordReplaySnapshot(this.match);
-      const ok = this.freezeCurrentHighlight(this.match, 'custom', `play${this.match.playSerial}:instant:${Date.now()}`);
-      if (!ok) {
-        this.hud.flashToast('暂无可回放片段');
-        return;
-      }
-    }
-    this.savedLiveCamera = {
-      pos: this.camera.position.clone(),
-      look: this.currentLook.clone(),
-      fov: this.camera.fov,
-    };
-    this.input.reset();
-    this.charging = undefined;
-    this.accumulator = 0;
-    this.ctx.clearRect(0, 0, innerWidth, innerHeight);
-    for (const r of this.routes) r.mesh.visible = false;
-    this.landingRing.visible = false;
-    this.ballShadow.visible = false;
-
-    this.replayPlayer.load(this.lastHighlight!.clip);
-    this.replayPlayer.setSpeed(0.5);
-    this.replayPlayer.play();
-    const firstFrame = this.replayPlayer.sample();
-    this.applyReplayFrame(firstFrame);
-    this.replayCamera.switchView('broadcast');
-    this.replayCamera.reset(this.buildReplayCameraInput(firstFrame));
-
-    this.replayActive = true;
-    this.hud.setReplayOpen(true);
-    this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+    // Replay mechanism disabled
   }
 
   private exitReplay(): void {

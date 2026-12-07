@@ -111,39 +111,45 @@ export const FACE_PRESETS = [
   { id: 'face_08', name: '脸型 08 · 深邃', textureUrl: '/assets/faces/face_08.png', toneTint: '#cca387' },
 ] as const;
 
-/** Flag-football open-top protective headband (保护头带 / 防撞头套) options. */
+/** Flag-football open-top protective headband (防撞头套) multi-color options. */
 export const HEADGEAR_STYLES = [
-  { id: 'none', name: '无头套', shellColor: null as string | null, trimColor: '#eef1f5', strapColor: '#1a1e26' },
-  { id: 'halo_classic', name: '保护头带 · 经典黑白', shellColor: '#14171d', trimColor: '#eef1f5', strapColor: '#1d222b' },
-  { id: 'halo_stealth', name: '保护头带 · 暗黑极光', shellColor: '#14171d', trimColor: '#38bdf8', strapColor: '#0f172a' },
-  { id: 'halo_crimson', name: '保护头带 · 烈焰红黑', shellColor: '#16181f', trimColor: '#ef4444', strapColor: '#1f2937' },
-  { id: 'halo_navy', name: '保护头带 · 藏青雪白', shellColor: '#172554', trimColor: '#f8fafc', strapColor: '#0f172a' },
+  { id: 'none', name: '无头套', shellColor: null as string | null, trimColor: '#eef1f5', strapColor: '#1a1e26', swatch: 'transparent' },
+  { id: 'halo_classic', name: '经典黑白', shellColor: '#14171d', trimColor: '#eef1f5', strapColor: '#1d222b', swatch: '#eef1f5' },
+  { id: 'halo_crimson', name: '烈焰红黑', shellColor: '#16181f', trimColor: '#ef4444', strapColor: '#991b1b', swatch: '#ef4444' },
+  { id: 'halo_stealth', name: '极光冰蓝', shellColor: '#10192b', trimColor: '#38bdf8', strapColor: '#0284c7', swatch: '#38bdf8' },
+  { id: 'halo_neon', name: '荧光绿黑', shellColor: '#141c14', trimColor: '#a3e635', strapColor: '#3f6212', swatch: '#a3e635' },
+  { id: 'halo_gold', name: '冠军黑金', shellColor: '#171412', trimColor: '#facc15', strapColor: '#854d0e', swatch: '#facc15' },
+  { id: 'halo_violet', name: '电光紫黑', shellColor: '#1a122b', trimColor: '#c084fc', strapColor: '#6b21a8', swatch: '#c084fc' },
+  { id: 'halo_pink', name: '樱花粉白', shellColor: '#fdf2f8', trimColor: '#f472b6', strapColor: '#db2777', swatch: '#f472b6' },
+  { id: 'halo_navy', name: '藏青雪白', shellColor: '#172554', trimColor: '#f8fafc', strapColor: '#0f172a', swatch: '#1e3a8a' },
 ] as const;
 
-/** 6 styled cleat options + original baked model shoes (with reserved custom texture slots). */
+/** 6 styled cleat options + classic baked model shoes (with reserved custom texture slots). */
 export const SHOE_STYLES = [
-  { id: 'original', name: '原版球鞋', tint: null as string | null, accent: '#e2e8f0', textureUrl: null as string | null },
-  { id: 'cleat_01', name: '球鞋 01 · 烈焰红白', tint: '#e11d48', accent: '#e11d48', textureUrl: '/assets/shoes/shoe_01.png' },
-  { id: 'cleat_02', name: '球鞋 02 · 极光冰蓝', tint: '#2563eb', accent: '#38bdf8', textureUrl: '/assets/shoes/shoe_02.png' },
-  { id: 'cleat_03', name: '球鞋 03 · 暗黑金钉', tint: '#27272a', accent: '#facc15', textureUrl: '/assets/shoes/shoe_03.png' },
-  { id: 'cleat_04', name: '球鞋 04 · 荧光霓虹', tint: '#84cc16', accent: '#a3e635', textureUrl: '/assets/shoes/shoe_04.png' },
-  { id: 'cleat_05', name: '球鞋 05 · 樱花粉白', tint: '#f472b6', accent: '#f472b6', textureUrl: '/assets/shoes/shoe_05.png' },
-  { id: 'cleat_06', name: '球鞋 06 · 冠军白金', tint: '#f8fafc', accent: '#eab308', textureUrl: '/assets/shoes/shoe_06.png' },
+
+  { id: 'original', name: '经典球鞋', tint: null as string | null, accent: '#e2e8f0', textureUrl: null as string | null },
+  { id: 'cleat_01', name: '烈焰红白', tint: '#e11d48', accent: '#e11d48', textureUrl: '/assets/shoes/shoe_01.png' },
+  { id: 'cleat_02', name: '极光冰蓝', tint: '#2563eb', accent: '#38bdf8', textureUrl: '/assets/shoes/shoe_02.png' },
+  { id: 'cleat_03', name: '暗黑金钉', tint: '#27272a', accent: '#facc15', textureUrl: '/assets/shoes/shoe_03.png' },
+  { id: 'cleat_04', name: '荧光霓虹', tint: '#84cc16', accent: '#a3e635', textureUrl: '/assets/shoes/shoe_04.png' },
+  { id: 'cleat_05', name: '樱花粉白', tint: '#f472b6', accent: '#f472b6', textureUrl: '/assets/shoes/shoe_05.png' },
+  { id: 'cleat_06', name: '冠军白金', tint: '#f8fafc', accent: '#eab308', textureUrl: '/assets/shoes/shoe_06.png' },
   {id:'ref_pink_blue',name:'参考 · 粉银蓝钉',tint:null,accent:'#ec168b',textureUrl:'/assets/equipment/shoes.png'},
   {id:'ref_grey_lime',name:'参考 · 灰纹荧光后跟',tint:null,accent:'#c5ed28',textureUrl:'/assets/equipment/shoes.png'},
   {id:'ref_white_red',name:'参考 · 白红速度',tint:null,accent:'#cf1535',textureUrl:'/assets/equipment/shoes.png'},
   {id:'ref_bolt',name:'参考 · 红黄闪电',tint:null,accent:'#ffdc20',textureUrl:'/assets/equipment/shoes.png'},
+
 ] as const;
 
-/** 6 styled receiver glove options + original + bare hands (with reserved custom texture slots). */
+/** 6 styled receiver glove options + classic + bare hands (with reserved custom texture slots). */
 export const GLOVE_STYLES = [
-  { id: 'original', name: '原版手套', visible: true, tint: null as string | null, accent: '#cbd5e1', textureUrl: null as string | null },
-  { id: 'glove_01', name: '手套 01 · 圣诞烈焰', visible: true, tint: '#dc2626', accent: '#dc2626', textureUrl: '/assets/gloves/glove_01.png' },
-  { id: 'glove_02', name: '手套 02 · 极光冰蓝', visible: true, tint: '#0ea5e9', accent: '#0ea5e9', textureUrl: '/assets/gloves/glove_02.png' },
-  { id: 'glove_03', name: '手套 03 · 暗黑碳纤', visible: true, tint: '#27272a', accent: '#27272a', textureUrl: '/assets/gloves/glove_03.png' },
-  { id: 'glove_04', name: '手套 04 · 纯白战术', visible: true, tint: '#f8fafc', accent: '#f8fafc', textureUrl: '/assets/gloves/glove_04.png' },
-  { id: 'glove_05', name: '手套 05 · 霓虹青绿', visible: true, tint: '#10b981', accent: '#10b981', textureUrl: '/assets/gloves/glove_05.png' },
-  { id: 'glove_06', name: '手套 06 · 紫金星耀', visible: true, tint: '#7c3aed', accent: '#facc15', textureUrl: '/assets/gloves/glove_06.png' },
+  { id: 'original', name: '经典手套', visible: true, tint: null as string | null, accent: '#cbd5e1', textureUrl: null as string | null },
+  { id: 'glove_01', name: '圣诞烈焰', visible: true, tint: '#dc2626', accent: '#dc2626', textureUrl: '/assets/gloves/glove_01.png' },
+  { id: 'glove_02', name: '极光冰蓝', visible: true, tint: '#0ea5e9', accent: '#0ea5e9', textureUrl: '/assets/gloves/glove_02.png' },
+  { id: 'glove_03', name: '暗黑碳纤', visible: true, tint: '#27272a', accent: '#27272a', textureUrl: '/assets/gloves/glove_03.png' },
+  { id: 'glove_04', name: '纯白战术', visible: true, tint: '#f8fafc', accent: '#f8fafc', textureUrl: '/assets/gloves/glove_04.png' },
+  { id: 'glove_05', name: '霓虹青绿', visible: true, tint: '#10b981', accent: '#10b981', textureUrl: '/assets/gloves/glove_05.png' },
+  { id: 'glove_06', name: '紫金星耀', visible: true, tint: '#7c3aed', accent: '#facc15', textureUrl: '/assets/gloves/glove_06.png' },
   { id: 'bare', name: '不戴手套', visible: false, tint: null as string | null, accent: '#d6a488', textureUrl: null as string | null },
   {id:'ref_glove_black',name:'参考 · 黑白掌纹',visible:true,tint:null,accent:'#ffffff',textureUrl:'/assets/equipment/gloves.png'},
   {id:'ref_glove_red',name:'参考 · 红白掌纹',visible:true,tint:null,accent:'#df1632',textureUrl:'/assets/equipment/gloves.png'},
@@ -155,8 +161,13 @@ export const GLOVE_STYLES = [
 export interface OutfitPreset {
   id: string;
   name: string;
+<<<<<<< HEAD
   /** 'original_flames' and 'original_lug' preserve the two model original uniform artworks; 'team_kit_a/b' reserve two new team uniform texture kits! */
   kind: 'original_flames' | 'original_lug' | 'team_kit_a' | 'team_kit_b' | 'nova' | 'ref_green' | 'ref_wolves' | 'custom';
+=======
+  /** Only textured uniform presets with real artwork sheets. */
+  kind: 'original_flames' | 'original_lug' | 'team_kit_a' | 'team_kit_b' | 'nova' | 'custom';
+>>>>>>> origin/feat/gemini-visuals
   jerseyBg: string;
   jerseyStripe: string;
   numFill: string;
@@ -170,7 +181,7 @@ export interface OutfitPreset {
 export const OUTFIT_PRESETS: readonly OutfitPreset[] = [
   {
     id: 'orig_flames',
-    name: '原版 · FLAMES 火焰',
+    name: 'FLAMES 火焰',
     kind: 'original_flames',
     jerseyBg: '#ffffff',
     jerseyStripe: '#d91616',
@@ -183,7 +194,7 @@ export const OUTFIT_PRESETS: readonly OutfitPreset[] = [
   },
   {
     id: 'orig_lug',
-    name: '原版 · LUG 黑粉青',
+    name: 'LUG 黑粉青',
     kind: 'original_lug',
     jerseyBg: '#0b0b10',
     jerseyStripe: '#ec4899',
@@ -195,144 +206,23 @@ export const OUTFIT_PRESETS: readonly OutfitPreset[] = [
     accent: '#ec4899',
   },
   {
-    id: 'team_kit_a',
-    name: '新队服 A · 极地战鹰',
-    kind: 'team_kit_a',
-    jerseyBg: '#0f172a',
-    jerseyStripe: '#38bdf8',
-    numFill: '#f8fafc',
-    numStroke: '#0284c7',
-    pants: '#0f172a',
-    sleeves: '#1e293b',
-    socks: '#38bdf8',
-    accent: '#0ea5e9',
-  },
-  {
-    id: 'team_kit_b',
-    name: '新队服 B · 烈焰金狮',
-    kind: 'team_kit_b',
-    jerseyBg: '#991b1b',
-    jerseyStripe: '#facc15',
-    numFill: '#fef08a',
-    numStroke: '#450a0a',
-    pants: '#7f1d1d',
-    sleeves: '#b91c1c',
-    socks: '#facc15',
-    accent: '#f59e0b',
-  },
-  {
-    id: 'ice_blue',
-    name: '冰蓝主场',
-    kind: 'custom',
-    jerseyBg: '#e4f5ff',
-    jerseyStripe: '#2656dc',
-    numFill: '#1b3fb5',
-    numStroke: '#150d26',
-    pants: '#2556d6',
-    sleeves: '#d4f2ff',
+    id: 'chengdu_nova',
+    name: '成都 NOVA',
+    kind: 'nova',
+    jerseyBg: '#fafafa',
+    jerseyStripe: '#202c57',
+    numFill: '#202c57',
+    numStroke: '#ef4e12',
+    pants: '#202c57',
+    sleeves: '#fafafa',
     socks: '#ffffff',
-    accent: '#2556d6',
-  },
-  {
-    id: 'xmas_classic',
-    name: '圣诞红绿',
-    kind: 'custom',
-    jerseyBg: '#dc2626',
-    jerseyStripe: '#16a34a',
-    numFill: '#fef08a',
-    numStroke: '#1b1230',
-    pants: '#15803d',
-    sleeves: '#f8fafc',
-    socks: '#ffffff',
-    accent: '#dc2626',
-  },
-  {
-    id: 'street_dark',
-    name: '暗黑街头',
-    kind: 'custom',
-    jerseyBg: '#1b1629',
-    jerseyStripe: '#f97316',
-    numFill: '#f8fafc',
-    numStroke: '#f97316',
-    pants: '#171222',
-    sleeves: '#2a223d',
-    socks: '#f97316',
-    accent: '#f97316',
-  },
-  {
-    id: 'violet_gold',
-    name: '电光紫金',
-    kind: 'custom',
-    jerseyBg: '#6d28d9',
-    jerseyStripe: '#facc15',
-    numFill: '#fef08a',
-    numStroke: '#1b1230',
-    pants: '#3b0764',
-    sleeves: '#8b5cf6',
-    socks: '#fef08a',
-    accent: '#7c3aed',
-  },
-  {
-    id: 'mint_pine',
-    name: '薄荷雪松',
-    kind: 'custom',
-    jerseyBg: '#14b8a6',
-    jerseyStripe: '#0f172a',
-    numFill: '#ffffff',
-    numStroke: '#0f172a',
-    pants: '#0f172a',
-    sleeves: '#99f6e4',
-    socks: '#ffffff',
-    accent: '#14b8a6',
-  },
-  {
-    id: 'sunset_blaze',
-    name: '落日烈焰',
-    kind: 'custom',
-    jerseyBg: '#ffedd5',
-    jerseyStripe: '#ea580c',
-    numFill: '#c2410c',
-    numStroke: '#1f1229',
-    pants: '#ea580c',
-    sleeves: '#fed7aa',
-    socks: '#ffffff',
-    accent: '#ea580c',
-  },
-  {
-    id: 'aurora_white',
-    name: '雪白极光',
-    kind: 'custom',
-    jerseyBg: '#ffffff',
-    jerseyStripe: '#10b981',
-    numFill: '#047857',
-    numStroke: '#141124',
-    pants: '#0f766e',
-    sleeves: '#d1fae5',
-    socks: '#ffffff',
-    accent: '#10b981',
-  },
-  {
-    id: 'sakura_cyan',
-    name: '樱桃粉青',
-    kind: 'custom',
-    jerseyBg: '#ffe4ef',
-    jerseyStripe: '#ec4899',
-    numFill: '#db2777',
-    numStroke: '#1c102e',
-    pants: '#be185d',
-    sleeves: '#38bdf8',
-    socks: '#ffffff',
-    accent: '#ec4899',
-  },
-  {
-    id:'chengdu_nova',name:'成都 NOVA',kind:'nova',
-    jerseyBg:'#fafafa',jerseyStripe:'#202c57',numFill:'#202c57',numStroke:'#ef4e12',
-    pants:'#202c57',sleeves:'#fafafa',socks:'#ffffff',accent:'#ef4e12',
+    accent: '#ef4e12',
   },
   {id:'green_zebra',name:'绿黑斑纹',kind:'ref_green',jerseyBg:'#080b08',jerseyStripe:'#a2ff00',numFill:'#080b08',numStroke:'#a2ff00',pants:'#080b08',sleeves:'#9be900',socks:'#101510',accent:'#a2ff00'},
   {id:'vienna_wolves',name:'VIENNA WOLVES',kind:'ref_wolves',jerseyBg:'#131013',jerseyStripe:'#e72b24',numFill:'#ffffff',numStroke:'#111111',pants:'#151013',sleeves:'#161216',socks:'#131013',accent:'#e82626'},
 ];
 
+/** 10 independent home player looks: 0..4 = Offense (QB, C, X, Y, Z), 5..9 = Defense (LB, CB1, CB2, SS, FS). */
 export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
   {
     gender: 'male',
@@ -399,13 +289,79 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     outfit: 0,
     number: 88,
   },
+  // Defense 5..9: LB, CB1, CB2, SS, FS
+  {
+    gender: 'male',
+    hairStyle: 1,
+    hairColor: 0,
+    face: 0,
+    headgear: 1,
+    topStyle: 'short_sleeve',
+    bottomStyle: 'shorts_long',
+    shoeStyle: 0,
+    gloveStyle: 0,
+    outfit: 0,
+    number: 54,
+  },
+  {
+    gender: 'male',
+    hairStyle: 2,
+    hairColor: 1,
+    face: 0,
+    headgear: 0,
+    topStyle: 'vest',
+    bottomStyle: 'pants',
+    shoeStyle: 0,
+    gloveStyle: 0,
+    outfit: 0,
+    number: 21,
+  },
+  {
+    gender: 'female',
+    hairStyle: 1,
+    hairColor: 3,
+    face: 0,
+    headgear: 0,
+    topStyle: 'short_sleeve',
+    bottomStyle: 'shorts_ankle',
+    shoeStyle: 0,
+    gloveStyle: 0,
+    outfit: 0,
+    number: 27,
+  },
+  {
+    gender: 'male',
+    hairStyle: 5,
+    hairColor: 0,
+    face: 0,
+    headgear: 0,
+    topStyle: 'short_sleeve',
+    bottomStyle: 'pants',
+    shoeStyle: 0,
+    gloveStyle: 0,
+    outfit: 0,
+    number: 33,
+  },
+  {
+    gender: 'female',
+    hairStyle: 4,
+    hairColor: 2,
+    face: 0,
+    headgear: 0,
+    topStyle: 'vest',
+    bottomStyle: 'shorts_long',
+    shoeStyle: 0,
+    gloveStyle: 0,
+    outfit: 0,
+    number: 20,
+  },
 ];
 
 export function createDefaultRosterLooks(): PlayerLook[] {
   return DEFAULT_ROSTER_LOOKS.map((p) => ({ ...p }));
 }
 
-const STORAGE_KEY = 'ff_huddle_xmas_roster_looks_v3';
+const STORAGE_KEY = 'ff_huddle_xmas_roster_looks_v4';
 
 const VALID_TOPS = new Set<TopStyle>(['short_sleeve', 'vest']);
 const VALID_BOTTOMS = new Set<BottomStyle>(['pants', 'shorts_long', 'shorts_ankle']);
@@ -436,9 +392,9 @@ export function loadSavedRosterLooks(): PlayerLook[] {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length === 5) {
+      if (Array.isArray(parsed) && parsed.length === DEFAULT_ROSTER_LOOKS.length) {
         const sanitized = parsed.map((p, i) => sanitizeLook(p, DEFAULT_ROSTER_LOOKS[i]));
-        // Enforce uniform team outfit color across all 5 home players
+        // Enforce uniform team outfit across all 10 home players
         const teamOutfit = sanitized[0].outfit;
         for (const p of sanitized) p.outfit = teamOutfit;
         return sanitized;

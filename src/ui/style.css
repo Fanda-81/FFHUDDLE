@@ -834,15 +834,23 @@
 .locker-roster {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   background: #ffffff;
   border: 2.5px solid var(--bf-ink);
   border-radius: 6px;
-  padding: 4px;
+  padding: 3px 4px;
   box-shadow: 3px 4px 0 rgba(79, 49, 120, 0.55);
 }
+.locker-roster .roster-sep {
+  width: 2px;
+  height: 18px;
+  margin: 0 2px;
+  background: rgba(27, 18, 48, 0.28);
+  border-radius: 2px;
+  flex-shrink: 0;
+}
 .locker-roster button {
-  padding: 6px 11px;
+  padding: 5px 8px;
   border: 2px solid transparent;
   border-radius: 4px;
   background: transparent;
@@ -1282,6 +1290,21 @@
 .swatch-grid.hair-grid {
   grid-template-columns: repeat(7, 1fr);
   gap: 4px;
+}
+.swatch-grid.ball-grid {
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+}
+.swatch-grid.headgear-grid {
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+}
+.dot-swatch.none-swatch {
+  color: #475569;
+  font-size: 13px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
 }
 .dot-swatch {
   width: 100%;
