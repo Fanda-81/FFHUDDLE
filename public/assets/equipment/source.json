@@ -1,0 +1,131 @@
+{
+  "visual_review_status": "browser_inspected_user_art_review_pending",
+  "inputs": [
+    {
+      "file": "codex-clipboard-4f5ac9fd-e923-4449-9858-f65c51f12ff3.png",
+      "sha256": "acf2e0e39e1240d12b8ace6d4211c763e3fda170aa8b3b41f95c68c8df4878e9",
+      "size": [
+        399,
+        501
+      ]
+    },
+    {
+      "file": "codex-clipboard-861fc11c-6bcf-496a-af0a-d6efb009e815.png",
+      "sha256": "5e1612bb4a86144f4520b7170eabbf6cdac5826127e1fd4757c5385200754e7a",
+      "size": [
+        599,
+        333
+      ]
+    },
+    {
+      "file": "codex-clipboard-59945245-579e-4b21-bed9-89453efba774.png",
+      "sha256": "1cbbac8d8b92dc5439001feab5055d232ffb817a851a9b3ee5f0164adaab3c3d",
+      "size": [
+        447,
+        447
+      ]
+    },
+    {
+      "file": "codex-clipboard-7e57037a-56a8-4ef2-bea9-57871aa1117a.png",
+      "sha256": "08240ec99349544a6eb55573b9d68d491206fff7bc5139beaec89b08ab687ef3",
+      "size": [
+        427,
+        468
+      ]
+    },
+    {
+      "file": "codex-clipboard-01457d95-bf50-4a44-a6c8-9b8c9ab3ac92.png",
+      "sha256": "41659715cd81a813f1ad7d4309041f86e4cf1caea94e00ca2350972551e30aa6",
+      "size": [
+        447,
+        447
+      ]
+    },
+    {
+      "file": "codex-clipboard-ae962622-816f-4d1b-b229-db697f8c35a1.png",
+      "sha256": "8604986327699a9863d857d1af2c3ceb735b13f6918156fb5aeadcfdfbb87d2f",
+      "size": [
+        447,
+        447
+      ]
+    },
+    {
+      "file": "codex-clipboard-aa9df774-0a69-4d39-99ab-3e954739a3b3.png",
+      "sha256": "0369c25ec2f303cfd45108ab740346dad012796edc1d04d97b082fc9cda8184b",
+      "size": [
+        447,
+        447
+      ]
+    },
+    {
+      "file": "codex-clipboard-03d2f91c-8ea6-44a4-9235-355ad4508af7.png",
+      "sha256": "6693a8f5bd14979316ba35f8db1c2b4c2c487652f84a134f46ca92c3d04947ed",
+      "size": [
+        447,
+        447
+      ]
+    },
+    {
+      "file": "codex-clipboard-6912969e-ccb1-4dcc-9c4b-a2d54b65d279.png",
+      "sha256": "d7151effcc33fcc15f45f154f9b02e12f6b6d76986458081f1aab3cd806391fb",
+      "size": [
+        447,
+        447
+      ]
+    },
+    {
+      "file": "codex-clipboard-b4985941-2cb5-4de5-ad9d-81f7f5f3c7d6.png",
+      "sha256": "2bb22fc465e862a66ca8005456106423e91fa3475585128503215a3cea688fb2",
+      "size": [
+        430,
+        465
+      ]
+    },
+    {
+      "file": "codex-clipboard-38fbdef0-c6fb-461b-8b35-668a07482985.png",
+      "sha256": "eef5587d6d07c58ac70e53a9235fec4afa6348e6673e5f3569a80e9f872ab3d8",
+      "size": [
+        494,
+        619
+      ]
+    }
+  ],
+  "generated": [
+    {
+      "file": "shoes.png",
+      "sha256": "db1d799cae6a6f18ff3d86ebab87b6fa48087e820f83c959b47dabee24db6a69",
+      "size": [
+        1254,
+        1254
+      ]
+    },
+    {
+      "file": "gloves.png",
+      "sha256": "906ebafe6679edd6709adbee0d8b2c9fa78ea70ce9e83a51da72d85d5a0b8491",
+      "size": [
+        1254,
+        1254
+      ]
+    },
+    {
+      "file": "uniforms.png",
+      "sha256": "091d84bb5318566ffb7ac546ce3ce0434deb7cb69653d6da1b49ceeb58ab7233",
+      "size": [
+        1254,
+        1254
+      ]
+    }
+  ],
+  "boundaries": [
+    "reference-derived albedo, not exact official UV assets",
+    "Wolves back reconstructed; shark palm completed from matching materials",
+    "source GLB positions, weights, normals, index and original UV unchanged"
+  ],
+  "web_base": "a45af53 (feat/gemini-visuals)",
+  "observations": [
+    "four shoe styles and five glove styles switched in locker",
+    "both genders previewed; rainbow palm/back viewed",
+    "latest settings/night-mode control and GLB protective headband confirmed",
+    "pants number removal preserved from latest webpage"
+  ]
+}

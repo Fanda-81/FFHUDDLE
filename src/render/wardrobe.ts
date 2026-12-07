@@ -129,6 +129,10 @@ export const SHOE_STYLES = [
   { id: 'cleat_04', name: '球鞋 04 · 荧光霓虹', tint: '#84cc16', accent: '#a3e635', textureUrl: '/assets/shoes/shoe_04.png' },
   { id: 'cleat_05', name: '球鞋 05 · 樱花粉白', tint: '#f472b6', accent: '#f472b6', textureUrl: '/assets/shoes/shoe_05.png' },
   { id: 'cleat_06', name: '球鞋 06 · 冠军白金', tint: '#f8fafc', accent: '#eab308', textureUrl: '/assets/shoes/shoe_06.png' },
+  {id:'ref_pink_blue',name:'参考 · 粉银蓝钉',tint:null,accent:'#ec168b',textureUrl:'/assets/equipment/shoes.png'},
+  {id:'ref_grey_lime',name:'参考 · 灰纹荧光后跟',tint:null,accent:'#c5ed28',textureUrl:'/assets/equipment/shoes.png'},
+  {id:'ref_white_red',name:'参考 · 白红速度',tint:null,accent:'#cf1535',textureUrl:'/assets/equipment/shoes.png'},
+  {id:'ref_bolt',name:'参考 · 红黄闪电',tint:null,accent:'#ffdc20',textureUrl:'/assets/equipment/shoes.png'},
 ] as const;
 
 /** 6 styled receiver glove options + original + bare hands (with reserved custom texture slots). */
@@ -141,13 +145,18 @@ export const GLOVE_STYLES = [
   { id: 'glove_05', name: '手套 05 · 霓虹青绿', visible: true, tint: '#10b981', accent: '#10b981', textureUrl: '/assets/gloves/glove_05.png' },
   { id: 'glove_06', name: '手套 06 · 紫金星耀', visible: true, tint: '#7c3aed', accent: '#facc15', textureUrl: '/assets/gloves/glove_06.png' },
   { id: 'bare', name: '不戴手套', visible: false, tint: null as string | null, accent: '#d6a488', textureUrl: null as string | null },
+  {id:'ref_glove_black',name:'参考 · 黑白掌纹',visible:true,tint:null,accent:'#ffffff',textureUrl:'/assets/equipment/gloves.png'},
+  {id:'ref_glove_red',name:'参考 · 红白掌纹',visible:true,tint:null,accent:'#df1632',textureUrl:'/assets/equipment/gloves.png'},
+  {id:'ref_glove_shark',name:'参考 · 白色鲨齿',visible:true,tint:null,accent:'#ffffff',textureUrl:'/assets/equipment/gloves.png'},
+  {id:'ref_glove_blue',name:'参考 · 宝蓝掌纹',visible:true,tint:null,accent:'#244bcc',textureUrl:'/assets/equipment/gloves.png'},
+  {id:'ref_glove_rainbow',name:'参考 · 彩虹黑背',visible:true,tint:null,accent:'#1de7ed',textureUrl:'/assets/equipment/gloves.png'},
 ] as const;
 
 export interface OutfitPreset {
   id: string;
   name: string;
   /** 'original_flames' and 'original_lug' preserve the two model original uniform artworks; 'team_kit_a/b' reserve two new team uniform texture kits! */
-  kind: 'original_flames' | 'original_lug' | 'team_kit_a' | 'team_kit_b' | 'nova' | 'custom';
+  kind: 'original_flames' | 'original_lug' | 'team_kit_a' | 'team_kit_b' | 'nova' | 'ref_green' | 'ref_wolves' | 'custom';
   jerseyBg: string;
   jerseyStripe: string;
   numFill: string;
@@ -320,6 +329,8 @@ export const OUTFIT_PRESETS: readonly OutfitPreset[] = [
     jerseyBg:'#fafafa',jerseyStripe:'#202c57',numFill:'#202c57',numStroke:'#ef4e12',
     pants:'#202c57',sleeves:'#fafafa',socks:'#ffffff',accent:'#ef4e12',
   },
+  {id:'green_zebra',name:'绿黑斑纹',kind:'ref_green',jerseyBg:'#080b08',jerseyStripe:'#a2ff00',numFill:'#080b08',numStroke:'#a2ff00',pants:'#080b08',sleeves:'#9be900',socks:'#101510',accent:'#a2ff00'},
+  {id:'vienna_wolves',name:'VIENNA WOLVES',kind:'ref_wolves',jerseyBg:'#131013',jerseyStripe:'#e72b24',numFill:'#ffffff',numStroke:'#111111',pants:'#151013',sleeves:'#161216',socks:'#131013',accent:'#e82626'},
 ];
 
 export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
@@ -479,6 +490,9 @@ export function applyRosterLookChange(
 
 export interface OriginalUniformImages {
   novaSheet?:HTMLImageElement;
+  equipmentShoes?:HTMLImageElement;
+  equipmentGloves?:HTMLImageElement;
+  referenceUniforms?:HTMLImageElement;
   flamesFront?: HTMLImageElement;
   flamesBack?: HTMLImageElement;
   lugFront?: HTMLImageElement;
@@ -501,7 +515,7 @@ function loadImg(url: string): Promise<HTMLImageElement | undefined> {
 }
 
 export async function loadOriginalUniformImages(): Promise<OriginalUniformImages> {
-  const [flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet] = await Promise.all([
+  const [flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet, equipmentShoes, equipmentGloves, referenceUniforms] = await Promise.all([
     loadImg('/assets/uniforms/flames_front.png'),
     loadImg('/assets/uniforms/flames_back.png'),
     loadImg('/assets/uniforms/lug_front.png'),
@@ -511,8 +525,9 @@ export async function loadOriginalUniformImages(): Promise<OriginalUniformImages
     loadImg('/assets/uniforms/team_b_front.png'),
     loadImg('/assets/uniforms/team_b_back.png'),
     loadImg('/assets/uniforms/nova/clean-sheet.png'),
+    loadImg('/assets/equipment/shoes.png'),loadImg('/assets/equipment/gloves.png'),loadImg('/assets/equipment/uniforms.png'),
   ]);
-  return { flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet };
+  return { flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet, equipmentShoes, equipmentGloves, referenceUniforms };
 }
 
 /**
@@ -535,6 +550,10 @@ export function createJerseyNumberTexture(
   // Female jersey torso UV sits slightly higher & tighter than male boxy cut
   const femaleShiftY = gender === 'female' ? -18 : 0;
 
+  if((preset.kind==='ref_green'||preset.kind==='ref_wolves')&&originals?.referenceUniforms){
+    paintReferenceUniform(ctx,originals.referenceUniforms,preset,Number(numText),isBack,gender);
+    const tex=new CanvasTexture(c);tex.colorSpace=SRGBColorSpace;tex.flipY=false;return tex;
+  }
   if(preset.kind==='nova' && originals?.novaSheet){
     paintNovaJersey(ctx,originals.novaSheet,Number(numText),isBack,gender);
     const tex=new CanvasTexture(c);tex.colorSpace=SRGBColorSpace;tex.flipY=false;return tex;
@@ -659,7 +678,7 @@ export function createJerseyNumberTexture(
  * Generates a pants / shorts CanvasTexture with the player's jersey number stamped
  * crisply on the front-right thigh!
  */
-export function createPantsNumberTexture(preset: OutfitPreset, jerseyNumber: number): CanvasTexture {
+export function createPantsNumberTexture(preset: OutfitPreset, jerseyNumber: number, originals?:OriginalUniformImages,includeNumber=true): CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
@@ -668,6 +687,12 @@ export function createPantsNumberTexture(preset: OutfitPreset, jerseyNumber: num
 
   ctx.fillStyle = preset.pants;
   ctx.fillRect(0, 0, 512, 512);
+
+  if((preset.kind==='ref_green'||preset.kind==='ref_wolves')&&originals?.referenceUniforms){
+    const sheet=originals.referenceUniforms,row=preset.kind==='ref_green'?0:1;
+    // Sample one fabric leg panel, excluding the white product-sheet crotch gap.
+    ctx.drawImage(sheet,sheet.width*(2+.06)/3,sheet.height*row/2,sheet.width*.36/3,sheet.height/2,0,0,512,512);
+  }
 
   // Subtle athletic side piping
   ctx.fillStyle = preset.jerseyStripe;
@@ -685,8 +710,8 @@ export function createPantsNumberTexture(preset: OutfitPreset, jerseyNumber: num
   ctx.lineWidth = 7;
   ctx.strokeStyle = preset.numStroke;
   ctx.fillStyle = preset.numFill === preset.pants ? '#ffffff' : preset.numFill;
-  ctx.strokeText(numText, 168, 212);
-  ctx.fillText(numText, 168, 212);
+  if(includeNumber){ctx.strokeText(numText, 168, 212);
+  ctx.fillText(numText, 168, 212);}
   ctx.restore();
 
   const tex = new CanvasTexture(c);
@@ -1093,4 +1118,18 @@ function paintNovaJersey(ctx:CanvasRenderingContext2D,sheet:HTMLImageElement,num
  };
  draw(layout.body.x,layout.body.y,layout.body.size);
  for(const shoulder of layout.shoulders)draw(shoulder.x,shoulder.y,45,shoulder.angle);
+}
+
+
+function paintReferenceUniform(ctx:CanvasRenderingContext2D,sheet:HTMLImageElement,preset:OutfitPreset,number:number,back:boolean,gender:PlayerGender):void{
+ const row=preset.kind==='ref_green'?0:1;
+ const width=gender==='female'?.57:1;
+ const artworkWidth=gender==='female'?.44:.86,w=512*artworkWidth;
+ ctx.fillStyle=preset.jerseyBg;ctx.fillRect(0,0,512,512);
+ ctx.drawImage(sheet,sheet.width*(back?1:0)/3,sheet.height*row/2,sheet.width/3,sheet.height/2,(512-w)/2,0,w,512);
+ const text=String(number),size=back?176:preset.kind==='ref_green'?63:116;
+ const x=preset.kind==='ref_green'&&!back?256-132*width:256,y=back?270:preset.kind==='ref_green'?112:330;
+ ctx.save();ctx.translate(x,y);ctx.scale(width,1);ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+ ctx.font='900 '+size+'px Impact, "Arial Black", sans-serif';ctx.lineWidth=back?10:6;ctx.strokeStyle=preset.numStroke;
+ ctx.fillStyle=preset.numFill;ctx.strokeText(text,0,0);ctx.fillText(text,0,0);ctx.restore();
 }

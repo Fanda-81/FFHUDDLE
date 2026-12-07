@@ -1,3 +1,4 @@
+import {atlasTexture,equipmentRow,prepareEquipmentUv} from './equipment';
 import {
   AnimationAction,
   AnimationClip,
@@ -34,6 +35,7 @@ import {
   buildRealisticSantaHat,
   buildSoftHeadgear,
   createJerseyNumberTexture,
+  createPantsNumberTexture,
   disposeAttachmentGroup,
   disposeTextureSafe,
   FACE_PRESETS,
@@ -654,12 +656,20 @@ export class ActorView {
     this.dynamicTextures = [];
     const frontTex = createJerseyNumberTexture(outfit, look.number, false, this.asset.uniformImages, this.gender);
     const backTex = createJerseyNumberTexture(outfit, look.number, true, this.asset.uniformImages, this.gender);
+    const pantsTex=(outfit.kind==='ref_green'||outfit.kind==='ref_wolves')?createPantsNumberTexture(outfit,look.number,this.asset.uniformImages,false):undefined;
     this.dynamicTextures.push(frontTex, backTex);
+    if(pantsTex)this.dynamicTextures.push(pantsTex);
+    const shoeRow=equipmentRow(shoeOpt.id),gloveRow=equipmentRow(gloveOpt.id);
+    const shoeTex=shoeRow!==undefined&&this.asset.uniformImages?.equipmentShoes?atlasTexture(this.asset.uniformImages.equipmentShoes,shoeRow,4):undefined;
+    const gloveTex=gloveRow!==undefined&&this.asset.uniformImages?.equipmentGloves?atlasTexture(this.asset.uniformImages.equipmentGloves,gloveRow,5):undefined;
+    if(shoeTex)this.dynamicTextures.push(shoeTex);if(gloveTex)this.dynamicTextures.push(gloveTex);
 
     // 4. Apply materials across wardrobe parts without mutating face skin or losing original baked textures
     const visited = new Set<Material>();
     this.model.traverse((n) => {
       if (!(n instanceof Mesh) || n.name.startsWith('__outline_') || n.name.startsWith('__santa') || n.name.startsWith('__soft')) return;
+      if(shoeTex && /^WD_Shoe[LR]/.test(n.name))prepareEquipmentUv(n,'shoe');
+      if(gloveTex && /^WD_Gloves/.test(n.name))prepareEquipmentUv(n,'glove');
       const mats = Array.isArray(n.material) ? n.material : [n.material];
       for (const m of mats) {
         if (!(m instanceof MeshStandardMaterial) || visited.has(m)) continue;
@@ -675,8 +685,8 @@ export class ActorView {
           m.color.set(0xffffff);
           m.needsUpdate = true;
         } else if (m.name.startsWith('WD_Pants') || n.name === 'WD_Pants' || n.name === 'WD_Shorts' || n.name === 'WD_Tights') {
-          m.map = null;
-          m.color.set(outfit.pants);
+          m.map = n.name==='WD_Tights'?null:pantsTex??null;
+          m.color.set(m.map?0xffffff:outfit.pants);
           m.needsUpdate = true;
         } else if (n.name === 'WD_Head' || canonicalWardrobePart(n) === 'WD_Head') {
           if (orig) {
@@ -697,7 +707,8 @@ export class ActorView {
           m.color.set(hairColor.hex);
           m.needsUpdate = true;
         } else if (n.name === 'WD_ShoeL' || n.name === 'WD_ShoeR' || m.name.includes('Cleats') || m.name.includes('shoe')) {
-          if (shoeOpt.tint) {
+          if(shoeTex){prepareEquipmentUv(n,'shoe');m.map=shoeTex;m.color.set(0xffffff);}
+          else if (shoeOpt.tint) {
             m.map = null;
             m.color.set(shoeOpt.tint);
           } else if (orig) {
@@ -706,7 +717,8 @@ export class ActorView {
           }
           m.needsUpdate = true;
         } else if (n.name === 'WD_Gloves' || m.name.includes('Gloves')) {
-          if (gloveOpt.tint) {
+          if(gloveTex){prepareEquipmentUv(n,'glove');m.map=gloveTex;m.color.set(0xffffff);}
+          else if (gloveOpt.tint) {
             m.map = null;
             m.color.set(gloveOpt.tint);
           } else if (orig) {
@@ -988,6 +1000,7 @@ export class ActorView {
   dispose(): void {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.model);
+    this.model.traverse(n=>{if(n instanceof Mesh&&n.userData.equipmentUv)n.geometry.dispose();});
     if (this.hatGroup) {
       this.hatGroup.removeFromParent();
       disposeAttachmentGroup(this.hatGroup);
