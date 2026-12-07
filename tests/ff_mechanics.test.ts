@@ -167,7 +167,7 @@ test('dead-ball players stand still, QB release is fast (~0.54s), defense slots 
   }
 
   const looks = createDefaultRosterLooks();
-  assert.equal(looks.length, 5);
+  assert.equal(looks.length, 10);
   assert.equal(OUTFIT_PRESETS[0].kind, 'original_flames');
   assert.equal(OUTFIT_PRESETS[1].kind, 'original_lug');
   assert.ok(HAIR_COLORS.length >= 12);
@@ -184,12 +184,12 @@ test('dead-ball players stand still, QB release is fast (~0.54s), defense slots 
   for (let i = 0; i < 80 && mAuto.phase === 'ready'; i++) mAuto.step(STEP, idle);
   assert.equal(mAuto.phase, 'live', 'Auto Match should auto-snap from ready');
 
-  // Changing team outfit on slot 2 syncs outfit across ALL 5 home players while preserving individual numbers/hair/gear!
+  // Changing team outfit on slot 2 syncs outfit across ALL 10 home players while preserving individual numbers/hair/gear!
   const beforeNum0 = looks[0].number;
   const beforeTop0 = looks[0].topStyle;
-  const { teamOutfitChanged } = applyRosterLookChange(looks, 2, { ...looks[2], outfit: 4, number: 99, topStyle: 'vest' });
+  const { teamOutfitChanged } = applyRosterLookChange(looks, 2, { ...looks[2], outfit: 2, number: 99, topStyle: 'vest' });
   assert.equal(teamOutfitChanged, true);
-  assert.ok(looks.every((p) => p.outfit === 4), 'team jersey color must sync across all 5 home players');
+  assert.ok(looks.every((p) => p.outfit === 2), 'team jersey color must sync across all 10 home players');
   assert.equal(looks[2].number, 99);
   assert.equal(looks[0].number, beforeNum0, 'other players jersey numbers stay independent');
   assert.equal(looks[0].topStyle, beforeTop0, 'other players top style stays independent');
