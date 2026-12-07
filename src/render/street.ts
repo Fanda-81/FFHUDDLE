@@ -22,12 +22,14 @@ import {
   TorusGeometry,
   type Texture,
 } from 'three';
+import type { PerformancePolicy } from '../logic';
 import { batchStaticMeshes } from './static_batch';
 
 export interface StreetScene {
   root: Group;
   update(time: number): void;
   setFlipped(flipped: boolean): void;
+  applyPerformancePolicy(policy: PerformancePolicy): void;
 }
 
 /**
@@ -646,6 +648,9 @@ export function buildStreet(): StreetScene {
   const awning = createCelMaterial(0xffffff, { map: awningTex, roughness: 0.82 });
 
   const cube = new BoxGeometry(1, 1, 1);
+  const decorGroup = new Group();
+  decorGroup.name = 'street_surroundings';
+  let activeParent: Object3D = root;
   const box = (
     x: number,
     y: number,
@@ -662,7 +667,7 @@ export function buildStreet(): StreetScene {
     m.scale.set(w, h, d);
     m.castShadow = castShadow;
     m.receiveShadow = receiveShadow;
-    root.add(m);
+    activeParent.add(m);
     return m;
   };
 
@@ -688,6 +693,13 @@ export function buildStreet(): StreetScene {
     box(side * 11.4, 0.04, 0, 0.9, 0.16, 34.4, concreteWarm, false, true);
     box(side * 10.95, 0.14, 0, 0.16, 0.05, 34.4, side < 0 ? stripeBlue : stripeRed, false, true);
   }
+
+  // Batch core field + apron first (ALWAYS kept at highest quality on every performance tier!)
+  batchStaticMeshes(root);
+
+  // Build cushioned Foam Pits right outside North (z = -17.65) and South (z = +17.65) endzones (kept across tiers)
+  root.add(decorGroup);
+  activeParent = decorGroup;
 
   // Helper: Cheerful Street Snowman Mascot (grounded!)
   function addSnowman(x: number, z: number, scale: number, scarfMat: MeshStandardMaterial, rotY = 0) {
@@ -746,7 +758,7 @@ export function buildStreet(): StreetScene {
       btn.position.set(0, by, 0.52);
       g.add(btn);
     }
-    root.add(g);
+    decorGroup.add(g);
   }
 
   // Helper: Candy-Cane Holiday Street Lamp (festive striped pole + warm lantern orb)
@@ -754,16 +766,16 @@ export function buildStreet(): StreetScene {
     const pole = new Mesh(new CylinderGeometry(0.11, 0.14, 3.8, 10), candy);
     pole.position.set(x, 1.9, z);
     pole.castShadow = true;
-    root.add(pole);
+    decorGroup.add(pole);
     // Curved hook arm
     box(x + faceX * 0.42, 3.82, z, 0.86, 0.16, 0.16, candy, true, false);
     box(x + faceX * 0.82, 3.62, z, 0.16, 0.42, 0.16, ink, false, false);
     const globe = new Mesh(new SphereGeometry(0.28, 8, 6), gold);
     globe.position.set(x + faceX * 0.82, 3.3, z);
-    root.add(globe);
+    decorGroup.add(globe);
     const base = new Mesh(new CylinderGeometry(0.28, 0.36, 0.36, 8), ink);
     base.position.set(x, 0.18, z);
-    root.add(base);
+    decorGroup.add(base);
   }
 
   // Helper: Stylized Snow-Dusted Christmas Tree with Festive Baubles & Gift Clusters
@@ -772,10 +784,10 @@ export function buildStreet(): StreetScene {
     base.position.set(x, 0.08, z);
     base.castShadow = true;
     base.receiveShadow = true;
-    root.add(base);
+    decorGroup.add(base);
     const rim = new Mesh(new CylinderGeometry(1.25 * scale, 1.25 * scale, 0.1, 8), ink);
     rim.position.set(x, 0.5, z);
-    root.add(rim);
+    decorGroup.add(rim);
 
     box(x, 0.85 * scale, z, 0.34 * scale, 1.2 * scale, 0.34 * scale, ink, true, false);
     for (let i = 0; i < 3; i++) {
@@ -786,12 +798,12 @@ export function buildStreet(): StreetScene {
       cone.position.set(x, y, z);
       cone.castShadow = true;
       cone.receiveShadow = true;
-      root.add(cone);
+      decorGroup.add(cone);
 
       const cap = new Mesh(new ConeGeometry(r * 0.62, h * 0.34, 8), snow);
       cap.position.set(x, y + h * 0.35, z);
       cap.receiveShadow = true;
-      root.add(cap);
+      decorGroup.add(cap);
 
       if (withOrnaments) {
         const ornMats = [xmasRed, gold, skyBlue, lilac];
@@ -799,13 +811,13 @@ export function buildStreet(): StreetScene {
           const a = k * (Math.PI / 2) + i * 0.7;
           const orb = new Mesh(new SphereGeometry(0.15 * scale, 6, 5), ornMats[(i + k) % ornMats.length]);
           orb.position.set(x + Math.cos(a) * r * 0.88, y - h * 0.25, z + Math.sin(a) * r * 0.88);
-          root.add(orb);
+          decorGroup.add(orb);
         }
       }
     }
     const star = new Mesh(new SphereGeometry(0.3 * scale, 8, 6), gold);
     star.position.set(x, 5.25 * scale, z);
-    root.add(star);
+    decorGroup.add(star);
 
     const giftMats = [xmasRed, cobalt, gold, pine];
     for (let i = 0; i < 4; i++) {
@@ -1111,8 +1123,8 @@ export function buildStreet(): StreetScene {
     box(px, 3.1, -18.2, 0.16, 6.2, 0.16, ink, true, false);
   }
 
-  // Batch all static geometry before attaching animated Snow Globe & particles!
-  batchStaticMeshes(root);
+  // Batch surroundings geometry independently so mobile tiers can cull surroundings while preserving core field!
+  batchStaticMeshes(decorGroup);
 
   // 10. Animated Left Rotating 3D Snow Globe (100% TRUE SPHERE & CIRCULAR BASE in world meters!)
   const globeAnimGroup = new Group();
@@ -1264,14 +1276,30 @@ export function buildStreet(): StreetScene {
       fieldMat.map = flipped ? fieldTexFlipped : fieldTexNormal;
       fieldMat.needsUpdate = true;
     },
+    applyPerformancePolicy(policy: PerformancePolicy) {
+      const showDecor = policy.surroundings.decorations;
+      decorGroup.visible = showDecor;
+      globeAnimGroup.visible = showDecor;
+      particles.visible = policy.surroundings.particles;
+      decorGroup.traverse((o) => {
+        if (o instanceof Mesh) o.castShadow = policy.surroundings.castShadows;
+      });
+      globeAnimGroup.traverse((o) => {
+        if (o instanceof Mesh) o.castShadow = policy.surroundings.castShadows;
+      });
+    },
     update(time: number) {
       tapeTex.offset.x = time * 0.065;
-      snowGlobeRotor.rotation.y = time * 0.52;
-      innerSnow.rotation.y = -time * 0.85;
-      innerSnow.position.y = Math.sin(time * 1.8) * 0.22;
-      crownHalo.rotation.z = time * 0.6;
-      particles.position.y = -((time * 0.42) % 14);
-      particles.rotation.y = Math.sin(time * 0.05) * 0.12;
+      if (globeAnimGroup.visible) {
+        snowGlobeRotor.rotation.y = time * 0.52;
+        innerSnow.rotation.y = -time * 0.85;
+        innerSnow.position.y = Math.sin(time * 1.8) * 0.22;
+        crownHalo.rotation.z = time * 0.6;
+      }
+      if (particles.visible) {
+        particles.position.y = -((time * 0.42) % 14);
+        particles.rotation.y = Math.sin(time * 0.05) * 0.12;
+      }
     },
   };
 }
