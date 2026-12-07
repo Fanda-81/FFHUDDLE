@@ -1,3 +1,5 @@
+import {BALL_STYLES, getBallStyle, setBallStyle, loadFootball, setFootballStyle, subscribeBallStyle} from '../render/football';
+import type {Group} from 'three';
 import {
   ACESFilmicToneMapping,
   AmbientLight,
@@ -46,6 +48,8 @@ const ARROW_RIGHT_SVG = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M1
  * - Bottom RANDOM + 恢复默认 (RESET) + DONE buttons, persisting live to localStorage & 3D pitch!
  */
 export class LockerRoomOverlay {
+  private previewBall?:Group;
+  private unsubscribeBallStyle=subscribeBallStyle(id=>{if(this.previewBall)setFootballStyle(this.previewBall,id);});
   private root: HTMLElement;
   private bgCanvas: HTMLCanvasElement;
   private bgRenderer?: WebGLRenderer;
@@ -190,6 +194,14 @@ export class LockerRoomOverlay {
       </div>
     `;
     parent.appendChild(this.root);
+    const block=document.createElement('label');block.className='side-block';
+    block.textContent='比赛用球 · 夜场可选荧光 ';
+    const ballSelect=document.createElement('select');
+    ballSelect.id='locker-ball-style';
+    for(const style of BALL_STYLES){const opt=document.createElement('option');opt.value=style.id;opt.textContent=style.label;ballSelect.append(opt);}
+    block.append(ballSelect);this.root.querySelector('.locker-side-card')!.prepend(block);
+    ballSelect.value=getBallStyle();
+    ballSelect.addEventListener('change',()=>setBallStyle(ballSelect.value as Parameters<typeof setBallStyle>[0]),{signal:this.abort.signal});
     this.bgCanvas = this.root.querySelector<HTMLCanvasElement>('#locker-bg-canvas')!;
     this.canvas = this.root.querySelector<HTMLCanvasElement>('#locker-canvas')!;
     this.bindEvents();
@@ -374,6 +386,12 @@ export class LockerRoomOverlay {
     this.renderer.shadowMap.enabled = true;
 
     this.scene = new Scene();
+    const ballScene=this.scene;
+    void loadFootball().then(ball=>{
+      if(this.abort.signal.aborted){disposeTree(ball);return;}
+      this.previewBall=ball;setFootballStyle(ball,getBallStyle());
+      ball.position.set(.46,.086,.24);ball.rotation.y=.55;ballScene.add(ball);
+    }).catch(error=>console.error('更衣室球模型加载失败',error));
     this.scene.background = null;
 
     this.camera = new PerspectiveCamera(34, 1, 0.1, 30);
@@ -610,6 +628,8 @@ export class LockerRoomOverlay {
   dispose(): void {
     cancelAnimationFrame(this.raf);
     this.abort.abort();
+    this.unsubscribeBallStyle();
+    if(this.previewBall){disposeTree(this.previewBall);this.previewBall.removeFromParent();}
     this.previewActor?.dispose();
     this.scene?.clear();
     this.renderer?.dispose();

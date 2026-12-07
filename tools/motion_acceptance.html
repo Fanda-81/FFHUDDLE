@@ -1,0 +1,5 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FF-HUDDLE 游戏动作验收</title><style>
+body{margin:16px;background:#e9eef2;color:#172534;font:15px system-ui}h1{font-size:22px}button,select,input{font:inherit;padding:8px;margin:5px}canvas{display:block;max-width:100%;border:1px solid #789}#gallery img{width:100%;display:block;margin:8px 0}pre{white-space:pre-wrap}section{max-width:1280px;margin:auto}#status{font-weight:bold}a{color:#125bc6}
+</style></head><body><section><h1>游戏真实渲染管线 · 逐动作验收</h1><p>复用 ActorView；未导入的动作明确列缺失，不用别的动作冒充。男女共用语义动作库要求同时核对。</p>
+<button id="run" disabled>全量采样并保存证据</button><button id="overlays" disabled>验收奔跑中的接球/拔旗分层</button><select id="clip"></select><button id="play">播放/暂停</button><input id="seek" type="range" min="0" max="1" step=".001" value="0"><span id="clock"></span><p id="status">载入运行包…</p>
+<canvas id="view" width="1280" height="580"></canvas><div id="gallery"></div><pre id="summary"></pre><script type="module" src="./motion_acceptance.ts"></script></section></body></html>

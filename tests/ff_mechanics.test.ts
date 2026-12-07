@@ -93,6 +93,7 @@ test('FF RB auto-handoff transfers ball within 1.25m on run plays and cancels if
   const m2 = new MatchSimulation(specs);
   m2.setOffensePlay('outside_run');
   m2.snap();
+  m2.snapElapsed=10/30+.22; // receipt boundary, before next tick can perform RB exchange
   assert.equal(m2.requestPass(2, false, 0.2), true);
   assert.equal(m2.rbTask, 'cancelled');
   assert.equal(m2.handoffDone, false);
@@ -143,6 +144,7 @@ test('dead-ball players stand still, QB release is fast (~0.54s), defense slots 
 
   const m = new MatchSimulation(specs);
   m.snap();
+  for(let i=0;i<34;i++)m.step(STEP,idle);
   assert.equal(m.requestPass(2, false, 0.8), true);
   assert.ok(m.pendingPass);
   assert.ok(m.pendingPass.release <= 0.45, `expected fast bullet QB release <=0.45s, got ${m.pendingPass.release}`);

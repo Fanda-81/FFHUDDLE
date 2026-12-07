@@ -31,7 +31,8 @@ import { DEF_SLOT_BY_INDEX, FIELD, MatchSimulation } from '../core/match';
 import { chargeFromHoldMs, PASS_CHARGE } from '../core/passing';
 import { angleDelta, STEP } from '../core/simulation';
 import { ActorView, loadActorAsset, type ActorAsset } from '../render/actors';
-import { loadFootball } from '../render/football';
+import { loadFootball, getBallStyle, setFootballStyle, subscribeBallStyle } from '../render/football';
+import {snapProgress, SNAP_RECEIVE_SECONDS} from '../core/ball_motion';
 import { disposeTree } from '../render/resources';
 import { buildStreet, type StreetScene } from '../render/street';
 import { buildCityStadium, CITY_LIGHTING, isCityStadium } from '../render/city_stadiums';
@@ -257,6 +258,7 @@ export class MatchGame {
   private projected = new Vector3();
   private grip = new Vector3();
   private snapOrigin = new Vector3();
+  private snapReleased=false;
   private lastGrip = new Vector3();
   private flightCorrection = new Vector3();
   private lastOwner: number | null = null;
@@ -287,6 +289,7 @@ export class MatchGame {
   private accumulator = 0;
   private ready = false;
   private disposed = false;
+  private unsubscribeBallStyle = subscribeBallStyle(id=>{if(this.ball)setFootballStyle(this.ball,id);});
   private dpr = matchMedia('(pointer:coarse)').matches ? 1 : 1.5;
   private uiTime = 0;
   private portrait = false;
@@ -767,6 +770,7 @@ export class MatchGame {
       }
       this.asset = asset;
       this.ball = ball;
+      setFootballStyle(ball,getBallStyle());
       this.scene.add(ball);
       this.match = new MatchSimulation(new Map(asset.manifest.clips.map((c) => [c.name, c])));
       this.match.onStatEvent = (ev) => {
@@ -987,6 +991,7 @@ export class MatchGame {
 
   /** Applies Codex's contrast-checked AI uniform + greyish semi-transparent ghost look on players 5..9. */
   private applyAiContrastStyle(): void {
+    this.hud.setHomeTeamIdentity((OUTFIT_PRESETS[this.rosterLooks[0]?.outfit??0]??OUTFIT_PRESETS[0]).id);
     const homeOutfit = OUTFIT_PRESETS[this.rosterLooks[0]?.outfit ?? 0] ?? OUTFIT_PRESETS[0];
     const aiColors = chooseAiUniform({ primary: homeOutfit.jerseyBg, secondary: homeOutfit.accent });
     for (let i = 5; i < 10; i++) {
@@ -1121,10 +1126,11 @@ export class MatchGame {
         if (m.owner !== null) {
           const holder = m.players[m.owner];
           this.actors[m.owner].grip(this.grip, holder.duck ? 'two' : holder.visual?.kind === 'one_hand' ? 'one' : 'normal');
-          if (m.phase === 'live' && m.owner === m.quarterback && m.snapElapsed < 0.2) {
+          if (m.phase === 'ready' || (m.phase === 'live' && m.owner === m.quarterback && m.snapElapsed < SNAP_RECEIVE_SECONDS)) {
             const centerActor = this.actors[m.offenseBase + 1];
-            centerActor.grip(this.snapOrigin, 'normal');
-            const pSnap = Math.min(1, m.snapElapsed / 0.2);
+            const pSnap = m.phase === 'ready' ? 0 : snapProgress(m.snapElapsed);
+            if(pSnap === 0){centerActor.grip(this.snapOrigin, 'two');this.snapReleased=false;}
+            else if(!this.snapReleased){centerActor.grip(this.snapOrigin,'two');this.snapReleased=true;}
             this.ball.position.lerpVectors(this.snapOrigin, this.grip, pSnap);
             this.ball.position.y += Math.sin(pSnap * Math.PI) * 0.14;
             this.ball.rotation.set(0.3, m.players[m.owner].yaw, m.snapElapsed * 24);
@@ -1624,6 +1630,7 @@ export class MatchGame {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.unsubscribeBallStyle();
     cancelAnimationFrame(this.frame);
     this.abort.abort();
     this.capture.cancel();

@@ -11,7 +11,7 @@ export interface ActionState {
 
 export interface PlayerState {
   bounds?: { x: number; z: number };
-  visual?: { kind: MotionKind; elapsed: number; serial: number };
+  visual?: { kind: MotionKind; elapsed: number; serial: number; rate?: number };
   id: string;
   team: Team;
   position: Vec2;

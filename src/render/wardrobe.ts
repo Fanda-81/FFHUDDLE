@@ -147,7 +147,7 @@ export interface OutfitPreset {
   id: string;
   name: string;
   /** 'original_flames' and 'original_lug' preserve the two model original uniform artworks; 'team_kit_a/b' reserve two new team uniform texture kits! */
-  kind: 'original_flames' | 'original_lug' | 'team_kit_a' | 'team_kit_b' | 'custom';
+  kind: 'original_flames' | 'original_lug' | 'team_kit_a' | 'team_kit_b' | 'nova' | 'custom';
   jerseyBg: string;
   jerseyStripe: string;
   numFill: string;
@@ -315,6 +315,11 @@ export const OUTFIT_PRESETS: readonly OutfitPreset[] = [
     socks: '#ffffff',
     accent: '#ec4899',
   },
+  {
+    id:'chengdu_nova',name:'成都 NOVA',kind:'nova',
+    jerseyBg:'#fafafa',jerseyStripe:'#202c57',numFill:'#202c57',numStroke:'#ef4e12',
+    pants:'#202c57',sleeves:'#fafafa',socks:'#ffffff',accent:'#ef4e12',
+  },
 ];
 
 export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
@@ -473,6 +478,7 @@ export function applyRosterLookChange(
 }
 
 export interface OriginalUniformImages {
+  novaSheet?:HTMLImageElement;
   flamesFront?: HTMLImageElement;
   flamesBack?: HTMLImageElement;
   lugFront?: HTMLImageElement;
@@ -495,7 +501,7 @@ function loadImg(url: string): Promise<HTMLImageElement | undefined> {
 }
 
 export async function loadOriginalUniformImages(): Promise<OriginalUniformImages> {
-  const [flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack] = await Promise.all([
+  const [flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet] = await Promise.all([
     loadImg('/assets/uniforms/flames_front.png'),
     loadImg('/assets/uniforms/flames_back.png'),
     loadImg('/assets/uniforms/lug_front.png'),
@@ -504,8 +510,9 @@ export async function loadOriginalUniformImages(): Promise<OriginalUniformImages
     loadImg('/assets/uniforms/team_a_back.png'),
     loadImg('/assets/uniforms/team_b_front.png'),
     loadImg('/assets/uniforms/team_b_back.png'),
+    loadImg('/assets/uniforms/nova/clean-sheet.png'),
   ]);
-  return { flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack };
+  return { flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet };
 }
 
 /**
@@ -527,6 +534,11 @@ export function createJerseyNumberTexture(
   const numText = String(Math.max(0, Math.min(99, Math.round(jerseyNumber))));
   // Female jersey torso UV sits slightly higher & tighter than male boxy cut
   const femaleShiftY = gender === 'female' ? -18 : 0;
+
+  if(preset.kind==='nova' && originals?.novaSheet){
+    paintNovaJersey(ctx,originals.novaSheet,Number(numText),isBack,gender);
+    const tex=new CanvasTexture(c);tex.colorSpace=SRGBColorSpace;tex.flipY=false;return tex;
+  }
 
   const originalImg =
     preset.kind === 'original_flames'
@@ -1054,4 +1066,31 @@ export function disposeAttachmentGroup(group: Group): void {
 
 export function disposeTextureSafe(tex?: Texture | null): void {
   tex?.dispose();
+}
+
+
+// Artwork crop and number anchors use the same front/back PhotoUV coordinate frame.
+// Existing female mesh stays slender; artwork is fitted inside its narrower sampled UV range.
+export function novaNumberLayout(number:number,isBack:boolean,gender:PlayerGender){
+ const value=String(Math.max(0,Math.min(99,Math.round(number)||0)));
+ const width=gender==='female'?.58:1;
+ return {value,width,body:{x:256,y:isBack?288:338,size:isBack?158:112},
+ shoulders:[{x:256-173*width,y:36,angle:-.40},{x:256+173*width,y:36,angle:.40}]};
+}
+function paintNovaJersey(ctx:CanvasRenderingContext2D,sheet:HTMLImageElement,number:number,back:boolean,gender:PlayerGender):void{
+ const layout=novaNumberLayout(number,back,gender);
+ const artworkWidth=gender==='female'&&back?.48:layout.width;
+ const w=512*artworkWidth,left=(512-w)/2;
+ ctx.fillStyle='#f8f8f8';ctx.fillRect(0,0,512,512);
+ // Sheet is 2172×724; source shirt body spans 340..790 / 1380..1830, not the sleeve silhouette.
+ ctx.drawImage(sheet,back?1380:340,14,450,696,left,0,w,512);
+ const draw=(x:number,y:number,size:number,angle=0)=>{
+ ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(layout.width,1);
+ ctx.font='900 '+size+'px Impact, "Arial Black", sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+ ctx.strokeStyle='#862a24';ctx.lineWidth=size*.095;ctx.strokeText(layout.value,0,0);
+ ctx.strokeStyle='#ef4e12';ctx.lineWidth=size*.055;ctx.strokeText(layout.value,0,0);
+ ctx.fillStyle='#202c57';ctx.fillText(layout.value,0,0);ctx.restore();
+ };
+ draw(layout.body.x,layout.body.y,layout.body.size);
+ for(const shoulder of layout.shoulders)draw(shoulder.x,shoulder.y,45,shoulder.angle);
 }

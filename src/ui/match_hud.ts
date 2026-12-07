@@ -284,7 +284,7 @@ export class MatchHud {
     <div class="trick-callout" id="trick-callout" aria-hidden="true"><b id="callout-big"></b><span id="callout-tag"></span></div>
     <div class="scoreboard">
       <div class="score-row">
-        <span class="team-pill home-score"><em>YOU</em><b id="score-home">0</b></span>
+        <span class="team-pill home-score"><em id="home-team-identity">YOU</em><b id="score-home">0</b></span>
         <span class="match-clock" id="match-clock">1H · 1:30</span>
         <span class="team-pill away-score"><b id="score-away">0</b><em>AI</em></span>
       </div>
@@ -392,6 +392,18 @@ export class MatchHud {
       { signal },
     );
     this.syncLangLabels();
+  }
+
+  /** Stable home-team identity follows selected uniform, never current possession. */
+  setHomeTeamIdentity(outfitId:string):void{
+    const el=this.container.querySelector<HTMLElement>('#home-team-identity')!;
+    if(outfitId==='chengdu_nova'){
+      el.replaceChildren();
+      const img=document.createElement('img');img.src='/assets/uniforms/nova/logo.svg';
+      img.alt='成都 NOVA 队徽';img.style.cssText='width:26px;height:26px;object-fit:contain;';
+      const name=document.createElement('span');name.textContent='成都 NOVA';
+      el.style.cssText='display:flex;align-items:center;gap:5px;font-style:normal;';el.append(img,name);
+    }else{el.textContent='YOU';el.style.cssText='';}
   }
 
   setStadium(stadiumId: StadiumId): void {

@@ -138,13 +138,19 @@ export class EndzonePylons {
 }
 
 /**
- * Festive glowing gold-to-ice-cyan ribbon trail + twinkling holiday sparkles behind the flying football.
+ * Eight-sided volumetric gold-to-ice-cyan tube trail + twinkling holiday sparkles behind the flying football.
  * Pre-allocated GPU buffers: zero per-frame allocations!
  */
 export class PassTrail {
   readonly root = new Group();
   private readonly maxPoints = 24;
   private history: Vector3[];
+  private tangent=new Vector3();
+  private normal=new Vector3();
+  private binormal=new Vector3();
+  private up=new Vector3(0,1,0);
+  private side=new Vector3(1,0,0);
+  private readonly sides=8;
   private count = 0;
   private sampleAccum = 0;
   private fade = 0;
@@ -159,7 +165,7 @@ export class PassTrail {
     this.history = Array.from({ length: this.maxPoints }, () => new Vector3());
 
     // Pre-allocated triangle-strip ribbon (2 vertices per history sample)
-    const vertCount = this.maxPoints * 2;
+    const vertCount = this.maxPoints * this.sides;
     this.ribbonPos = new Float32Array(vertCount * 3);
     const colors = new Float32Array(vertCount * 3);
     const indices: number[] = [];
@@ -172,11 +178,12 @@ export class PassTrail {
       const t = i / (this.maxPoints - 1);
       if (t < 0.5) tmp.copy(headCol).lerp(midCol, t * 2);
       else tmp.copy(midCol).lerp(tailCol, (t - 0.5) * 2);
-      colors.set([tmp.r, tmp.g, tmp.b], i * 6);
-      colors.set([tmp.r, tmp.g, tmp.b], i * 6 + 3);
-      if (i < this.maxPoints - 1) {
-        const a = i * 2;
-        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      for(let j=0;j<this.sides;j++){
+        colors.set([tmp.r,tmp.g,tmp.b],(i*this.sides+j)*3);
+        if(i<this.maxPoints-1){
+          const a=i*this.sides+j,b=i*this.sides+(j+1)%this.sides;
+          indices.push(a,b,a+this.sides,b,b+this.sides,a+this.sides);
+        }
       }
     }
 
@@ -259,19 +266,23 @@ export class PassTrail {
       return;
     }
 
-    // Rebuild ribbon quad strip in-place
+    // Update preallocated tube rings perpendicular to flight tangent
     for (let i = 0; i < this.maxPoints; i++) {
       const p = this.history[i];
       const t = i / (this.maxPoints - 1);
-      const halfW = (1 - t) * 0.21 * this.fade;
-      const sway = Math.sin(time * 24 + i * 0.65) * 0.03 * t;
-      // Horizontal ribbon span (looks crisp & luminous from elevated broadcast camera)
-      this.ribbonPos[i * 6] = p.x - halfW;
-      this.ribbonPos[i * 6 + 1] = p.y + sway;
-      this.ribbonPos[i * 6 + 2] = p.z;
-      this.ribbonPos[i * 6 + 3] = p.x + halfW;
-      this.ribbonPos[i * 6 + 4] = p.y - sway;
-      this.ribbonPos[i * 6 + 5] = p.z;
+      const radius=(1-t)*.12*this.fade;
+      this.tangent.subVectors(this.history[Math.max(0,i-1)],this.history[Math.min(this.maxPoints-1,i+1)]);
+      if(this.tangent.lengthSq()<1e-10)this.tangent.set(0,0,1);
+      this.tangent.normalize();
+      this.normal.crossVectors(this.tangent,Math.abs(this.tangent.y)>.95?this.side:this.up).normalize();
+      this.binormal.crossVectors(this.tangent,this.normal).normalize();
+      for(let j=0;j<this.sides;j++){
+        const angle=j/this.sides*Math.PI*2;
+        const c=Math.cos(angle)*radius,d=Math.sin(angle)*radius,k=(i*this.sides+j)*3;
+        this.ribbonPos[k]=p.x+this.normal.x*c+this.binormal.x*d;
+        this.ribbonPos[k+1]=p.y+this.normal.y*c+this.binormal.y*d;
+        this.ribbonPos[k+2]=p.z+this.normal.z*c+this.binormal.z*d;
+      }
 
       // Offset twinkling snow sparkles gently around the spiral arc
       const angle = time * 8 + i * 1.9;
