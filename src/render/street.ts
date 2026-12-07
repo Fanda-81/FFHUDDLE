@@ -25,6 +25,7 @@ import {
   type Texture,
 } from 'three';
 import type { PerformancePolicy } from '../logic';
+import type { OutlineMode } from './gamified_pbr';
 import { batchStaticMeshes } from './static_batch';
 
 export interface StreetScene {
@@ -34,6 +35,8 @@ export interface StreetScene {
   setFlipped(flipped: boolean): void;
   setAtmosphere(skyHex: string, horizonHex: string): void;
   applyPerformancePolicy(policy: PerformancePolicy): void;
+  setOutlineMode?(mode: OutlineMode): void;
+  dispose?(): void;
 }
 
 interface StreetVibe {
