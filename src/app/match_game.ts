@@ -1,3 +1,5 @@
+import {AutoMatchSeries} from '../core/auto_match_series';
+import {sampleGodotPass} from '../core/passing';
 import {RecordedMatchAudio} from '../ui/recorded_match_audio';
 import {matchAmbience} from '../core/match_recordings';
 import {
@@ -288,6 +290,9 @@ export class MatchGame {
   private accumulator = 0;
   private ready = false;
   private disposed = false;
+  private series=new AutoMatchSeries();
+  private awayKit?:number;
+  private seriesRoundHalf=90;
   private recordedAudio=new RecordedMatchAudio();
   private audioPlaySerial=-1;
   private audioOpening=true;
@@ -601,6 +606,12 @@ export class MatchGame {
       this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
     };
     this.hud.onExitReplay = () => this.exitReplay();
+    this.hud.onAutoSetup=options=>{
+      this.series.configure(options);
+      this.hud.setAutoOptions(options);
+      if(options.mode==='off'){this.match?.setAutoPlay(false);return;}
+      this.startSeriesRound();
+    };
     this.hud.onAutoPlay = (enabled) => {
       this.match?.setAutoPlay(enabled);
       if (this.match) {
@@ -791,6 +802,12 @@ export class MatchGame {
       setFootballStyle(ball,getBallStyle());
       this.scene.add(ball);
       this.match = new MatchSimulation(new Map(asset.manifest.clips.map((c) => [c.name, c])));
+      this.match.getReleasePosition=index=>{
+        const player=this.match!.players[index],actor=this.actors[index];
+        actor.update(player,0,player.position.x,player.position.z,player.yaw);
+        actor.grip(this.grip);
+        return {x:this.grip.x,y:this.grip.y,z:this.grip.z};
+      };
       this.match.onStatEvent = (ev) => {
         try {
           this.matchStats.consume(ev);
@@ -830,6 +847,12 @@ export class MatchGame {
       this.ready = true;
       this.hud.ready();
       this.hud.update(this.match);
+      const autoParams=new URLSearchParams(location.search);
+      if(autoParams.get('autoplay')==='loop'){
+        this.series.configure({mode:'loop',homeKit:0,awayKit:1,rotateHome:true,rotateAway:true,halfSeconds:Number(autoParams.get('roundSeconds')??90)});
+        this.hud.setAutoOptions(this.series.options);this.startSeriesRound();
+      }
+
       if (new URLSearchParams(location.search).has('showSettlement')) {
         this.hud.showSettlement(this.matchStats.snapshot(), this.match.score, true);
       }
@@ -997,6 +1020,22 @@ export class MatchGame {
     }
   }
 
+  private startSeriesRound():void{
+    if(!this.match)return;
+    const next=this.series.nextRound(OUTFIT_PRESETS.length);
+    this.resetMatchTrackers();this.recordedAudio.reset();this.audioPlaySerial=-1;
+    for(const look of this.rosterLooks)look.outfit=next.homeKit;
+    this.awayKit=next.awayKit;this.seriesRoundHalf=next.halfSeconds;
+    this.hud.setAwayTeamIdentity(OUTFIT_PRESETS[next.awayKit].name);
+    this.match.halfSeconds=this.seriesRoundHalf;this.match.restart();
+    this.match.setAutoPlay(true);this.syncActiveHomeUnit();this.applyAiContrastStyle();
+    this.input.reset();this.charging=undefined;this.accumulator=0;this.lastOwner=null;
+    this.passTrail.clear();this.pylons.reset();this.tdVfx.clear();this.droppedFlagsFX.clear();this.lastDroppedCount=0;
+    this.lastScoreTotal=0;
+    this.storePrevious();this.rebuildRouteLines(this.match);
+    this.match.message='第 '+next.round+' 场 · '+OUTFIT_PRESETS[next.homeKit].name+' VS '+OUTFIT_PRESETS[next.awayKit].name;
+  }
+
   private activeRosterOffset(): number {
     return this.match?.possession === 'away' ? 5 : 0;
   }
@@ -1029,6 +1068,10 @@ export class MatchGame {
   private applyAiContrastStyle(): void {
     this.hud.setHomeTeamIdentity((OUTFIT_PRESETS[this.rosterLooks[0]?.outfit??0]??OUTFIT_PRESETS[0]).id);
     const homeOutfit = OUTFIT_PRESETS[this.rosterLooks[0]?.outfit ?? 0] ?? OUTFIT_PRESETS[0];
+    if(this.awayKit!==undefined){
+      for(let i=5;i<10;i++)this.actors[i]?.applyLook({...this.rosterLooks[i-5],gender:this.actors[i].gender,outfit:this.awayKit,number:10+(i-5)*7});
+      return;
+    }
     const aiColors = chooseAiUniform({ primary: homeOutfit.jerseyBg, secondary: homeOutfit.accent });
     for (let i = 5; i < 10; i++) {
       this.actors[i]?.setAiGhostStyle(aiColors.primary, aiColors.secondary);
@@ -1130,6 +1173,7 @@ export class MatchGame {
       this.sfx.step(dt, false);
 
       // Auto-open post-match settlement panel when match finishes
+      if(m.phase==='over'&&this.series.options.mode==='loop'){this.startSeriesRound();}
       if (m.phase === 'over' && !this.settlementShown) {
         this.settlementShown = true;
         const rows = (() => {
@@ -1178,7 +1222,7 @@ export class MatchGame {
             if(pSnap === 0){centerActor.grip(this.snapOrigin, 'two');this.snapReleased=false;}
             else if(!this.snapReleased){centerActor.grip(this.snapOrigin,'two');this.snapReleased=true;}
             this.ball.position.lerpVectors(this.snapOrigin, this.grip, pSnap);
-            this.ball.position.y += Math.sin(pSnap * Math.PI) * 0.14;
+            this.ball.position.y += Math.sin(pSnap * Math.PI) * 0.12;
             this.ball.rotation.set(0.3, m.players[m.owner].yaw, m.snapElapsed * 24);
           } else {
             this.ball.position.copy(this.grip);
@@ -1190,8 +1234,9 @@ export class MatchGame {
           const blend = m.flight ? Math.max(0, 1 - m.flight.elapsed / 0.14) : 0;
           this.ball.position.set(m.ball.x, m.ball.y, m.ball.z).addScaledVector(this.flightCorrection, blend);
           if (m.flight) {
-            this.ball.lookAt(m.flight.to.x, m.flight.to.y, m.flight.to.z);
-            this.ball.rotateZ(m.totalTime * 32);
+            const v=sampleGodotPass(m.flight.from,m.flight.to,m.flight.duration,m.flight.elapsed,m.flight.drag,m.flight.gravityScale).velocity;
+            this.ball.lookAt(this.ball.position.x+v.x,this.ball.position.y+v.y,this.ball.position.z+v.z);
+            this.ball.rotateZ(-m.flight.elapsed*Math.PI*2*8);
           }
         }
         this.lastOwner = m.owner;

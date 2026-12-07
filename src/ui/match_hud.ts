@@ -1,3 +1,5 @@
+import {OUTFIT_PRESETS} from '../render/wardrobe';
+import type {AutoMatchOptions} from '../core/auto_match_series';
 import { DEF_SLOT_BY_INDEX, type MatchSimulation } from '../core/match';
 import {
   DEFENSE_PLANS,
@@ -274,6 +276,9 @@ export class MatchHud {
   private brightness = 1.0;
   private nightMode = false;
   private autoPlayActive = false;
+  private autoOptions:AutoMatchOptions={mode:'off',homeKit:0,awayKit:1,rotateHome:false,rotateAway:true,halfSeconds:90};
+  onAutoSetup:(options:AutoMatchOptions)=>void=()=>{};
+
   private lang: UiLang = loadUiLang();
   private stadiumId: StadiumId = 'xmas';
   private streetVibeName = '暖金街区';
@@ -355,9 +360,7 @@ export class MatchHud {
     container.querySelector('#auto-match-btn')!.addEventListener(
       'click',
       () => {
-        this.autoPlayActive = !this.autoPlayActive;
-        this.onAutoPlay(this.autoPlayActive);
-        this.syncAutoButton();
+        this.openAutoMatchPanel();
       },
       { signal },
     );
@@ -365,6 +368,35 @@ export class MatchHud {
   }
 
   /** Stable home-team identity follows selected uniform, never current possession. */
+  setAutoOptions(options:AutoMatchOptions):void{this.autoOptions={...options};}
+  private openAutoMatchPanel():void{
+    const options=OUTFIT_PRESETS.map((p,i)=>'<option value="'+i+'">'+p.name+'</option>').join('');
+    this.open('<h2>自动比赛</h2><p>无限模式会跳过赛后结算，按选择换装后继续下一场；可随时打开此菜单停止。</p>'+
+      '<label>比赛模式<select id="series-mode"><option value="off">手动比赛</option><option value="single">自动打一场</option><option value="loop">无限自动比赛</option></select></label>'+
+      '<label>我方球衣<select id="series-home">'+options+'</select></label>'+
+      '<label>新对手球衣<select id="series-away">'+options+'</select></label>'+
+      '<label><input type="checkbox" id="series-rotate-home">每场轮换我方球衣</label>'+
+      '<label><input type="checkbox" id="series-rotate-away">每场更换对手</label>'+
+      '<label>每半场时长<select id="series-half"><option value="30">30秒</option><option value="60">60秒</option><option value="90">90秒</option></select></label>'+
+      '<button id="series-start" class="primary">应用并开始</button><button id="series-stop">停止自动比赛</button>');
+    const get=<T extends HTMLElement>(id:string)=>this.container.querySelector<T>('#'+id)!;
+    get<HTMLSelectElement>('series-mode').value=this.autoOptions.mode;
+    get<HTMLSelectElement>('series-home').value=String(this.autoOptions.homeKit);
+    get<HTMLSelectElement>('series-away').value=String(this.autoOptions.awayKit);
+    get<HTMLInputElement>('series-rotate-home').checked=this.autoOptions.rotateHome;
+    get<HTMLInputElement>('series-rotate-away').checked=this.autoOptions.rotateAway;
+    get<HTMLSelectElement>('series-half').value=String(this.autoOptions.halfSeconds);
+    get('series-start').addEventListener('click',()=>{
+      const value:AutoMatchOptions={mode:get<HTMLSelectElement>('series-mode').value as AutoMatchOptions['mode'],
+      homeKit:Number(get<HTMLSelectElement>('series-home').value),awayKit:Number(get<HTMLSelectElement>('series-away').value),
+      rotateHome:get<HTMLInputElement>('series-rotate-home').checked,rotateAway:get<HTMLInputElement>('series-rotate-away').checked,
+      halfSeconds:Number(get<HTMLSelectElement>('series-half').value)};
+      this.close();this.autoOptions=value;this.onAutoSetup(value);
+    },{signal:this.panelAbort!.signal});
+    get('series-stop').addEventListener('click',()=>{this.close();this.autoOptions.mode='off';this.onAutoSetup({...this.autoOptions});},{signal:this.panelAbort!.signal});
+  }
+
+  setAwayTeamIdentity(name:string):void{const el=this.container.querySelector('.away-score em');if(el)el.textContent=name;}
   setHomeTeamIdentity(outfitId:string):void{
     const el=this.container.querySelector<HTMLElement>('#home-team-identity')!;
     if(outfitId==='chengdu_nova'){
@@ -420,11 +452,12 @@ export class MatchHud {
     const btn = this.container.querySelector<HTMLButtonElement>('#auto-match-btn');
     if (!btn) return;
     btn.classList.toggle('active', this.autoPlayActive);
+    if(this.autoOptions.mode==='loop'&&this.autoPlayActive){btn.title='无限自动比赛 · 点击调整球衣或停止';}
     btn.setAttribute('aria-pressed', String(this.autoPlayActive));
     btn.querySelector('span')!.textContent =
       this.lang === 'zh'
         ? this.autoPlayActive
-          ? '🤖 自动中'
+          ? (this.autoOptions.mode==='loop'?'♾ 无限比赛':'🤖 自动中')
           : '🤖 自动比赛'
         : this.autoPlayActive
           ? '🤖 AUTO ON'

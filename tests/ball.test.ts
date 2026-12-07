@@ -16,8 +16,9 @@ test('snap stays with centre until authored release, transport is continuous, QB
  for(const team of ['home','away'] as const){
  const m=new MatchSimulation(new Map(manifest.clips.map(c=>[c.name,c])));m.restart(team);m.snap();
  assert.equal(m.requestPass(m.offenseBase+2,true),false);
- for(let i=0;i<33;i++)m.step(1/60,{move:{x:0,z:0},sprint:false});
+ for(let i=0;i<29;i++)m.step(1/60,{move:{x:0,z:0},sprint:false});
  assert.equal(m.requestPass(m.offenseBase+2,true),false);
+ m.step(1/60,{move:{x:0,z:0},sprint:false});
  m.step(1/60,{move:{x:0,z:0},sprint:false});
  assert.equal(m.requestPass(m.offenseBase+2,true),true);
  }

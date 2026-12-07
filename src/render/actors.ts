@@ -98,6 +98,12 @@ export async function loadActorAsset(progress: (text: string) => void): Promise<
   for (const spec of manifest.clips)
     if (!gltf.animations.some((c) => c.name === spec.name && Math.abs(c.duration - spec.length) < 0.002))
       throw new Error('片段与清单不一致 ' + spec.name);
+  const [qbMale,qbFemale,qbManifest]=await Promise.all([
+    loader.loadAsync('/assets/qb/male.glb'),loader.loadAsync('/assets/qb/female.glb'),
+    fetch('/assets/qb/motion.json').then(r=>{if(!r.ok)throw new Error('Missing QB manifest');return r.json();})
+  ]);
+  gltf.animations.push(...qbMale.animations);femaleGltf?.animations.push(...qbFemale.animations);
+  manifest.clips.push(...qbManifest.clips);
   return {
     model: gltf.scene,
     clips: gltf.animations,

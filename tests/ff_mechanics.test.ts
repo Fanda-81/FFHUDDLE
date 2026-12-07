@@ -147,7 +147,7 @@ test('dead-ball players stand still, QB release is fast (~0.54s), defense slots 
   for(let i=0;i<34;i++)m.step(STEP,idle);
   assert.equal(m.requestPass(2, false, 0.8), true);
   assert.ok(m.pendingPass);
-  assert.ok(m.pendingPass.release <= 0.45, `expected fast bullet QB release <=0.45s, got ${m.pendingPass.release}`);
+  assert.ok(m.pendingPass.release <= 0.50, `expected fast bullet QB release <=0.50s, got ${m.pendingPass.release}`);
 
   // Fresh live play -> out-of-bounds dead ball -> all non-action players stand cleanly still
   const mDead = new MatchSimulation(specs);

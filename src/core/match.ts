@@ -1,3 +1,5 @@
+import {sampleRoot} from './simulation';
+import {sampleGodotPass,chooseQbPass} from './passing';
 import type {MatchCue} from './match_recordings';
 import {SNAP_RECEIVE_SECONDS} from './ball_motion';
 import type { ClipSpec, MotionKind, PlayerIntent, Team, Vec2 } from '../contracts';
@@ -32,7 +34,6 @@ import {
   LineupController,
   netYards,
   observeBallCrossing,
-  planPass,
   pullFlag,
   recordDefenderTouch,
   recordExchange,
@@ -80,6 +81,8 @@ interface Flight {
   elapsed: number;
   duration: number;
   arcHeight: number;
+  drag:number;
+  gravityScale:number;
   high: boolean;
   charge: number;
   target: number;
@@ -124,6 +127,7 @@ export class MatchSimulation {
   firstDown = 0;
   score = { home: 0, away: 0 };
   half = 1;
+  halfSeconds=90;
   clock = 90;
   playClock = 0;
   phaseClock = 0;
@@ -145,7 +149,6 @@ export class MatchSimulation {
   droppedFlags: { side: FlagSide; x: number; y: number; z: number }[] = [];
   qbState: QbState = createQbState('0');
   readonly skillCooldowns = new SkillCooldowns();
-  private qbHomeX = 0;
 
   // FF Playbook, RB handoff, Close Press & Deep Defense state
   userOffensePlayId = 'mesh';
@@ -161,6 +164,8 @@ export class MatchSimulation {
   snapElapsed = 0;
   // Wave 2 custom edited offense tactic + authoritative stat/audio event hooks
   customOffenseTactic?: EditableTactic;
+  getReleasePosition?:(index:number)=>{x:number;y:number;z:number};
+  private qbSnapZ=0;
   onStatEvent?: (event: StatEvent) => void;
   onAudioCue?: (effect: FieldEffect, playerIndex: number) => void;
   onRecordedCue?: (cue:MatchCue,playerIndex?:number)=>void;
@@ -376,7 +381,6 @@ export class MatchSimulation {
       p.movementPhase = 'idle';
       // Authentic pre-snap athletic stances: Center crouched snap-ready, WR 2-point, DB ready stance!
       p.motion = attack ? (s === 1 ? 'snap' : s >= 2 ? 'wr_stance' : 'idle') : 'cb_stance';
-      if (attack && s === 0) this.qbHomeX = p.position.x;
       p.lastIntentYaw = p.yaw;
     }
 
@@ -390,7 +394,6 @@ export class MatchSimulation {
         if (fPt) {
           this.players[idx].position.x = clamp(fPt.x, -FIELD.halfWidth + 0.7, FIELD.halfWidth - 0.7);
           this.players[idx].position.z = clamp(fPt.z, -FIELD.halfLength + 0.6, FIELD.halfLength - 0.6);
-          if (s === 0) this.qbHomeX = this.players[idx].position.x;
         }
       }
     }
@@ -480,7 +483,9 @@ export class MatchSimulation {
         : '锁定 QB · 右摇杆滑动拔旗';
     this.visual(this.players[this.offenseBase + 1], 'snap');
     const snapVisual=this.players[this.offenseBase+1].visual;
-    if(snapVisual){snapVisual.elapsed=0;snapVisual.rate=1;}
+    if(snapVisual){snapVisual.elapsed=0;snapVisual.rate=(this.specs.get('snap')?.length??1.033333)/SNAP_RECEIVE_SECONDS;}
+    this.qbSnapZ=this.players[this.quarterback].position.z;
+    if(this.specs.has('qb_snap')){this.visual(this.players[this.quarterback],'qb_snap');this.players[this.quarterback].visual!.rate=(this.specs.get('qb_snap')!.event_seconds??.8)/SNAP_RECEIVE_SECONDS;}
     return true;
   }
 
@@ -513,21 +518,20 @@ export class MatchSimulation {
     }
     // FF RB Rule: committing a pass immediately cancels pending RB handoff!
     if (this.rbTask === 'approach') this.rbTask = 'cancelled';
-    qb.yaw = Math.atan2(target.position.x - qb.position.x, target.position.z - qb.position.z);
+    const targetYaw = Math.atan2(target.position.x - qb.position.x, target.position.z - qb.position.z);
+    const relativeAngle=Math.atan2(Math.sin(targetYaw-qb.yaw),Math.cos(targetYaw-qb.yaw));
     qb.action = undefined;
     const c = clamp(charge, 0, 1);
-    const throwClip: MotionKind =
-      c >= 0.55 && this.specs.has('quick_pass')
-        ? 'quick_pass'
-        : c <= 0.25 && this.specs.has('lob_pass')
-          ? 'lob_pass'
-          : 'pass';
+    const selected=chooseQbPass(Math.hypot(target.position.x-qb.position.x,target.position.z-qb.position.z)/FIELD.yard,c,relativeAngle,this.random());
+    const throwClip:MotionKind=this.specs.has(selected)?selected:(c<.5?'lob_pass':'pass');
+    qb.yaw=targetYaw-(this.specs.get(throwClip)?.release_yaw??0);
     this.visual(qb, throwClip);
+    if(qb.visual)qb.visual.rate=2.2;
     // Snappy QB release: 0.40s bullet, 0.44s quick-tap lob, 0.72s medium pass (faster than raw 1.033s clip)
     this.pendingPass = {
       target: id,
       elapsed: 0,
-      release: c >= 0.55 ? 0.4 : c <= 0.25 ? 0.44 : 0.72,
+      release: Math.max(.05,(this.specs.get(throwClip)?.event_seconds??.45))/2.2,
       charge: c,
     };
     this.message = c >= 0.6 ? '平快传球' : c <= 0.2 ? '吊高传球' : '传球';
@@ -549,18 +553,26 @@ export class MatchSimulation {
     });
     // Codex Wave 1 QB pass precision scatter (scales with distance + QB running speed)
     const runRatio = clamp(qb.speed / Math.max(1, qb.maxSpeed ?? SPEED.carrier), 0, 1);
-    const planned = planPass(start, solved.target, runRatio, () => this.random());
+    const error=runRatio>1.5/SPEED.carrier?.30+(.08-.30)*.7:0;
+    const planned={target:{x:solved.target.x+(this.random()*2-1)*error,z:solved.target.z}};
     const finalTarget = {
       x: clamp(planned.target.x, -FIELD.halfWidth + 0.4, FIELD.halfWidth - 0.4),
       z: clamp(planned.target.z, -FIELD.halfLength + 0.5, FIELD.halfLength - 0.5),
     };
+    if(!solved.high){
+      const dx=finalTarget.x-start.x,dz=finalTarget.z-start.z,distance=Math.hypot(dx,dz),limit=20*FIELD.yard;
+      if(distance>limit){finalTarget.x=start.x+dx*limit/distance;finalTarget.z=start.z+dz*limit/distance;}
+    }
+    const releaseYaw=this.specs.get(qb.visual?.kind??'pass')?.release_yaw??0;
+    qb.yaw=Math.atan2(finalTarget.x-qb.position.x,finalTarget.z-qb.position.z)-releaseYaw;
     const catchHeight = rollCatchHeight(solved.high, () => this.random());
     this.flight = {
-      from: { x: start.x, y: 1.48, z: start.z },
+      from: this.getReleasePosition?.(this.quarterback)??{ x: start.x, y: 1.48, z: start.z },
       to: { x: finalTarget.x, y: catchHeight, z: finalTarget.z },
       elapsed: 0,
       duration: solved.duration,
       arcHeight: solved.arcHeight,
+      drag:solved.drag,gravityScale:solved.gravityScale,
       high: solved.high,
       charge: solved.charge,
       target: pending.target,
@@ -934,9 +946,8 @@ export class MatchSimulation {
       receiver.lookTarget = { x: f.from.x, z: f.from.z };
     }
     const t = clamp(f.elapsed / f.duration, 0, 1);
-    this.ball.x = f.from.x + (f.to.x - f.from.x) * t;
-    this.ball.z = f.from.z + (f.to.z - f.from.z) * t;
-    this.ball.y = f.from.y + (f.to.y - f.from.y) * t + Math.sin(t * Math.PI) * f.arcHeight;
+    const arc=sampleGodotPass(f.from,f.to,f.duration,f.elapsed,f.drag,f.gravityScale);
+    Object.assign(this.ball,arc.position);
 
     // FF 0.3.3/0.3.4: High reachable defenders also jump-contest; high lob clears mid-arc underneath coverage
     const maxContestY = f.high ? 2.55 : 2.25;
@@ -1321,16 +1332,14 @@ export class MatchSimulation {
         p.yaw = isOff ? offYaw : defYaw;
         p.lastIntentYaw = p.yaw;
       }
-      // Wave 2: QB lateral warm-up pacing pre-snap (stays facing defense!)
-      const qb = this.players[this.quarterback];
-      if (qb) {
-        const paceTarget = this.qbHomeX + Math.sin(this.phaseClock * 2.15) * 0.44;
-        const dx = paceTarget - qb.position.x;
-        qb.position.x = paceTarget;
-        qb.velocity.x = dx / Math.max(dt, 0.001);
-        qb.velocity.z = 0;
-        qb.speed = Math.min(1.6, Math.abs(qb.velocity.x));
-        qb.movementPhase = qb.speed > 0.25 ? 'cruising' : 'idle';
+      const qb=this.players[this.quarterback];
+      if(qb){
+        qb.speed=0;qb.velocity.x=qb.velocity.z=0;
+        const kind:MotionKind=this.playSerial%2?'qb_signal':'qb_motion';
+        if(this.specs.has(kind)){
+          if(qb.visual?.kind!==kind)this.visual(qb,kind);
+          qb.visual!.elapsed=this.phaseClock%(this.specs.get(kind)!.length);
+        }
       }
       // Keep Center frozen in crouched pre-snap stance until snap() fires!
       const center = this.players[this.offenseBase + 1];
@@ -1397,6 +1406,14 @@ export class MatchSimulation {
         }
       } else this.ai(i, input, dt);
 
+      const dropTime=this.snapElapsed-SNAP_RECEIVE_SECONDS;
+      const dropping=i===this.quarterback&&this.owner===i&&!this.pendingPass&&dropTime>=0&&dropTime<.8&&this.specs.has('qb_drop');
+      if(dropping){
+        input.move.x=input.move.z=0;
+        if(p.visual?.kind!=='qb_drop')this.visual(p,'qb_drop');
+        p.visual!.elapsed=dropTime*this.specs.get('qb_drop')!.length/.8;
+        p.visual!.rate=0;
+      }
       if (this.pendingPass && i === this.quarterback) {
         input.move.x = input.move.z = 0;
         input.brake = true;
@@ -1431,9 +1448,21 @@ export class MatchSimulation {
         }
       }
       // Snappier skill execution rate for crisp arcade feel (dive/recover retain full authored timing)
+      if(i===this.offenseBase+1&&this.snapElapsed<SNAP_RECEIVE_SECONDS){input.move.x=input.move.z=0;input.brake=true;}
+      if(i===this.quarterback&&p.visual&&['pass','quick_pass','lob_pass','pass_left','pass_right','lob_pass_2'].includes(p.visual.kind)){
+        const clip=this.specs.get(p.visual.kind);
+        if(clip){const a=sampleRoot(clip,p.visual.elapsed),b=sampleRoot(clip,p.visual.elapsed+dt*(p.visual.rate??2.2));
+          const dx=b.x-a.x,dz=b.z-a.z;
+          p.position.x+=dx*Math.cos(p.yaw)+dz*Math.sin(p.yaw);
+          p.position.z+=dz*Math.cos(p.yaw)-dx*Math.sin(p.yaw);
+        }
+      }
       const prevZ = p.position.z;
       const actionStepDt = p.action && p.action.kind !== 'dive' ? dt * 1.28 : dt;
       stepPlayer(p, input, actionStepDt, this.specs);
+      if(i===this.quarterback&&this.specs.has('qb_snap')&&this.snapElapsed<SNAP_RECEIVE_SECONDS){p.position.z=this.qbSnapZ;p.velocity.x=p.velocity.z=0;}
+      if(dropping){const t=dropTime/.8;p.position.z=this.qbSnapZ-2.4*(1-(1-t)*(1-t))*this.direction();p.yaw=this.direction()<0?Math.PI:0;}
+
       // Codex Wave 1 IFAF QB LOS lock: prevent QB from running across LOS before a legal exchange
       const dir = this.direction() as 1 | -1;
       if (i === this.quarterback && this.owner === i && (prevZ - this.los) * dir <= 0.1) {
@@ -1679,7 +1708,7 @@ export class MatchSimulation {
       this.halfPending = false;
       if (this.half === 1) {
         this.half = 2;
-        this.clock = 90;
+        this.clock = this.halfSeconds;
         this.possession = 'away';
         this.down = 1;
         this.extra = false;
@@ -1698,7 +1727,7 @@ export class MatchSimulation {
 
   restart(side: Team = 'home'): void {
     this.half = 1;
-    this.clock = 90;
+    this.clock = this.halfSeconds;
     this.score = { home: 0, away: 0 };
     this.possession = side;
     this.down = 1;

@@ -161,13 +161,9 @@ export const GLOVE_STYLES = [
 export interface OutfitPreset {
   id: string;
   name: string;
-<<<<<<< HEAD
   /** 'original_flames' and 'original_lug' preserve the two model original uniform artworks; 'team_kit_a/b' reserve two new team uniform texture kits! */
   kind: 'original_flames' | 'original_lug' | 'team_kit_a' | 'team_kit_b' | 'nova' | 'ref_green' | 'ref_wolves' | 'custom';
-=======
-  /** Only textured uniform presets with real artwork sheets. */
-  kind: 'original_flames' | 'original_lug' | 'team_kit_a' | 'team_kit_b' | 'nova' | 'custom';
->>>>>>> origin/feat/gemini-visuals
+
   jerseyBg: string;
   jerseyStripe: string;
   numFill: string;

@@ -17,7 +17,7 @@ export const PASS_CHARGE = {
   lobArc: 2.1,
   bulletArc: 1.0,
   leadIterations: 2,
-  leadScale: 0.92,
+  leadScale: 1.0,
 } as const;
 
 export interface PassTrajectorySolution {
@@ -26,6 +26,8 @@ export interface PassTrajectorySolution {
   high: boolean;
   arcHeight: number;
   charge: number;
+  drag:number;
+  gravityScale:number;
 }
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -33,7 +35,7 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export function chargeFromHoldMs(holdMs: number): number {
   if (holdMs <= PASS_CHARGE.tapMs) return 0;
-  return clamp01((holdMs - PASS_CHARGE.tapMs) / Math.max(1, PASS_CHARGE.maxMs - PASS_CHARGE.tapMs));
+  return clamp01(holdMs / PASS_CHARGE.maxMs);
 }
 
 export function passFlightTime(distance: number, charge: number): number {
@@ -76,7 +78,7 @@ export function solvePassTrajectory(
 
   const high = c < 0.5;
   const arcScale = lerp(PASS_CHARGE.lobArc, PASS_CHARGE.bulletArc, c);
-  const arcHeight = Math.min(4.2, (0.55 + duration * 1.15) * arcScale);
+  const arcHeight = 9.8 * arcScale * duration * duration / 8;
 
   return {
     target: { x: tx, z: tz },
@@ -84,6 +86,8 @@ export function solvePassTrajectory(
     high,
     arcHeight,
     charge: c,
+    drag:lerp(.22,4.5,c),
+    gravityScale:arcScale,
   };
 }
 
@@ -156,4 +160,22 @@ export function sweptFlagContact(
   const cx = bx + abx * t;
   const cz = bz + abz * t;
   return cx * cx + cz * cz <= radius * radius;
+}
+
+
+/** Exact scripts/football.gd quadratic Bezier with exponential horizontal progress.
+ * Coordinates AND velocity share the same curve; apex above chord = g*scale*T²/8. */
+export function sampleGodotPass(from:{x:number;y:number;z:number},to:{x:number;y:number;z:number},duration:number,elapsed:number,drag:number,gravityScale:number){
+ const T=Math.max(.05,duration),t=Math.max(0,Math.min(T,elapsed));
+ const decay=Math.exp(-drag*t),span=-Math.expm1(-drag*T);
+ const u=drag>.0001?-Math.expm1(-drag*t)/span:t/T;
+ const rate=drag>.0001?drag*decay/span:1/T,g=9.8*gravityScale;
+ return {position:{x:from.x+(to.x-from.x)*u,y:from.y+(to.y-from.y)*u+g*T*T*.5*u*(1-u),z:from.z+(to.z-from.z)*u},
+ velocity:{x:(to.x-from.x)*rate,y:((to.y-from.y)+g*T*T*.5*(1-2*u))*rate,z:(to.z-from.z)*rate},progress:u};
+}
+export function chooseQbPass(distance:number,charge:number,relativeAngle:number,variant:number=0){
+ if(charge<.5||distance>40)return variant<.5?'lob_pass':'lob_pass_2';
+ if(distance<=10)return 'quick_pass';
+ if(Math.abs(relativeAngle)>Math.PI/4)return relativeAngle>0?'pass_left':'pass_right';
+ return 'pass';
 }

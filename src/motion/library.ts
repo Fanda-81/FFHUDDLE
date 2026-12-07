@@ -29,6 +29,13 @@ export interface MotionSlotSpec {
 }
 
 export const MOTION_LIBRARY: Readonly<Record<MotionKind, MotionSlotSpec>> = {
+  qb_snap:{clip:'qb_snap',slotId:'QB_QB_SNAP',tier:3,layer:'L0_BASE',driveMode:'PHY',fadeIn:.08},
+  qb_signal:{clip:'qb_signal',slotId:'QB_QB_SIGNAL',tier:3,layer:'L0_BASE',driveMode:'PHY',fadeIn:.08},
+  qb_motion:{clip:'qb_motion',slotId:'QB_QB_MOTION',tier:3,layer:'L0_BASE',driveMode:'PHY',fadeIn:.08},
+  qb_drop:{clip:'qb_drop',slotId:'QB_QB_DROP',tier:3,layer:'L0_BASE',driveMode:'PHY',fadeIn:.08},
+  pass_left:{clip:'pass_left',slotId:'QB_PASS_LEFT',tier:3,layer:'L0_BASE',driveMode:'PHY',fadeIn:.08},
+  pass_right:{clip:'pass_right',slotId:'QB_PASS_RIGHT',tier:3,layer:'L0_BASE',driveMode:'PHY',fadeIn:.08},
+  lob_pass_2:{clip:'lob_pass_2',slotId:'QB_LOB_PASS_2',tier:3,layer:'L0_BASE',driveMode:'PHY',fadeIn:.08},
   idle: {
     clip: 'idle',
     slotId: 'IDLE_ATHLETIC',
