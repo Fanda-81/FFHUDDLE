@@ -1,3 +1,4 @@
+import {SNAP_RECEIVE_SECONDS} from './ball_motion';
 import type { ClipSpec, MotionKind, PlayerIntent, Team, Vec2 } from '../contracts';
 import type { StickGesture } from '../controllers/stick_gestures';
 import { clamp, createPlayer, stepPlayer, type PlayerState } from './simulation';
@@ -475,6 +476,8 @@ export class MatchSimulation {
           : '点击队友头顶标志传球（长按平快球）'
         : '锁定 QB · 右摇杆滑动拔旗';
     this.visual(this.players[this.offenseBase + 1], 'snap');
+    const snapVisual=this.players[this.offenseBase+1].visual;
+    if(snapVisual){snapVisual.elapsed=0;snapVisual.rate=1;}
     return true;
   }
 
@@ -485,6 +488,7 @@ export class MatchSimulation {
   eligible(id: number): boolean {
     return (
       this.phase === 'live' &&
+      this.snapElapsed >= SNAP_RECEIVE_SECONDS &&
       this.possession === 'home' &&
       this.owner === this.quarterback &&
       !this.pendingPass &&
@@ -496,7 +500,7 @@ export class MatchSimulation {
   }
 
   requestPass(id: number, ai = false, charge = 0.45): boolean {
-    if (this.phase !== 'live' || this.owner !== this.quarterback || this.pendingPass || this.passed || id <= this.offenseBase || id >= this.offenseBase + 5)
+    if (this.phase !== 'live' || this.snapElapsed < SNAP_RECEIVE_SECONDS || this.owner !== this.quarterback || this.pendingPass || this.passed || id <= this.offenseBase || id >= this.offenseBase + 5)
       return false;
     const qb = this.players[this.quarterback],
       target = this.players[id];
@@ -1343,7 +1347,7 @@ export class MatchSimulation {
     }
 
     // FF RB auto-handoff check: <= 1.25m behind LOS while QB holds ball and has not committed a pass
-    if (this.phase === 'live' && this.rbTask === 'approach' && this.rbIndex >= 0 && !this.pendingPass && !this.passed && this.owner === this.quarterback) {
+    if (this.phase === 'live' && this.snapElapsed >= SNAP_RECEIVE_SECONDS && this.rbTask === 'approach' && this.rbIndex >= 0 && !this.pendingPass && !this.passed && this.owner === this.quarterback) {
       const qb = this.players[this.quarterback],
         rb = this.players[this.rbIndex];
       const gap = Math.hypot(qb.position.x - rb.position.x, qb.position.z - rb.position.z);
