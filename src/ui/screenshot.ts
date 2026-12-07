@@ -35,6 +35,58 @@ const PROMO_PORTRAITS = [
   '/assets/tutorial/guide_5.png',
 ] as const;
 
+const QR_BADGES = [
+  { url: '/assets/share/qr_game.png', label: '扫码开玩', accent: '#f75e0c' },
+  { url: '/assets/share/qr_xhs.png', label: '小红书', accent: '#ff2442' },
+  { url: '/assets/share/qr_douyin.png', label: '抖音', accent: '#1b1230' },
+] as const;
+
+async function loadQrImages(): Promise<(HTMLImageElement | null)[]> {
+  return Promise.all(QR_BADGES.map((q) => loadImageSafe(q.url)));
+}
+
+function drawQrStrip(
+  ctx: CanvasRenderingContext2D,
+  qrs: (HTMLImageElement | null)[],
+  rightEdgeX: number,
+  topY: number,
+  qrSize: number,
+  gap = 16,
+): void {
+  const count = QR_BADGES.length;
+  const totalW = count * qrSize + (count - 1) * gap;
+  let x = rightEdgeX - totalW;
+  for (let i = 0; i < count; i++) {
+    const img = qrs[i];
+    const meta = QR_BADGES[i];
+    ctx.save();
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#1b1230';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(x, topY, qrSize, qrSize, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    if (img && img.naturalWidth > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x + 4, topY + 4, qrSize - 8, qrSize - 8, 10);
+      ctx.clip();
+      ctx.drawImage(img, x + 4, topY + 4, qrSize - 8, qrSize - 8);
+      ctx.restore();
+    }
+
+    ctx.fillStyle = meta.accent;
+    ctx.font = '900 17px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(meta.label, x + qrSize / 2, topY + qrSize + 8);
+    ctx.restore();
+    x += qrSize + gap;
+  }
+}
+
 function loadImageSafe(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -134,7 +186,7 @@ export async function captureAndShareScreenshot(opts: ShareSnapshotOptions): Pro
   const ctx = canvas.getContext('2d')!;
 
   const portraitUrl = PROMO_PORTRAITS[Math.floor(Math.random() * PROMO_PORTRAITS.length)];
-  const portrait = await loadImageSafe(portraitUrl);
+  const [portrait, qrImages] = await Promise.all([loadImageSafe(portraitUrl), loadQrImages()]);
 
   // 1. Warm editorial cream paper frame (Xiaohongshu / INS magazine aesthetic)
   ctx.fillStyle = '#f8f4ec';
@@ -270,31 +322,23 @@ export async function captureAndShareScreenshot(opts: ShareSnapshotOptions): Pro
   ctx.roundRect(fx, fy, fw, fh, 28);
   ctx.stroke();
 
-  // 6. Editorial Xiaohongshu / INS Footer Strip
-  const footY = fy + fh + 42;
+  // 6. Editorial Xiaohongshu / INS Footer Strip with Game + XHS + Douyin QR codes
+  const footY = fy + fh + 28;
+  ctx.textAlign = 'left';
   ctx.fillStyle = '#1b1230';
-  ctx.font = '900 26px sans-serif';
+  ctx.font = '900 25px sans-serif';
   ctx.textBaseline = 'top';
-  ctx.fillText('🔥 快来街头球场，组队开启 5V5 腰旗对决！', fx + 8, footY);
+  ctx.fillText('🔥 快来街头球场，组队 5V5 腰旗对决！', fx + 6, footY + 8);
 
   ctx.fillStyle = '#f75e0c';
-  ctx.font = '800 22px sans-serif';
-  ctx.fillText(`#FFHUDDLE   #腰旗橄榄球   #街头运动   #${opts.stadiumName}`, fx + 8, footY + 46);
+  ctx.font = '800 21px sans-serif';
+  ctx.fillText(`#FFHUDDLE  #腰旗橄榄球  #${opts.stadiumName}`, fx + 6, footY + 52);
 
   ctx.fillStyle = '#64748b';
-  ctx.font = '700 18px sans-serif';
-  ctx.fillText('FF-HUDDLE 2026 · WEB EDITION', fx + 8, footY + 90);
+  ctx.font = '700 17px sans-serif';
+  ctx.fillText('扫码即玩网页版 · 关注官方小红书 / 抖音', fx + 6, footY + 96);
 
-  // Right footer pill
-  ctx.fillStyle = '#1b1230';
-  ctx.beginPath();
-  ctx.roundRect(W - fx - 220, footY + 12, 220, 62, 16);
-  ctx.fill();
-  ctx.fillStyle = '#c4ff4d';
-  ctx.font = '900 22px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('PLAY NOW →', W - fx - 110, footY + 43);
+  drawQrStrip(ctx, qrImages, W - fx, footY, 126, 16);
 
   return exportAndShareCanvas(
     canvas,
@@ -316,6 +360,7 @@ export async function shareOotdCollage(opts: OotdCollageOptions): Promise<'share
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
+  const qrImages = await loadQrImages();
 
   // 1. Editorial warm cream paper backdrop + subtle dot grid
   ctx.fillStyle = '#f9f5ee';
@@ -426,9 +471,9 @@ export async function shareOotdCollage(opts: OotdCollageOptions): Promise<'share
   drawCard(opts.gearShot, rightX, gridY + cellH + gap, rightW, cellH, 'GEAR · 球衣 & 手套', '#f75e0c', 0.5);
   drawCard(opts.shoeShot, rightX, gridY + (cellH + gap) * 2, rightW, leftH - (cellH + gap) * 2, 'KICKS · 球鞋特写', '#facc15', 0.5);
 
-  // 4. Bottom OOTD Item Tag Card
-  const cardY = gridY + leftH + 28;
-  const cardH = H - cardY - 36;
+  // 4. Bottom OOTD Item Tag Card + 3-QR Dock (Game / XHS / Douyin)
+  const cardY = gridY + leftH + 24;
+  const cardH = H - cardY - 32;
   ctx.fillStyle = '#ffffff';
   ctx.strokeStyle = '#1b1230';
   ctx.lineWidth = 4;
@@ -445,33 +490,42 @@ export async function shareOotdCollage(opts: OotdCollageOptions): Promise<'share
     ['用球', opts.ballName],
   ] as const;
 
+  const qrSize = 114;
+  const qrGap = 14;
+  const qrBlockW = qrSize * 3 + qrGap * 2;
+  const tagMaxRight = W - pad - 24 - qrBlockW - 20;
+
   ctx.textBaseline = 'middle';
-  let tx = pad + 26;
-  let ty = cardY + 52;
+  ctx.textAlign = 'left';
+  let tx = pad + 24;
+  let ty = cardY + 46;
   for (const [k, v] of items) {
     const label = `${k} · ${v}`;
-    ctx.font = '900 20px sans-serif';
-    const tw = ctx.measureText(label).width + 32;
-    if (tx + tw > W - pad - 24) {
-      tx = pad + 26;
-      ty += 56;
+    ctx.font = '900 18px sans-serif';
+    const tw = ctx.measureText(label).width + 26;
+    if (tx + tw > tagMaxRight && tx > pad + 24) {
+      tx = pad + 24;
+      ty += 48;
     }
     ctx.fillStyle = '#f3edff';
     ctx.strokeStyle = '#1b1230';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.roundRect(tx, ty - 21, tw, 42, 12);
+    ctx.roundRect(tx, ty - 19, tw, 38, 10);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#1b1230';
-    ctx.fillText(label, tx + 16, ty + 1);
-    tx += tw + 14;
+    ctx.fillText(label, tx + 13, ty + 1);
+    tx += tw + 10;
   }
 
-  // Footer hashtags
+  // Footer hashtags on left bottom
   ctx.fillStyle = '#f75e0c';
-  ctx.font = '900 21px sans-serif';
-  ctx.fillText(`#FFHUDDLE   #球场OOTD   #腰旗橄榄球穿搭   #${opts.stadiumName}`, pad + 26, cardY + cardH - 42);
+  ctx.font = '900 19px sans-serif';
+  ctx.fillText(`#FFHUDDLE  #球场OOTD  #${opts.stadiumName}`, pad + 24, cardY + cardH - 34);
+
+  // 3 QR codes on right side of OOTD card
+  drawQrStrip(ctx, qrImages, W - pad - 22, cardY + 26, qrSize, qrGap);
 
   return exportAndShareCanvas(
     canvas,
