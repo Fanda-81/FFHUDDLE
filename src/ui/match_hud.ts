@@ -2,11 +2,22 @@ import { DEF_SLOT_BY_INDEX, type MatchSimulation } from '../core/match';
 import {
   DEFENSE_PLANS,
   DEFENSE_SLOTS,
+  getOffensePlay,
   OFFENSE_PLAYS,
   ROUTE_OFFSETS,
   type DefensePlan,
   type OffensePlaySpec,
+  type OffenseSlot,
 } from '../core/playbook';
+import {
+  clampTacticPoint,
+  DEFAULT_TACTIC_BOUNDS,
+  fromOffensePlay,
+  TacticEditor,
+  type Announcement,
+  type EditableTactic,
+  type SettlementRow,
+} from '../logic';
 import type { CaptureResult } from '../app/performance';
 import { VinylAudio } from './audio';
 import { getStadiumMeta, loadUiLang, saveUiLang, type StadiumId, type UiLang } from './stadiums';
@@ -22,6 +33,8 @@ const icons = [
   svg('<path d="M4 4h7l1 2 1-2h7v16h-7l-1 1-1-1H4Z M12 6v14 M7 10h2 M15 10h2 M7 14h2 M15 14h2"/>'),
   // 3: Theme Music & Settings
   svg('<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'),
+  // 4: Watermarked Screenshot Share
+  svg('<path d="M4 8h4l2-3h4l2 3h4v11H4Z"/><circle cx="12" cy="13.5" r="3.2"/>'),
 ];
 
 /** Exact stylized FF-HUDDLE flag-wing & belt-buckle vector mark (from user Image 1) */
@@ -192,10 +205,14 @@ export class MatchHud {
   private lastAway = 0;
   private lastMessage = '';
   private calloutTimer = 0;
+  private activeAnnouncement?: { notice: Announcement; expiresAt: number };
   private currentOffenseId = 'mesh';
   private currentDefenseId = 'cover2';
   private currentPossession: 'home' | 'away' = 'home';
+  private currentLos = 17;
+  private currentDir: 1 | -1 = -1;
   private playbookTab: 'offense' | 'defense' = 'offense';
+  private sfxVolume = 0.8;
   paused = false;
   onReset = () => {};
   onPause = () => {};
@@ -210,6 +227,16 @@ export class MatchHud {
   };
   onDefensePlan = (id: string) => {
     void id;
+  };
+  onSaveCustomTactic = (tactic: EditableTactic) => {
+    void tactic;
+  };
+  onShare = (isFinal: boolean) => {
+    void isFinal;
+  };
+  onShowStats = () => {};
+  onSfxVolume = (v: number) => {
+    void v;
   };
   onSide = () => {};
   onCapture = () => {};
@@ -242,7 +269,7 @@ export class MatchHud {
       </div>
     </div>
     <div class="right-rail">
-      <nav class="quick-nav match-nav" aria-label="核心菜单">${['语言切换', '更衣室', '游戏说明书', '主题音乐']
+      <nav class="quick-nav match-nav" aria-label="核心菜单">${['语言切换', '更衣室', '游戏说明书', '主题音乐', '分享战报截图']
         .map((name, i) => `<button data-menu="${i}" aria-label="${name}" title="${name}">${icons[i]}</button>`)
         .join('')}</nav>
       <button class="promo-ad" id="promo-ad" aria-label="FF-HUDDLE 主推游戏">
@@ -416,6 +443,11 @@ export class MatchHud {
       `);
       return;
     }
+    // 4: In-Match Watermarked Screenshot Share
+    if (index === 4) {
+      this.onShare(false);
+      return;
+    }
     // 3: Theme Music & Quick Settings (streamlined!)
     if (index === 3) {
       this.open(`
@@ -429,9 +461,11 @@ export class MatchHud {
             <div class="eq-bars ${this.audio.playing ? 'active' : ''}"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
           </div>
         </section>
-        <label>${zh ? '音量' : 'Volume'}<input id="volume" type="range" min="0" max="1" step=".05" value="${this.audio.volume}"></label>
+        <label>${zh ? '音乐音量' : 'Music Vol'}<input id="volume" type="range" min="0" max="1" step=".05" value="${this.audio.volume}"></label>
+        <label>${zh ? '赛场音效' : 'SFX Vol'}<input id="sfx-volume" type="range" min="0" max="1" step=".05" value="${this.sfxVolume}"></label>
         <label>${zh ? '画质' : 'Quality'}<select id="quality"><option value="1">${zh ? '省电 · DPR 1' : 'Eco · 1x'}</option><option value="1.5" selected>${zh ? '标准 · DPR 1.5' : 'Standard · 1.5x'}</option><option value="2">${zh ? '清晰 · DPR 2' : 'High · 2x'}</option></select></label>
         <div class="panel-actions">
+          <button id="open-stats-from-menu">${zh ? '本场数据' : 'Stats'}</button>
           <button id="open-map-from-menu">${zh ? '世界地图' : 'World Map'}</button>
           <button id="restart" class="primary">${zh ? '重新开赛' : 'Restart'}</button>
           <button id="defend">${zh ? '防守开局' : 'Play Defense'}</button>
@@ -457,9 +491,25 @@ export class MatchHud {
       this.container
         .querySelector('#volume')!
         .addEventListener('input', (e) => this.audio.setVolume(Number((e.target as HTMLInputElement).value)), { signal });
+      this.container.querySelector('#sfx-volume')!.addEventListener(
+        'input',
+        (e) => {
+          this.sfxVolume = Number((e.target as HTMLInputElement).value);
+          this.onSfxVolume(this.sfxVolume);
+        },
+        { signal },
+      );
       this.container
         .querySelector('#quality')!
         .addEventListener('change', (e) => this.onQuality(Number((e.target as HTMLSelectElement).value)), { signal });
+      this.container.querySelector('#open-stats-from-menu')!.addEventListener(
+        'click',
+        () => {
+          this.close();
+          this.onShowStats();
+        },
+        { signal },
+      );
       this.container.querySelector('#open-map-from-menu')!.addEventListener(
         'click',
         () => {
@@ -487,7 +537,9 @@ export class MatchHud {
     }
   }
 
-  private triggerCallout(spec: CalloutSpec): void {
+  private triggerCallout(spec: CalloutSpec, holdMs?: number): void {
+    // Do not let low-priority toast callouts stomp an active extended AnnouncementBus player banner
+    if (this.activeAnnouncement && performance.now() < this.activeAnnouncement.expiresAt) return;
     this.calloutBig.textContent = spec.big;
     this.calloutTag.textContent = spec.tag;
     this.calloutEl.dataset.tone = spec.tone;
@@ -495,7 +547,157 @@ export class MatchHud {
     void this.calloutEl.offsetWidth;
     this.calloutEl.classList.add('show');
     window.clearTimeout(this.calloutTimer);
-    this.calloutTimer = window.setTimeout(() => this.calloutEl.classList.remove('show'), spec.tone === 'xmas' ? 2100 : 1450);
+    this.calloutTimer = window.setTimeout(() => this.calloutEl.classList.remove('show'), holdMs ?? (spec.tone === 'xmas' ? 2800 : 1850));
+  }
+
+  /**
+   * Displays an authoritative Codex AnnouncementBus notice with "#number name" + extended holdSeconds
+   * (4s catch/flag_pull, 6s interception, 7s touchdown) and priority protection.
+   */
+  showAnnouncement(notice: Announcement): void {
+    const now = performance.now();
+    if (this.activeAnnouncement && now < this.activeAnnouncement.expiresAt && notice.priority < this.activeAnnouncement.notice.priority) {
+      return;
+    }
+    const map: Record<Announcement['action'], { big: string; tone: CalloutSpec['tone']; label: string }> = {
+      touchdown: { big: 'TD +6', tone: 'xmas', label: '★ 达阵得分 ★' },
+      catch: { big: 'CATCH!', tone: 'cobalt', label: '接球成功' },
+      flag_pull: { big: 'FLAG!', tone: 'coral', label: '拔旗防守' },
+      interception: { big: 'PICK!', tone: 'coral', label: '抄截回攻' },
+    };
+    const meta = map[notice.action];
+    const holdMs = Math.max(3500, Math.round(notice.holdSeconds * 1000));
+    this.activeAnnouncement = { notice, expiresAt: now + holdMs };
+    // Plain textContent only (never innerHTML) for player names!
+    this.calloutBig.textContent = `#${notice.number} ${notice.name}`;
+    this.calloutTag.textContent = `${meta.big} · ${meta.label}`;
+    this.calloutEl.dataset.tone = meta.tone;
+    this.calloutEl.classList.remove('show');
+    void this.calloutEl.offsetWidth;
+    this.calloutEl.classList.add('show');
+    window.clearTimeout(this.calloutTimer);
+    this.calloutTimer = window.setTimeout(() => {
+      this.calloutEl.classList.remove('show');
+      this.activeAnnouncement = undefined;
+    }, holdMs);
+  }
+
+  /** Refreshes an active announcement's displayed player name immediately when renamed in Locker Room. */
+  refreshAnnouncementName(playerId: string, newName: string): void {
+    if (this.activeAnnouncement && this.activeAnnouncement.notice.id === playerId) {
+      this.calloutBig.textContent = `#${this.activeAnnouncement.notice.number} ${newName}`;
+    }
+  }
+
+  /** Renders the post-match / live settlement statistics panel with player-by-player rows & share button. */
+  showSettlement(rows: readonly SettlementRow[], score: { home: number; away: number }, isFinal = true): void {
+    const zh = this.lang === 'zh';
+    const sorted = [...rows].sort(
+      (a, b) =>
+        b.touchdowns * 100 + b.advancementYards + b.passingYards * 0.6 + b.flagPulls * 12 + b.interceptions * 25 -
+        (a.touchdowns * 100 + a.advancementYards + a.passingYards * 0.6 + a.flagPulls * 12 + a.interceptions * 25),
+    );
+    const mvp = sorted[0];
+
+    this.open(`
+      <div class="settlement-panel">
+        <div class="settlement-head">
+          <span class="eyebrow">${isFinal ? (zh ? '终场数据结算' : 'FINAL STATS') : (zh ? '实时数据统计' : 'LIVE STATS')}</span>
+          <div class="settlement-score">
+            <span class="st-team home">YOU <b>${score.home}</b></span>
+            <span class="st-vs">:</span>
+            <span class="st-team away"><b>${score.away}</b> AI</span>
+          </div>
+          <div class="settlement-mvp" id="settlement-mvp"></div>
+        </div>
+        <div class="settlement-table-wrap">
+          <table class="settlement-table">
+            <thead>
+              <tr>
+                <th>${zh ? '球员' : 'Player'}</th>
+                <th>${zh ? '传球' : 'Pass'}</th>
+                <th>${zh ? '传码' : 'PYd'}</th>
+                <th>${zh ? '接球' : 'Rec'}</th>
+                <th>${zh ? '推进' : 'Adv'}</th>
+                <th>TD</th>
+                <th>${zh ? '拔旗' : 'Flag'}</th>
+                <th>INT</th>
+              </tr>
+            </thead>
+            <tbody id="settlement-tbody"></tbody>
+          </table>
+        </div>
+        <div class="panel-actions settlement-actions">
+          <button type="button" id="settlement-share" class="primary">📸 ${zh ? '分享战报截图' : 'Share Highlight'}</button>
+          <button type="button" id="settlement-restart">${zh ? '再来一局' : 'Play Again'}</button>
+        </div>
+      </div>
+    `);
+
+    const mvpEl = this.container.querySelector('#settlement-mvp')!;
+    if (mvp) {
+      mvpEl.textContent = `🏆 MVP · #${mvp.number} ${mvp.name} (${mvp.touchdowns} TD · ${Math.round(mvp.advancementYards)} 码 · ${mvp.flagPulls} 拔旗)`;
+    }
+
+    const tbody = this.container.querySelector('#settlement-tbody')!;
+    const activeRows = sorted.filter(
+      (r) =>
+        r.team === 'home' ||
+        r.passAttempts > 0 ||
+        r.receptions > 0 ||
+        Math.abs(r.advancementYards) > 0.1 ||
+        r.touchdowns > 0 ||
+        r.flagPulls > 0 ||
+        r.interceptions > 0,
+    );
+    for (const r of activeRows) {
+      const tr = document.createElement('tr');
+      tr.className = r.team === 'home' ? 'row-home' : 'row-away';
+      const tdName = document.createElement('td');
+      tdName.className = 'col-name';
+      // Safe plain textContent for session-renamed player names!
+      tdName.textContent = `${r.team === 'home' ? '★ ' : ''}#${r.number} ${r.name}`;
+      tr.appendChild(tdName);
+
+      const vals = [
+        r.passAttempts > 0 ? `${r.passCompletions}/${r.passAttempts}` : '-',
+        r.passingYards ? `${Math.round(r.passingYards)}` : '0',
+        String(r.receptions),
+        `${Math.round(r.advancementYards)}`,
+        String(r.touchdowns),
+        String(r.flagPulls),
+        String(r.interceptions),
+      ];
+      for (const v of vals) {
+        const td = document.createElement('td');
+        td.textContent = v;
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+
+    const signal = this.panelAbort!.signal;
+    this.container.querySelector('#settlement-share')!.addEventListener(
+      'click',
+      () => {
+        this.onShare(isFinal);
+      },
+      { signal },
+    );
+    this.container.querySelector('#settlement-restart')!.addEventListener(
+      'click',
+      () => {
+        this.close();
+        this.onReset();
+      },
+      { signal },
+    );
+  }
+
+  /** Displays a brief bottom toast override (e.g. after screenshot download/share). */
+  flashToast(text: string): void {
+    const el = this.container.querySelector('#match-toast');
+    if (el) el.textContent = text;
   }
 
   private bumpScore(el: HTMLElement): void {
@@ -541,6 +743,7 @@ export class MatchHud {
           <div class="paper-tabs" role="tablist">
             <button type="button" class="paper-tab ${isOff ? 'active' : ''}" data-ptab="offense">进攻 9 战术</button>
             <button type="button" class="paper-tab ${!isOff ? 'active' : ''}" data-ptab="defense">防守 9 阵型</button>
+            <button type="button" class="paper-tab paper-edit-btn" id="open-tactic-editor">✏️ 编辑战术</button>
           </div>
         </div>
         <div class="paper-grid">${cards}</div>
@@ -579,6 +782,11 @@ export class MatchHud {
         { signal },
       ),
     );
+    this.container.querySelector('#open-tactic-editor')?.addEventListener(
+      'click',
+      () => this.openTacticEditor(),
+      { signal },
+    );
     this.container.querySelectorAll<HTMLButtonElement>('[data-def]').forEach((b) =>
       b.addEventListener(
         'click',
@@ -593,6 +801,234 @@ export class MatchHud {
         { signal },
       ),
     );
+  }
+
+  /**
+   * Interactive Coach Paper Route Editor powered by Codex's pure TacticEditor,
+   * fromOffensePlay, and clampTacticPoint! Supports dragging waypoints, dragging formation spots,
+   * adding/removing route nodes, and saving directly onto the live match pitch.
+   */
+  private openTacticEditor(): void {
+    const play = getOffensePlay(this.currentOffenseId);
+    const slotIds: Record<OffenseSlot, string> = {
+      QB: 'home-O-QB',
+      C: 'home-O-C',
+      X: 'home-O-X',
+      Y: 'home-O-Y',
+      Z: 'home-O-Z',
+    };
+    const initial = fromOffensePlay(play, slotIds, this.currentLos, this.currentDir, DEFAULT_TACTIC_BOUNDS);
+    const editor = new TacticEditor(initial, DEFAULT_TACTIC_BOUNDS);
+    let selectedSlot: 'C' | 'X' | 'Y' | 'Z' = 'X';
+    const slots: ('C' | 'X' | 'Y' | 'Z')[] = ['C', 'X', 'Y', 'Z'];
+
+    const W = 560;
+    const H = 310;
+    const zMin = this.currentLos - 20;
+    const zMax = this.currentLos + 7;
+    const toSvgX = (wx: number) => ((wx - DEFAULT_TACTIC_BOUNDS.minX) / (DEFAULT_TACTIC_BOUNDS.maxX - DEFAULT_TACTIC_BOUNDS.minX)) * (W - 44) + 22;
+    const toSvgY = (wz: number) => ((wz - zMin) / (zMax - zMin)) * (H - 36) + 18;
+    const toWorld = (sx: number, sy: number) =>
+      clampTacticPoint(
+        {
+          x: DEFAULT_TACTIC_BOUNDS.minX + ((sx - 22) / (W - 44)) * (DEFAULT_TACTIC_BOUNDS.maxX - DEFAULT_TACTIC_BOUNDS.minX),
+          z: zMin + ((sy - 18) / (H - 36)) * (zMax - zMin),
+        },
+        DEFAULT_TACTIC_BOUNDS,
+      );
+
+    this.open(
+      `<div class="paper-sheet tactic-editor-sheet">
+        <div class="paper-holes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="paper-header">
+          <div class="paper-title">
+            <span class="paper-stamp">TACTIC EDITOR</span>
+            <h2>编辑战术：${play.name}（拖拽节点 / 阵型）</h2>
+          </div>
+          <div class="paper-tabs">
+            <button type="button" class="paper-tab" id="te-back">← 返回战术板</button>
+            <button type="button" class="paper-tab active" id="te-save">✓ 保存并应用</button>
+          </div>
+        </div>
+        <div class="te-toolbar">
+          <div class="te-slots" id="te-slots">
+            ${slots.map((s) => `<button type="button" data-eslot="${s}" class="${s === selectedSlot ? 'active' : ''}" style="--slot-col:${SLOT_INK[s]}">${s} 路线</button>`).join('')}
+          </div>
+          <div class="te-ops">
+            <button type="button" id="te-add-node">+ 添点</button>
+            <button type="button" id="te-del-node">- 删末点</button>
+            <button type="button" id="te-reset">重置预设</button>
+          </div>
+        </div>
+        <svg class="te-canvas" id="te-svg" viewBox="0 0 ${W} ${H}" aria-label="交互式战术路线画板"></svg>
+        <div class="paper-footer"><span>拖拽彩色圆点调整路线折点 · 拖拽球员圆圈调整站位 · 点击“保存并应用”立即同步到 3D 球场</span></div>
+      </div>`,
+      true,
+    );
+
+    const svgEl = this.container.querySelector<SVGSVGElement>('#te-svg')!;
+    const signal = this.panelAbort!.signal;
+    let dragging: { kind: 'node'; playerId: string; index: number } | { kind: 'formation'; playerId: string } | null = null;
+
+    const renderSvg = () => {
+      const snap = editor.snapshot();
+      const losY = toSvgY(this.currentLos);
+      const parts: string[] = [
+        `<rect x="10" y="10" width="${W - 20}" height="${H - 20}" rx="6" fill="rgba(255,252,240,0.72)" stroke="#2b2118" stroke-width="2"/>`,
+        `<line x1="16" y1="${losY.toFixed(1)}" x2="${W - 16}" y2="${losY.toFixed(1)}" stroke="#2563eb" stroke-width="2.4" stroke-dasharray="7 5"/>`,
+        `<text x="24" y="${(losY - 6).toFixed(1)}" fill="#1d4ed8" font-size="11" font-weight="900">LOS 启球线</text>`,
+      ];
+
+      // Draw routes
+      for (const slot of slots) {
+        const pid = slotIds[slot];
+        const col = SLOT_INK[slot];
+        const route = snap.routes.find((r) => r.playerId === pid);
+        const start = snap.formation?.[pid];
+        if (!route || !start) continue;
+        const pts = [start, ...route.waypoints];
+        const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${toSvgX(p.x).toFixed(1)} ${toSvgY(p.z).toFixed(1)}`).join(' ');
+        const isSel = slot === selectedSlot;
+        parts.push(
+          `<path d="${d}" fill="none" stroke="${col}" stroke-width="${isSel ? 4.2 : 2.6}" stroke-linecap="round" stroke-linejoin="round" opacity="${isSel ? 1 : 0.62}"/>`,
+        );
+        route.waypoints.forEach((wp, idx) => {
+          const cx = toSvgX(wp.x).toFixed(1);
+          const cy = toSvgY(wp.z).toFixed(1);
+          parts.push(
+            `<circle cx="${cx}" cy="${cy}" r="${isSel ? 8.5 : 6}" fill="#ffffff" stroke="${col}" stroke-width="3" data-drag-node="${pid}" data-node-idx="${idx}" style="cursor:grab"/>`,
+          );
+        });
+      }
+
+      // Draw formation players
+      for (const slot of ['QB', 'C', 'X', 'Y', 'Z'] as const) {
+        const pid = slotIds[slot];
+        const pt = snap.formation?.[pid];
+        if (!pt) continue;
+        const cx = toSvgX(pt.x).toFixed(1);
+        const cy = toSvgY(pt.z).toFixed(1);
+        const col = slot === 'QB' ? '#1e293b' : SLOT_INK[slot];
+        parts.push(
+          `<g data-drag-form="${pid}" style="cursor:grab">
+            <circle cx="${cx}" cy="${cy}" r="11" fill="${col}" stroke="#1b1230" stroke-width="2.4"/>
+            <text x="${cx}" y="${(Number(cy) + 4).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="900" pointer-events="none">${slot}</text>
+          </g>`,
+        );
+      }
+      svgEl.innerHTML = parts.join('');
+    };
+
+    const clientToSvg = (e: PointerEvent) => {
+      const rect = svgEl.getBoundingClientRect();
+      return {
+        x: ((e.clientX - rect.left) / Math.max(1, rect.width)) * W,
+        y: ((e.clientY - rect.top) / Math.max(1, rect.height)) * H,
+      };
+    };
+
+    svgEl.addEventListener(
+      'pointerdown',
+      (e) => {
+        const target = (e.target as Element | null)?.closest('[data-drag-node],[data-drag-form]');
+        if (!target) return;
+        const nodePid = target.getAttribute('data-drag-node');
+        if (nodePid) {
+          dragging = { kind: 'node', playerId: nodePid, index: Number(target.getAttribute('data-node-idx')) };
+          svgEl.setPointerCapture(e.pointerId);
+          return;
+        }
+        const formPid = target.getAttribute('data-drag-form');
+        if (formPid) {
+          dragging = { kind: 'formation', playerId: formPid };
+          svgEl.setPointerCapture(e.pointerId);
+        }
+      },
+      { signal },
+    );
+    svgEl.addEventListener(
+      'pointermove',
+      (e) => {
+        if (!dragging) return;
+        const pt = clientToSvg(e);
+        const w = toWorld(pt.x, pt.y);
+        try {
+          if (dragging.kind === 'node') editor.moveNode(dragging.playerId, dragging.index, w);
+          else editor.setFormation(dragging.playerId, w);
+          renderSvg();
+        } catch {
+          // Reject overlapping adjacent points cleanly without corrupting draft
+        }
+      },
+      { signal },
+    );
+    for (const ev of ['pointerup', 'pointercancel'] as const) {
+      svgEl.addEventListener(ev, () => (dragging = null), { signal });
+    }
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-eslot]').forEach((btn) =>
+      btn.addEventListener(
+        'click',
+        () => {
+          selectedSlot = btn.dataset.eslot as 'C' | 'X' | 'Y' | 'Z';
+          this.container.querySelectorAll('[data-eslot]').forEach((b) => b.classList.toggle('active', b === btn));
+          renderSvg();
+        },
+        { signal },
+      ),
+    );
+    this.container.querySelector('#te-add-node')!.addEventListener(
+      'click',
+      () => {
+        const pid = slotIds[selectedSlot];
+        const snap = editor.snapshot();
+        const route = snap.routes.find((r) => r.playerId === pid);
+        const last = route?.waypoints[route.waypoints.length - 1] ?? snap.formation?.[pid] ?? { x: 0, z: this.currentLos };
+        const nextPt = clampTacticPoint({ x: last.x + (last.x >= 0 ? -1.8 : 1.8), z: last.z + this.currentDir * 3.2 }, DEFAULT_TACTIC_BOUNDS);
+        try {
+          editor.insertNode(pid, route ? route.waypoints.length : 0, nextPt);
+          renderSvg();
+        } catch {
+          // ignore if too close
+        }
+      },
+      { signal },
+    );
+    this.container.querySelector('#te-del-node')!.addEventListener(
+      'click',
+      () => {
+        const pid = slotIds[selectedSlot];
+        const route = editor.snapshot().routes.find((r) => r.playerId === pid);
+        if (route && route.waypoints.length > 0) {
+          editor.removeNode(pid, route.waypoints.length - 1);
+          renderSvg();
+        }
+      },
+      { signal },
+    );
+    this.container.querySelector('#te-reset')!.addEventListener(
+      'click',
+      () => {
+        this.openTacticEditor();
+      },
+      { signal },
+    );
+    this.container.querySelector('#te-back')!.addEventListener(
+      'click',
+      () => this.renderPaperPlaybook(),
+      { signal },
+    );
+    this.container.querySelector('#te-save')!.addEventListener(
+      'click',
+      () => {
+        const saved = editor.snapshot();
+        editor.save(saved);
+        this.onSaveCustomTactic(saved);
+        this.close();
+      },
+      { signal },
+    );
+    renderSvg();
   }
 
   open(html: string, paper = false): void {
@@ -645,6 +1081,8 @@ export class MatchHud {
     this.currentOffenseId = m.userOffensePlayId;
     this.currentDefenseId = m.userDefensePlanId;
     this.currentPossession = m.possession;
+    this.currentLos = m.los;
+    this.currentDir = m.direction(m.possession) as 1 | -1;
     if (this.autoPlayActive !== m.autoPlay) {
       this.autoPlayActive = m.autoPlay;
       this.syncAutoButton();

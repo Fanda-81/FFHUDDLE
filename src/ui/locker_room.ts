@@ -72,6 +72,8 @@ export class LockerRoomOverlay {
   private abort = new AbortController();
 
   onChange: (slot: number, look: PlayerLook, teamOutfitChanged: boolean) => void = () => {};
+  onRename: (slot: number, name: string) => void = () => {};
+  getPlayerName: (slot: number) => string = (slot) => `球员 ${slot + 1}`;
   onResetDefaults: () => PlayerLook[] = () => [];
   onStarsChange: (stars: 1 | 2 | 3) => void = () => {};
   onClose: () => void = () => {};
@@ -128,6 +130,10 @@ export class LockerRoomOverlay {
                 `<button type="button" class="dot-swatch ${o.kind !== 'custom' ? 'orig-badge' : ''}" data-outfit="${i}" title="${o.name}" style="background:${o.accent}">${o.kind === 'original_flames' ? 'F' : o.kind === 'original_lug' ? 'L' : o.kind === 'team_kit_a' ? 'A' : o.kind === 'team_kit_b' ? 'B' : ''}</button>`,
             ).join('')}
           </div>
+        </div>
+        <div class="side-block">
+          <div class="side-head"><b>球员姓名</b><span class="badge-solo">本局有效</span></div>
+          <input type="text" class="locker-name-input" id="locker-name-input" maxlength="24" placeholder="输入球员姓名（刷新重置）" autocomplete="off" spellcheck="false">
         </div>
         <div class="side-block">
           <div class="side-head"><b>球衣号码</b><span class="badge-solo">独立</span></div>
@@ -268,6 +274,26 @@ export class LockerRoomOverlay {
     );
 
     this.root.querySelector('#locker-random')!.addEventListener('click', () => this.randomizeCurrent(), { signal });
+    const nameInput = this.root.querySelector<HTMLInputElement>('#locker-name-input')!;
+    nameInput.addEventListener(
+      'change',
+      () => {
+        const val = nameInput.value.trim();
+        if (val) {
+          this.onRename(this.selectedSlot, val);
+        }
+        nameInput.value = this.getPlayerName(this.selectedSlot);
+      },
+      { signal },
+    );
+    nameInput.addEventListener(
+      'keydown',
+      (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') nameInput.blur();
+      },
+      { signal },
+    );
     this.root.querySelector('#locker-reset')!.addEventListener('click', () => this.resetAllDefaults(), { signal });
     this.root.querySelector('#locker-done')!.addEventListener('click', () => this.close(), { signal });
     this.root.querySelector<HTMLSelectElement>('#locker-stars-select')!.addEventListener(
@@ -527,6 +553,10 @@ export class LockerRoomOverlay {
     this.root.querySelector('#locker-tag-3')!.innerHTML = `<em>球鞋</em> <i class="swatch" style="background:${shoe.accent}"></i><b>${shoe.name}</b>`;
 
     this.root.querySelector('#locker-outfit-val')!.textContent = outfit.name;
+    const nameInput = this.root.querySelector<HTMLInputElement>('#locker-name-input');
+    if (nameInput && document.activeElement !== nameInput) {
+      nameInput.value = this.getPlayerName(this.selectedSlot);
+    }
     this.root.querySelector('#locker-number-val')!.textContent = `#${look.number}`;
     this.root.querySelector('#locker-haircolor-name')!.textContent = color.name;
     this.root.querySelector('#locker-glove-val')!.textContent = glove.name;

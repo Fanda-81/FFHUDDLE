@@ -1735,3 +1735,145 @@
   max-height: calc(100vh - 120px);
   overflow-y: auto;
 }
+
+/* Session-Only Player Rename Input in Locker Room */
+.locker-name-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border: 2px solid var(--bf-ink);
+  border-radius: 5px;
+  background: #ffffff;
+  color: var(--bf-ink);
+  font-size: 12px;
+  font-weight: 800;
+  outline: none;
+}
+.locker-name-input:focus {
+  border-color: #f55706;
+  background: #fffbeb;
+}
+
+/* Post-Match Settlement Stats Panel */
+.settlement-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: min(560px, 84vw);
+}
+.settlement-head {
+  text-align: center;
+}
+.settlement-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 6px;
+  padding: 6px 18px;
+  background: var(--bf-ink);
+  color: #ffffff;
+  border-radius: 8px;
+  font-family: "Arial Black", Impact, sans-serif;
+  font-size: 22px;
+}
+.st-team.home b {
+  color: var(--bf-lime);
+}
+.st-team.away b {
+  color: #ff6b93;
+}
+.st-vs {
+  opacity: 0.55;
+}
+.settlement-mvp {
+  margin-top: 8px;
+  padding: 5px 12px;
+  background: #fef9c3;
+  border: 2px solid var(--bf-ink);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--bf-ink);
+}
+.settlement-table-wrap {
+  max-height: 240px;
+  overflow-y: auto;
+  border: 2px solid var(--bf-ink);
+  border-radius: 6px;
+  background: #ffffff;
+}
+.settlement-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.settlement-table th {
+  position: sticky;
+  top: 0;
+  background: #ede4ff;
+  color: var(--bf-ink);
+  font-weight: 900;
+  padding: 6px 7px;
+  border-bottom: 2px solid var(--bf-ink);
+  text-align: center;
+}
+.settlement-table th:first-child,
+.settlement-table td.col-name {
+  text-align: left;
+  padding-left: 10px;
+  font-weight: 900;
+}
+.settlement-table td {
+  padding: 5px 7px;
+  text-align: center;
+  border-bottom: 1px solid rgba(27, 18, 48, 0.12);
+  color: var(--bf-ink);
+}
+.settlement-table tr.row-home {
+  background: rgba(53, 228, 255, 0.08);
+}
+.settlement-table tr.row-away {
+  background: rgba(148, 163, 184, 0.1);
+}
+.settlement-actions {
+  justify-content: center;
+}
+
+/* Interactive Paper Tactic Route Editor */
+.te-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.te-slots,
+.te-ops {
+  display: flex;
+  gap: 5px;
+}
+.te-slots button,
+.te-ops button {
+  padding: 4px 10px !important;
+  font-size: 11px !important;
+  font-weight: 900 !important;
+  border: 2px solid #2b2118 !important;
+  border-radius: 4px !important;
+  background: #fffcf0 !important;
+  color: #2b2118 !important;
+  box-shadow: 1.5px 2px 0 #2b2118 !important;
+}
+.te-slots button.active {
+  background: var(--slot-col, #f55706) !important;
+  color: #ffffff !important;
+}
+.te-canvas {
+  width: 100%;
+  height: auto;
+  max-height: 290px;
+  display: block;
+  touch-action: none;
+  user-select: none;
+}
