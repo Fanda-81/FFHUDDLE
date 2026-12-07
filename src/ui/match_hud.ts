@@ -20,6 +20,7 @@ import {
   type SettlementRow,
 } from '../logic';
 import type { CaptureResult } from '../app/performance';
+import { loadOutlineMode, type OutlineMode } from '../render/gamified_pbr';
 import { VinylAudio } from './audio';
 import { getStadiumMeta, loadUiLang, saveUiLang, type StadiumId, type UiLang } from './stadiums';
 
@@ -250,6 +251,10 @@ export class MatchHud {
   onSfxVolume = (v: number) => {
     void v;
   };
+  onOutlineMode = (mode: OutlineMode) => {
+    void mode;
+  };
+  private outlineMode: OutlineMode = loadOutlineMode();
   onSide = () => {};
   onCapture = () => {};
   onOpenLocker = () => {};
@@ -393,6 +398,10 @@ export class MatchHud {
     this.syncLangLabels();
   }
 
+  setOutlineMode(mode: OutlineMode): void {
+    this.outlineMode = mode;
+  }
+
   setLang(lang: UiLang): void {
     this.lang = lang;
     saveUiLang(lang);
@@ -513,6 +522,7 @@ export class MatchHud {
         </section>
         <label>${zh ? '音乐音量' : 'Music Vol'}<input id="volume" type="range" min="0" max="1" step=".05" value="${this.audio.volume}"></label>
         <label>${zh ? '赛场音效' : 'SFX Vol'}<input id="sfx-volume" type="range" min="0" max="1" step=".05" value="${this.sfxVolume}"></label>
+        <label>${zh ? '场景描边' : 'Scene Outline'}<select id="scene-outline"><option value="off" ${this.outlineMode === 'off' ? 'selected' : ''}>${zh ? '关闭 · 纯 PBR' : 'Off · Pure PBR'}</option><option value="subtle-ink" ${this.outlineMode === 'subtle-ink' ? 'selected' : ''}>${zh ? '轻描边 · 英雄件' : 'Subtle Ink'}</option><option value="rim-glow" ${this.outlineMode === 'rim-glow' ? 'selected' : ''}>${zh ? '边缘光 · 零损耗' : 'Rim Glow'}</option></select></label>
         <label>${zh ? '画质' : 'Quality'}<select id="quality"><option value="1">${zh ? '省电 · DPR 1' : 'Eco · 1x'}</option><option value="1.5" selected>${zh ? '标准 · DPR 1.5' : 'Standard · 1.5x'}</option><option value="2">${zh ? '清晰 · DPR 2' : 'High · 2x'}</option></select></label>
         <div class="panel-actions">
           <button id="open-stats-from-menu">${zh ? '本场数据' : 'Stats'}</button>
@@ -546,6 +556,14 @@ export class MatchHud {
         (e) => {
           this.sfxVolume = Number((e.target as HTMLInputElement).value);
           this.onSfxVolume(this.sfxVolume);
+        },
+        { signal },
+      );
+      this.container.querySelector('#scene-outline')!.addEventListener(
+        'change',
+        (e) => {
+          this.outlineMode = (e.target as HTMLSelectElement).value as OutlineMode;
+          this.onOutlineMode(this.outlineMode);
         },
         { signal },
       );

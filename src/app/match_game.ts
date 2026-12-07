@@ -9,6 +9,7 @@ import {
   DoubleSide,
   DynamicDrawUsage,
   Fog,
+  FogExp2,
   Group,
   HemisphereLight,
   Mesh,
@@ -29,7 +30,9 @@ import { angleDelta, STEP } from '../core/simulation';
 import { ActorView, loadActorAsset, type ActorAsset } from '../render/actors';
 import { loadFootball } from '../render/football';
 import { disposeTree } from '../render/resources';
-import { buildStreet } from '../render/street';
+import { buildStreet, type StreetScene } from '../render/street';
+import { buildCityStadium, CITY_LIGHTING, isCityStadium } from '../render/city_stadiums';
+import { createLightweightIBL, loadOutlineMode, saveOutlineMode, type OutlineMode } from '../render/gamified_pbr';
 import {
   AnnouncementBus,
   chooseAiUniform,
@@ -203,7 +206,13 @@ export class MatchGame {
   private worldMap: WorldMapOverlay;
   private stadiumId: StadiumId = loadSelectedStadium();
   private input: MatchInput;
-  private street = buildStreet();
+  private street: StreetScene = buildStreet();
+  private streetKind: string = 'classic';
+  private outlineMode: OutlineMode = loadOutlineMode();
+  private ibl?: { envMap: import('three').Texture; dispose: () => void };
+  private hemiLight!: HemisphereLight;
+  private ambientLight!: AmbientLight;
+  private sunLight!: DirectionalLight;
   private pylons = new EndzonePylons();
   private passTrail = new PassTrail();
   private tdVfx = new TouchdownCelebration();
@@ -280,7 +289,10 @@ export class MatchGame {
   constructor(container: HTMLElement) {
     const params = new URLSearchParams(location.search);
     const paramStadium = params.get('stadium') as StadiumId | null;
-    if (paramStadium && ['beijing', 'shanghai', 'shenzhen', 'hangzhou', 'melbourne', 'xmas'].includes(paramStadium)) {
+    if (
+      paramStadium &&
+      ['beijing', 'shanghai', 'shenzhen', 'hangzhou', 'sydney', 'oregon', 'melbourne', 'xmas'].includes(paramStadium)
+    ) {
       this.stadiumId = paramStadium;
     }
     this.hud = new MatchHud(container);
@@ -303,9 +315,13 @@ export class MatchGame {
     });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
     this.renderer.info.autoReset = false;
+
+    // Gamified PBR Skill: Lightweight PMREM IBL environment reflection (baked once!)
+    this.ibl = createLightweightIBL(this.renderer);
+    this.scene.environment = this.ibl.envMap;
 
     // Collect DeviceHints & apply Codex's tiered mobile performance policy (preserves field + player highest quality!)
     const tierParam = params.get('tier') as PerformanceTier | null;
@@ -334,8 +350,11 @@ export class MatchGame {
 
     this.scene.background = new Color('#9bd6fa');
     this.scene.fog = new Fog('#f5d7c4', 112, 235);
-    this.scene.add(new HemisphereLight(0xfff4e0, 0x6a4e90, 1.42), new AmbientLight(0xffe4cc, 0.34));
+    this.hemiLight = new HemisphereLight(0xfff4e0, 0x6a4e90, 1.42);
+    this.ambientLight = new AmbientLight(0xffe4cc, 0.34);
+    this.scene.add(this.hemiLight, this.ambientLight);
     const sun = new DirectionalLight(0xffe6bc, 2.68);
+    this.sunLight = sun;
     sun.position.set(-26, 29, 18);
     const shadowSize = this.perfPolicy.surroundings.shadowMapSize;
     sun.castShadow = shadowSize > 0;
@@ -344,6 +363,8 @@ export class MatchGame {
     Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 54, bottom: -54 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.035;
+    if (this.perfPolicy.tier === 'mobile-low') this.outlineMode = 'off';
+    this.hud.setOutlineMode(this.outlineMode);
     this.street.applyPerformancePolicy(this.perfPolicy);
     this.hud.setStreetVibe(this.street.vibeName);
     this.scene.add(sun, this.street.root, this.pylons.root, this.passTrail.root, this.tdVfx.root, this.endzoneFX.root, this.foamSplash.root, this.droppedFlagsFX.root);
@@ -462,6 +483,14 @@ export class MatchGame {
     };
     this.hud.onSfxVolume = (v) => {
       this.sfx.setSfxVolume(v);
+    };
+    this.hud.onOutlineMode = (mode) => {
+      const effective: OutlineMode = this.perfPolicy.tier === 'mobile-low' ? 'off' : mode;
+      this.outlineMode = effective;
+      saveOutlineMode(effective);
+      this.hud.setOutlineMode(effective);
+      this.street.setOutlineMode?.(effective);
+      this.hud.canvas.dataset.outline = effective;
     };
     this.hud.onShowStats = () => {
       if (!this.match) return;
@@ -1394,18 +1423,62 @@ export class MatchGame {
     }
   }
 
-  /** Public stadium switcher (passed from World Map -> sky/fog, HUD, and Locker Room blurred backdrop). */
+  /** Public stadium switcher (hot-swaps 3-layer Gamified PBR city stadiums + disposes old GPU resources cleanly!). */
   applyStadium(id: StadiumId): void {
     this.stadiumId = id;
     saveSelectedStadium(id);
     const meta = getStadiumMeta(id);
-    this.scene.background = new Color(meta.skyHex);
-    const warmFog = new Color(meta.horizonHex).lerp(new Color('#ffdcc2'), 0.34);
-    this.scene.fog = new Fog(warmFog, 112, 235);
-    this.street.setAtmosphere(meta.skyHex, meta.horizonHex);
+    const desiredKind = isCityStadium(id) ? id : 'classic';
+    const effectiveOutline: OutlineMode = this.perfPolicy.tier === 'mobile-low' ? 'off' : this.outlineMode;
+
+    if (desiredKind !== this.streetKind) {
+      this.scene.remove(this.street.root);
+      if (this.street.dispose) this.street.dispose();
+      else disposeTree(this.street.root);
+      this.street = isCityStadium(id)
+        ? buildCityStadium(id, effectiveOutline, this.perfPolicy)
+        : buildStreet();
+      this.streetKind = desiredKind;
+      this.street.root.scale.set(FIELD.halfWidth / 10, 1, FIELD.halfLength / 16.5);
+      this.street.applyPerformancePolicy(this.perfPolicy);
+      this.scene.add(this.street.root);
+    }
+
+    if (isCityStadium(id)) {
+      const lp = CITY_LIGHTING[id];
+      this.scene.background = new Color(lp.skyHex);
+      this.scene.fog = new FogExp2(lp.fogHex, lp.fogDensity);
+      this.hemiLight.color.setHex(lp.hemiSky);
+      this.hemiLight.groundColor.setHex(lp.hemiGround);
+      this.hemiLight.intensity = lp.hemiIntensity;
+      this.ambientLight.color.setHex(lp.ambientColor);
+      this.ambientLight.intensity = lp.ambientIntensity;
+      this.sunLight.color.setHex(lp.sunColor);
+      this.sunLight.intensity = lp.sunIntensity;
+      this.sunLight.position.set(lp.sunPos[0], lp.sunPos[1], lp.sunPos[2]);
+      this.renderer.toneMappingExposure = lp.exposure;
+      this.street.setOutlineMode?.(effectiveOutline);
+    } else {
+      this.scene.background = new Color(meta.skyHex);
+      const warmFog = new Color(meta.horizonHex).lerp(new Color('#ffdcc2'), 0.34);
+      this.scene.fog = new Fog(warmFog, 112, 235);
+      this.hemiLight.color.setHex(0xfff4e0);
+      this.hemiLight.groundColor.setHex(0x6a4e90);
+      this.hemiLight.intensity = 1.42;
+      this.ambientLight.color.setHex(0xffe4cc);
+      this.ambientLight.intensity = 0.34;
+      this.sunLight.color.setHex(0xffe6bc);
+      this.sunLight.intensity = 2.68;
+      this.sunLight.position.set(-26, 29, 18);
+      this.renderer.toneMappingExposure = 1.08;
+      this.street.setAtmosphere(meta.skyHex, meta.horizonHex);
+    }
+
+    this.hud.setStreetVibe(this.street.vibeName);
     this.hud.setStadium(id);
     this.locker.setStadium(id);
     this.hud.canvas.dataset.stadium = id;
+    this.hud.canvas.dataset.outline = effectiveOutline;
   }
 
   /** Reserved celebration trigger for touchdown endzone light burst (callable from MatchDomainEvent). */
@@ -1437,6 +1510,9 @@ export class MatchGame {
       disposeTree(this.asset.model);
       if (this.asset.femaleModel) disposeTree(this.asset.femaleModel);
     }
+    this.street.dispose?.();
+    this.ibl?.dispose();
+    this.scene.environment = null;
     disposeTree(this.scene);
     this.scene.clear();
     this.renderer.dispose();

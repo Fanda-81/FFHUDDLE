@@ -1,4 +1,4 @@
-export type StadiumId = 'beijing' | 'shanghai' | 'shenzhen' | 'hangzhou' | 'melbourne' | 'xmas';
+export type StadiumId = 'beijing' | 'shanghai' | 'shenzhen' | 'hangzhou' | 'sydney' | 'oregon' | 'melbourne' | 'xmas';
 export type UiLang = 'zh' | 'en';
 
 export interface StadiumMeta {
@@ -53,17 +53,47 @@ export const WORLD_STADIUMS: readonly StadiumMeta[] = [
   {
     id: 'hangzhou',
     name: { zh: '杭州', en: 'HANGZHOU' },
-    court: { zh: '西湖晴岚球场', en: 'WEST LAKE PAVILION' },
-    tag: { zh: '江南水岸', en: 'MISTY LAKESIDE' },
+    court: { zh: '钱塘冬日球场', en: 'QIANTANG WINTER' },
+    tag: { zh: '江南水岸 · PBR', en: 'WINTER RIVERFRONT' },
     mapX: 462,
     mapY: 224,
-    skyHex: '#9ed8e8',
-    horizonHex: '#e6f2e8',
-    turfHex: '#38b27c',
-    northEndHex: '#0f766e',
-    southEndHex: '#d97706',
-    accentHex: '#14b8a6',
-    buildingHex: '#4f7a73',
+    skyHex: '#d5e0ea',
+    horizonHex: '#e2ebf2',
+    turfHex: '#6b7e43',
+    northEndHex: '#4d6134',
+    southEndHex: '#d6242c',
+    accentHex: '#d6242c',
+    buildingHex: '#8ea2b8',
+  },
+  {
+    id: 'sydney',
+    name: { zh: '悉尼', en: 'SYDNEY' },
+    court: { zh: '盛夏海湾球场', en: 'SYDNEY SUMMER BAY' },
+    tag: { zh: '盛夏海湾 · PBR', en: 'SUMMER HARBOUR' },
+    mapX: 678,
+    mapY: 446,
+    skyHex: '#4ea8ef',
+    horizonHex: '#bfe1fa',
+    turfHex: '#559b2d',
+    northEndHex: '#b85d44',
+    southEndHex: '#1674c4',
+    accentHex: '#df2630',
+    buildingHex: '#5c7c99',
+  },
+  {
+    id: 'oregon',
+    name: { zh: '俄勒冈', en: 'OREGON' },
+    court: { zh: '森林雪季球场', en: 'OREGON SNOW FOREST' },
+    tag: { zh: '森林雪季 · PBR', en: 'SNOWY PINES' },
+    mapX: 836,
+    mapY: 162,
+    skyHex: '#bfd0e2',
+    horizonHex: '#dde7f0',
+    turfHex: '#435e34',
+    northEndHex: '#354d2b',
+    southEndHex: '#e4edf6',
+    accentHex: '#38bdf8',
+    buildingHex: '#8f8272',
   },
   {
     id: 'shenzhen',
@@ -114,7 +144,7 @@ export const WORLD_STADIUMS: readonly StadiumMeta[] = [
 export const CITY_STADIUMS = WORLD_STADIUMS.filter((s) => !s.featured);
 
 export function getStadiumMeta(id: string | null | undefined): StadiumMeta {
-  return WORLD_STADIUMS.find((s) => s.id === id) ?? WORLD_STADIUMS[5];
+  return WORLD_STADIUMS.find((s) => s.id === id) ?? WORLD_STADIUMS[WORLD_STADIUMS.length - 1];
 }
 
 const STADIUM_STORAGE_KEY = 'ff_huddle_selected_stadium_v1';
