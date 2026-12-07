@@ -15,3 +15,4 @@ export * from './replay_types';
 export * from './replay_recorder';
 export * from './replay_player';
 export * from './replay_camera';
+export * from './touchdown_celebration';
