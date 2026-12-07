@@ -27,6 +27,7 @@ import { batchStaticMeshes } from './static_batch';
 export interface StreetScene {
   root: Group;
   update(time: number): void;
+  setFlipped(flipped: boolean): void;
 }
 
 /**
@@ -288,7 +289,7 @@ function drawFFHuddleEmblem(ctx: CanvasRenderingContext2D, size: number): void {
   ctx.restore();
 }
 
-function makeFieldTexture(): CanvasTexture {
+function makeFieldTexture(flipped = false): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 1536;
@@ -332,20 +333,22 @@ function makeFieldTexture(): CanvasTexture {
     ctx.fill();
   }
 
-  // Bold end-zone stencil lettering centered cleanly in both full 10-yard end zones
+  // Bold end-zone stencil lettering centered cleanly in both full 10-yard end zones (flips 180° when camera reverses!)
   const drawEndText = (text: string, y: number, fill: string, shadow: string) => {
     ctx.save();
+    ctx.translate(512, y);
+    if (flipped) ctx.rotate(Math.PI);
     ctx.font = '900 italic 66px "Arial Black", Impact, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = shadow;
-    ctx.fillText(text, 517, y + 6);
+    ctx.fillText(text, 5, 6);
     ctx.strokeStyle = '#1b1230';
     ctx.lineWidth = 8;
     ctx.lineJoin = 'round';
-    ctx.strokeText(text, 512, y);
+    ctx.strokeText(text, 0, 0);
     ctx.fillStyle = fill;
-    ctx.fillText(text, 512, y);
+    ctx.fillText(text, 0, 0);
     ctx.restore();
   };
   drawEndText('FF-HUDDLE NORTH', endH * 0.5, '#fff9e6', '#162872');
@@ -386,20 +389,25 @@ function makeFieldTexture(): CanvasTexture {
 
     if (isTen || isMid) {
       const label = isMid ? 'MID' : String(Math.min(i, 10 - i) * 5);
-      ctx.save();
-      ctx.font = '900 28px "Arial Black", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = isMid ? '#fff59c' : 'rgba(250, 248, 238, 0.86)';
-      ctx.fillText(label, 92, y - 20);
-      ctx.fillText(label, 932, y - 20);
-      ctx.restore();
+      const yOffset = flipped ? 20 : -20;
+      for (const lx of [92, 932]) {
+        ctx.save();
+        ctx.translate(lx, y + yOffset);
+        if (flipped) ctx.rotate(Math.PI);
+        ctx.font = '900 28px "Arial Black", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isMid ? '#fff59c' : 'rgba(250, 248, 238, 0.86)';
+        ctx.fillText(label, 0, 0);
+        ctx.restore();
+      }
     }
   }
 
   // Center Field Crest: Soft translucent projected decal blended naturally into the grass grain!
   ctx.save();
   ctx.translate(512, 768);
+  if (flipped) ctx.rotate(Math.PI);
   ctx.scale(1.38, 0.94);
 
   // Subtle soft light projection halo (blends gently onto grass without blocking turf texture)
@@ -664,14 +672,16 @@ export function buildStreet(): StreetScene {
   box(0, -0.09, 0, 21.0, 0.16, 34.0, concrete, false, true);
   box(0, -0.06, 0, 20.35, 0.14, 33.35, ink, false, true);
 
-  // Main Playing Field (exact 20x33 local contract, y=0.045; full 10-yard North & South endzones!)
-  const fieldTexture = makeFieldTexture();
-  const fieldMat = createCelMaterial(0xffffff, { map: fieldTexture, roughness: 0.96 });
+  // Main Playing Field (exact 20x33 local contract, y=0.045; dual cached textures for smooth 180° flip!)
+  const fieldTexNormal = makeFieldTexture(false);
+  const fieldTexFlipped = makeFieldTexture(true);
+  const fieldMat = createCelMaterial(0xffffff, { map: fieldTexNormal, roughness: 0.96 });
   const field = new Mesh(new PlaneGeometry(20, 33), fieldMat);
   field.rotation.x = -Math.PI / 2;
   field.position.y = 0.045;
   field.receiveShadow = true;
   root.add(field);
+  let fieldFlipped = false;
 
   // Clean Flush Sideline Apron (sideline fences removed for open street-court visibility!)
   for (const side of [-1, 1]) {
@@ -1248,6 +1258,12 @@ export function buildStreet(): StreetScene {
 
   return {
     root,
+    setFlipped(flipped: boolean) {
+      if (flipped === fieldFlipped) return;
+      fieldFlipped = flipped;
+      fieldMat.map = flipped ? fieldTexFlipped : fieldTexNormal;
+      fieldMat.needsUpdate = true;
+    },
     update(time: number) {
       tapeTex.offset.x = time * 0.065;
       snowGlobeRotor.rotation.y = time * 0.52;
