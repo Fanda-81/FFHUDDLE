@@ -9,14 +9,19 @@ import {
 } from '../core/playbook';
 import type { CaptureResult } from '../app/performance';
 import { VinylAudio } from './audio';
+import { getStadiumMeta, loadUiLang, saveUiLang, type StadiumId, type UiLang } from './stadiums';
 
 const svg = (s: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${s}</svg>`;
 const icons = [
-  svg('<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="3.5" ry="8"/><path d="M4 12h16M6 7h12M6 17h12"/>'),
+  // 0: Language switch
+  svg('<path d="M4 5h8M8 3v2m-2 0c0 4 2 7 6 9m-2-9c-.5 3.5-2.5 6.5-6 8M13 20l4-10 4 10m-6.8-3h5.6"/>'),
+  // 1: Locker Room
   svg('<path d="m8 4-5 3 3 5 2-1v9h8v-9l2 1 3-5-5-3c-1 3-7 3-8 0Z"/>'),
-  svg('<path d="M4 4h7l1 2 1-2h7v16h-7l-1 1-1-1H4Z M12 6v14 M7 9h2 M15 9h2"/>'),
-  svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>'),
+  // 2: Game Manual / Guide
+  svg('<path d="M4 4h7l1 2 1-2h7v16h-7l-1 1-1-1H4Z M12 6v14 M7 10h2 M15 10h2 M7 14h2 M15 14h2"/>'),
+  // 3: Theme Music & Settings
+  svg('<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'),
 ];
 
 /** Exact stylized FF-HUDDLE flag-wing & belt-buckle vector mark (from user Image 1) */
@@ -209,35 +214,41 @@ export class MatchHud {
   onSide = () => {};
   onCapture = () => {};
   onOpenLocker = () => {};
+  onOpenWorldMap = () => {};
+  onLangChange = (lang: UiLang) => {
+    void lang;
+  };
   onAutoPlay = (enabled: boolean) => {
     void enabled;
   };
   private autoPlayActive = false;
+  private lang: UiLang = loadUiLang();
+  private stadiumId: StadiumId = 'xmas';
 
   constructor(private container: HTMLElement) {
-    container.innerHTML = `<canvas id="world" tabindex="0" aria-label="FF-HUDDLE 圣诞特别版腰旗橄榄球比赛"></canvas><canvas id="markers" aria-hidden="true"></canvas>
-    <header class="match-brand">${FF_LOGO_SVG}<div class="brand-copy"><b>FF-HUDDLE</b><small>圣诞特别版 · XMAS</small></div></header>
+    container.innerHTML = `<canvas id="world" tabindex="0" aria-label="FF-HUDDLE 街头腰旗橄榄球比赛"></canvas><canvas id="markers" aria-hidden="true"></canvas>
+    <button type="button" class="match-brand" id="open-worldmap-btn" aria-label="切换球场" title="打开世界地图切换球场">${FF_LOGO_SVG}<div class="brand-copy"><b>FF-HUDDLE</b><small id="brand-stadium-label">圣诞特别场 · 切换球场 ▾</small></div></button>
     <div class="trick-callout" id="trick-callout" aria-hidden="true"><b id="callout-big"></b><span id="callout-tag"></span></div>
     <div class="scoreboard">
       <div class="score-row">
         <span class="team-pill home-score"><em>YOU</em><b id="score-home">0</b></span>
         <span class="match-clock" id="match-clock">1H · 1:30</span>
-        <span class="team-pill away-score"><b id="score-away">0</b><em>XMAS</em></span>
+        <span class="team-pill away-score"><b id="score-away">0</b><em>AI</em></span>
       </div>
       <div class="down-bar">
         <small id="down-label">1st & 20</small>
-        <button type="button" class="playbook-quick-btn" id="playbook-quick-btn" aria-label="打开战术簿选择本档战术" title="打开战术簿选择本档战术">${icons[2]}<span>战术簿</span></button>
+        <button type="button" class="playbook-quick-btn" id="playbook-quick-btn" aria-label="打开战术簿选择本档战术" title="打开战术簿选择本档战术">${icons[2]}<span id="playbook-btn-label">战术簿</span></button>
         <button type="button" class="auto-match-btn" id="auto-match-btn" aria-pressed="false" aria-label="开启或关闭自动比赛" title="AI 自动选战术并托管比赛"><span>🤖 自动比赛</span></button>
       </div>
     </div>
     <div class="right-rail">
-      <nav class="quick-nav match-nav" aria-label="核心选项">${['地球选场', '更衣室', '战术簿与动作说明', '音乐与设置']
+      <nav class="quick-nav match-nav" aria-label="核心菜单">${['语言切换', '更衣室', '游戏说明书', '主题音乐']
         .map((name, i) => `<button data-menu="${i}" aria-label="${name}" title="${name}">${icons[i]}</button>`)
         .join('')}</nav>
-      <button class="promo-ad" id="promo-ad" aria-label="FF-HUDDLE 主推游戏广告">
+      <button class="promo-ad" id="promo-ad" aria-label="FF-HUDDLE 主推游戏">
         <span class="promo-badge">主推</span>
         <img src="/assets/ff-huddle-poster.jpg" alt="FF-HUDDLE 官方海报" loading="eager">
-        <span class="promo-foot"><b>FF-HUDDLE</b><small>正统5v5腰旗</small></span>
+        <span class="promo-foot"><b>FF-HUDDLE</b><small>5V5 腰旗</small></span>
       </button>
     </div>
     <div class="match-stick left-stick" id="left-stick" role="application" aria-label="左摇杆：移动"><i></i><span><em></em></span></div>
@@ -281,7 +292,8 @@ export class MatchHud {
       b.addEventListener('click', () => this.menu(Number(b.dataset.menu)), { signal }),
     );
     container.querySelector('#promo-ad')!.addEventListener('click', () => this.openPromo(), { signal });
-    container.querySelector('#playbook-quick-btn')!.addEventListener('click', () => this.menu(2), { signal });
+    container.querySelector('#open-worldmap-btn')!.addEventListener('click', () => this.onOpenWorldMap(), { signal });
+    container.querySelector('#playbook-quick-btn')!.addEventListener('click', () => this.openPlaybook(), { signal });
     container.querySelector('#auto-match-btn')!.addEventListener(
       'click',
       () => {
@@ -291,6 +303,31 @@ export class MatchHud {
       },
       { signal },
     );
+    this.syncLangLabels();
+  }
+
+  setStadium(stadiumId: StadiumId): void {
+    this.stadiumId = stadiumId;
+    this.syncLangLabels();
+  }
+
+  setLang(lang: UiLang): void {
+    this.lang = lang;
+    saveUiLang(lang);
+    this.syncLangLabels();
+    this.onLangChange(lang);
+  }
+
+  private syncLangLabels(): void {
+    const meta = getStadiumMeta(this.stadiumId);
+    const label = this.container.querySelector('#brand-stadium-label');
+    if (label) {
+      label.textContent =
+        this.lang === 'zh' ? `${meta.name.zh} · 切换球场 ▾` : `${meta.name.en} · MAP ▾`;
+    }
+    const pb = this.container.querySelector('#playbook-btn-label');
+    if (pb) pb.textContent = this.lang === 'zh' ? '战术簿' : 'PLAYBOOK';
+    this.syncAutoButton();
   }
 
   private syncAutoButton(): void {
@@ -298,41 +335,101 @@ export class MatchHud {
     if (!btn) return;
     btn.classList.toggle('active', this.autoPlayActive);
     btn.setAttribute('aria-pressed', String(this.autoPlayActive));
-    btn.querySelector('span')!.textContent = this.autoPlayActive ? '🤖 自动中' : '🤖 自动比赛';
+    btn.querySelector('span')!.textContent =
+      this.lang === 'zh'
+        ? this.autoPlayActive
+          ? '🤖 自动中'
+          : '🤖 自动比赛'
+        : this.autoPlayActive
+          ? '🤖 AUTO ON'
+          : '🤖 AUTO';
+  }
+
+  private openPlaybook(): void {
+    this.playbookTab = this.currentPossession === 'away' ? 'defense' : 'offense';
+    this.renderPaperPlaybook();
   }
 
   private openPromo(): void {
+    const zh = this.lang === 'zh';
     this.open(`
-      <span class="eyebrow">FEATURED GAME · 主推力作</span>
-      <h2>FF-HUDDLE · 圣诞特别版</h2>
+      <span class="eyebrow">FF-HUDDLE</span>
+      <h2>${zh ? '5V5 街头腰旗橄榄球' : '5V5 STREET FLAG FOOTBALL'}</h2>
       <div class="promo-modal-body">
-        <img class="promo-hero-img" src="/assets/ff-huddle-poster.jpg" alt="FF-HUDDLE 官方海报">
+        <img class="promo-hero-img" src="/assets/ff-huddle-poster.jpg" alt="FF-HUDDLE">
         <div class="promo-copy">
-          <div class="promo-icon-row">${FF_LOGO_SVG}<div><b>FF-HUDDLE</b><small>5V5 街头腰旗橄榄球</small></div></div>
-          <p>双摇杆花式变向、头顶点传、真实物理腰旗与圣诞雪景球场。更多五城赛场、完整衣库定制与战术簿持续进化中！</p>
-          <div class="ticket-stub"><b>XMAS EDITION 亮点</b><span>完整 10 码双端区 · 可撞倒圣诞红绿达阵柱 · 旋转雪景球 · 传球星光拖尾与达阵烟花</span></div>
+          <div class="promo-icon-row">${FF_LOGO_SVG}<div><b>FF-HUDDLE</b><small>${zh ? '五城巡回 · 圣诞特别版' : 'WORLD TOUR · XMAS'}</small></div></div>
+          <p>${zh ? '双摇杆花式变向 · 头顶点传 · 泡沫池达阵庆祝 · 3D 自由更衣室。' : 'Dual-stick jukes · Head-tap passing · Foam-pit celebrations · 3D Locker Room.'}</p>
         </div>
       </div>
     `);
   }
 
   private menu(index: number): void {
-    if (index === 0)
-      this.open(
-        '<span class="eyebrow">FF-HUDDLE · XMAS COURT</span><h2>球场，就在街角。</h2><div class="ticket-stub"><b>FF-HUDDLE 圣诞特别版 · 2026</b><span>当前已启用旋转雪景球、圣诞糖果灯柱与可撞倒红绿达阵柱赛场。地球选场与五城场馆将在后续阶段开放。</span></div>',
+    const zh = this.lang === 'zh';
+    // 0: Language Switcher (clean, minimal)
+    if (index === 0) {
+      this.open(`
+        <span class="eyebrow">LANGUAGE</span>
+        <h2>${zh ? '语言切换' : 'Language'}</h2>
+        <div class="lang-grid">
+          <button type="button" class="lang-btn ${this.lang === 'zh' ? 'active' : ''}" data-lang="zh"><b>简体中文</b><small>Chinese</small></button>
+          <button type="button" class="lang-btn ${this.lang === 'en' ? 'active' : ''}" data-lang="en"><b>English</b><small>英文界面</small></button>
+        </div>
+      `);
+      const signal = this.panelAbort!.signal;
+      this.container.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((btn) =>
+        btn.addEventListener(
+          'click',
+          () => {
+            this.setLang(btn.dataset.lang as UiLang);
+            this.close();
+          },
+          { signal },
+        ),
       );
+      return;
+    }
+    // 1: 3D Locker Room
     if (index === 1) {
       this.onOpenLocker();
       return;
     }
+    // 2: Game Manual (clean, scannable 4-card visual cheat sheet — zero bloat!)
     if (index === 2) {
-      this.playbookTab = this.currentPossession === 'away' ? 'defense' : 'offense';
-      this.renderPaperPlaybook();
+      this.open(`
+        <span class="eyebrow">${zh ? 'MANUAL' : 'GUIDE'}</span>
+        <h2>${zh ? '游戏说明书' : 'How to Play'}</h2>
+        <div class="manual-grid">
+          <div class="manual-card"><b>${zh ? '左摇杆' : 'Left Stick'}</b><span>${zh ? '移动与冲刺（WASD / 方向键）' : 'Move & sprint (WASD / Arrows)'}</span></div>
+          <div class="manual-card"><b>${zh ? '右摇杆' : 'Right Stick'}</b><span>${zh ? '点按开球 · 滑转髋/侧跳 · 下按鸭子步' : 'Tap snap · Swipe juke · Hold down duck'}</span></div>
+          <div class="manual-card"><b>${zh ? '头顶点传' : 'Tap to Pass'}</b><span>${zh ? '轻点=吊高球 · 长按=平快子弹球' : 'Tap = Lob · Hold = Bullet pass'}</span></div>
+          <div class="manual-card"><b>${zh ? '防守拔旗' : 'Defense Pull'}</b><span>${zh ? '点选防守队员 · 右摇杆滑向持球人拔旗' : 'Tap defender · Swipe toward carrier'}</span></div>
+        </div>
+      `);
+      return;
     }
+    // 3: Theme Music & Quick Settings (streamlined!)
     if (index === 3) {
-      this.open(
-        `<span class="eyebrow">FF-HUDDLE / RADIO DECK</span><h2>调好你的节奏。</h2><section class="vinyl radio-shell"><button id="music" class="record ${this.audio.playing ? 'playing' : ''}" aria-label="播放或暂停音乐"><span>${this.audio.playing ? 'Ⅱ' : '▶'}</span></button><div class="radio-screen"><b>FF-HUDDLE XMAS LOOP</b><small>圣诞特别版 · CH-01</small><div class="eq-bars ${this.audio.playing ? 'active' : ''}"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></section><label>音量<input id="volume" type="range" min="0" max="1" step=".05" value="${this.audio.volume}"></label><label>画质<select id="quality"><option value="1">省电 · DPR 1</option><option value="1.5" selected>标准 · DPR 1.5</option><option value="2">清晰 · DPR 2</option></select></label><div class="panel-actions"><button id="restart" class="primary">重新比赛</button><button id="defend">重开为防守</button></div><p>WASD / 方向键也可移动，Enter 开球。鼠标可直接拖动右摇杆完成全部手势。</p><button id="measure">采样 30 秒</button><details><summary>性能与玩法说明</summary><p>固定60Hz规则与显示帧动作求值分离；省电仅保留操控球员与最近两人的衣物动态。此版本尚未完成手机真机帧率验收。接球 / 防守概率是可调原型值；不代表原版全部判罚与事件帧已完整移植。</p></details>`,
-      );
+      this.open(`
+        <span class="eyebrow">${zh ? 'AUDIO & SETTINGS' : 'MUSIC & SETTINGS'}</span>
+        <h2>${zh ? '主题音乐与设置' : 'Theme Music'}</h2>
+        <section class="vinyl radio-shell">
+          <button id="music" class="record ${this.audio.playing ? 'playing' : ''}" aria-label="播放或暂停音乐"><span>${this.audio.playing ? 'Ⅱ' : '▶'}</span></button>
+          <div class="radio-screen">
+            <b>FF-HUDDLE THEME</b>
+            <small>${getStadiumMeta(this.stadiumId).name[this.lang]} · CH-01</small>
+            <div class="eq-bars ${this.audio.playing ? 'active' : ''}"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+        </section>
+        <label>${zh ? '音量' : 'Volume'}<input id="volume" type="range" min="0" max="1" step=".05" value="${this.audio.volume}"></label>
+        <label>${zh ? '画质' : 'Quality'}<select id="quality"><option value="1">${zh ? '省电 · DPR 1' : 'Eco · 1x'}</option><option value="1.5" selected>${zh ? '标准 · DPR 1.5' : 'Standard · 1.5x'}</option><option value="2">${zh ? '清晰 · DPR 2' : 'High · 2x'}</option></select></label>
+        <div class="panel-actions">
+          <button id="open-map-from-menu">${zh ? '世界地图' : 'World Map'}</button>
+          <button id="restart" class="primary">${zh ? '重新开赛' : 'Restart'}</button>
+          <button id="defend">${zh ? '防守开局' : 'Play Defense'}</button>
+        </div>
+      `);
       const signal = this.panelAbort!.signal;
       this.container.querySelector('#music')!.addEventListener(
         'click',
@@ -356,11 +453,11 @@ export class MatchHud {
       this.container
         .querySelector('#quality')!
         .addEventListener('change', (e) => this.onQuality(Number((e.target as HTMLSelectElement).value)), { signal });
-      this.container.querySelector('#measure')!.addEventListener(
+      this.container.querySelector('#open-map-from-menu')!.addEventListener(
         'click',
         () => {
           this.close();
-          this.onCapture();
+          this.onOpenWorldMap();
         },
         { signal },
       );

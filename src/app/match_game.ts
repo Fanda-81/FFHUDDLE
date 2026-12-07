@@ -30,7 +30,7 @@ import { ActorView, loadActorAsset, type ActorAsset } from '../render/actors';
 import { loadFootball } from '../render/football';
 import { disposeTree } from '../render/resources';
 import { buildStreet } from '../render/street';
-import { EndzonePylons, PassTrail, TouchdownCelebration } from '../render/vfx';
+import { EndzoneLightFX, EndzonePylons, FoamPitSplash, PassTrail, TouchdownCelebration, type EndzoneSide } from '../render/vfx';
 import {
   applyRosterLookChange,
   loadSavedRosterLooks,
@@ -41,6 +41,8 @@ import {
 import { FrameCapture, type FrameInfo } from './performance';
 import { LockerRoomOverlay } from '../ui/locker_room';
 import { MatchHud } from '../ui/match_hud';
+import { getStadiumMeta, loadSelectedStadium, loadUiLang, saveSelectedStadium, type StadiumId } from '../ui/stadiums';
+import { WorldMapOverlay } from '../ui/world_map';
 
 interface Marker {
   id: number;
@@ -173,11 +175,15 @@ export class MatchGame {
   private renderer: WebGLRenderer;
   private hud: MatchHud;
   private locker: LockerRoomOverlay;
+  private worldMap: WorldMapOverlay;
+  private stadiumId: StadiumId = loadSelectedStadium();
   private input: MatchInput;
   private street = buildStreet();
   private pylons = new EndzonePylons();
   private passTrail = new PassTrail();
   private tdVfx = new TouchdownCelebration();
+  private endzoneFX = new EndzoneLightFX();
+  private foamSplash = new FoamPitSplash();
   private asset?: ActorAsset;
   private actors: ActorView[] = [];
   private rosterLooks: PlayerLook[] = loadSavedRosterLooks();
@@ -229,8 +235,20 @@ export class MatchGame {
   private frameInfo: FrameInfo = { calls: 0, triangles: 0, geometries: 0, textures: 0, actors: 10, dpr: 1, poseUpdates: 0, simSteps: 0 };
 
   constructor(container: HTMLElement) {
+    const params = new URLSearchParams(location.search);
+    const paramStadium = params.get('stadium') as StadiumId | null;
+    if (paramStadium && ['beijing', 'shanghai', 'shenzhen', 'hangzhou', 'melbourne', 'xmas'].includes(paramStadium)) {
+      this.stadiumId = paramStadium;
+    }
     this.hud = new MatchHud(container);
     this.locker = new LockerRoomOverlay(container);
+    this.worldMap = new WorldMapOverlay(container, this.stadiumId, loadUiLang());
+    const skipMap = params.has('skipMap') || params.has('side') || params.has('capture');
+    if (skipMap) {
+      this.worldMap.close();
+    } else {
+      this.hud.paused = true;
+    }
     this.input = new MatchInput(this.hud.left, this.hud.right, this.hud.canvas);
     this.ctx = this.hud.overlay.getContext('2d')!;
     this.renderer = new WebGLRenderer({ canvas: this.hud.canvas, antialias: true, powerPreference: 'high-performance' });
@@ -250,8 +268,9 @@ export class MatchGame {
     Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 54, bottom: -54 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.035;
-    this.scene.add(sun, this.street.root, this.pylons.root, this.passTrail.root, this.tdVfx.root);
+    this.scene.add(sun, this.street.root, this.pylons.root, this.passTrail.root, this.tdVfx.root, this.endzoneFX.root, this.foamSplash.root);
     this.street.root.scale.set(FIELD.halfWidth / 10, 1, FIELD.halfLength / 16.5);
+    this.applyStadium(this.stadiumId);
 
     // Bold double-layered LOS & First-Down lines (ink outer trim + glowing core so clearly legible from broadcast camera!)
     const boldLine = (coreColor: number, coreWidth: number, borderWidth: number) => {
@@ -302,7 +321,6 @@ export class MatchGame {
 
     this.camera.position.set(0, 21, 43);
     this.camera.lookAt(0, 0, 9);
-    const params = new URLSearchParams(location.search);
     if (params.has('capture')) this.capturePending = Math.max(5, Math.min(60, Number(params.get('capture')) || 10));
     if (params.get('dpr')) this.dpr = Math.max(0.75, Math.min(2, Number(params.get('dpr')) || 1));
 
@@ -355,6 +373,24 @@ export class MatchGame {
         this.rebuildRouteLines(this.match);
         this.hud.update(this.match);
       }
+    };
+    this.hud.onOpenWorldMap = () => {
+      this.hud.paused = true;
+      this.input.reset();
+      this.charging = undefined;
+      this.accumulator = 0;
+      this.worldMap.open(this.stadiumId);
+    };
+    this.hud.onLangChange = (lang) => {
+      this.worldMap.setLang(lang);
+    };
+    this.worldMap.onSelectPreview = (id) => {
+      this.applyStadium(id);
+    };
+    this.worldMap.onEnterStadium = (id) => {
+      this.applyStadium(id);
+      this.hud.paused = false;
+      this.hud.canvas.focus({ preventScroll: true });
     };
     this.hud.onOpenLocker = () => {
       if (!this.asset || !this.match) return;
@@ -706,7 +742,10 @@ export class MatchGame {
       const scoreTotal = m.score.home + m.score.away;
       if (scoreTotal > this.lastScoreTotal) {
         const scorer = m.players[m.owner ?? m.controlled];
+        const endSide: EndzoneSide = scorer.position.z < 0 ? 'north' : 'south';
         this.tdVfx.burst(scorer.position.x, scorer.position.z);
+        this.triggerEndzoneTouchdownFX(endSide);
+        this.triggerFoamPitCelebration(endSide, scorer.position.x);
       }
       this.lastScoreTotal = scoreTotal;
 
@@ -773,6 +812,8 @@ export class MatchGame {
       }
 
       this.tdVfx.update(dt, m.totalTime);
+      this.endzoneFX.update(dt, m.totalTime);
+      this.foamSplash.update(dt);
       for (const r of this.routes) r.mesh.visible = m.possession === 'home' && m.phase === 'ready';
       this.street.update(m.totalTime);
       if (this.capturePending) {
@@ -890,6 +931,28 @@ export class MatchGame {
     }
   }
 
+  /** Public stadium switcher (passed from World Map -> sky/fog, HUD, and Locker Room blurred backdrop). */
+  applyStadium(id: StadiumId): void {
+    this.stadiumId = id;
+    saveSelectedStadium(id);
+    const meta = getStadiumMeta(id);
+    this.scene.background = new Color(meta.skyHex);
+    this.scene.fog = new Fog(meta.horizonHex, 108, 230);
+    this.hud.setStadium(id);
+    this.locker.setStadium(id);
+    this.hud.canvas.dataset.stadium = id;
+  }
+
+  /** Reserved celebration trigger for touchdown endzone light burst (callable from MatchDomainEvent). */
+  triggerEndzoneTouchdownFX(side: EndzoneSide, burstHex?: string): void {
+    this.endzoneFX.triggerTouchdownBurst(side, burstHex);
+  }
+
+  /** Reserved celebration trigger for player diving into the endzone exterior foam pit! */
+  triggerFoamPitCelebration(side: EndzoneSide, x = 0): void {
+    this.foamSplash.triggerFoamPitDive(side, x);
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -897,6 +960,7 @@ export class MatchGame {
     this.abort.abort();
     this.capture.cancel();
     this.input.dispose();
+    this.worldMap.dispose();
     this.locker.dispose();
     this.hud.dispose();
     for (const a of this.actors) a.dispose();

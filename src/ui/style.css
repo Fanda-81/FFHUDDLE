@@ -35,11 +35,19 @@
   align-items: center;
   gap: 10px;
   padding: 7px 18px 7px 11px;
+  border: 0;
+  text-align: left;
   background: var(--bf-ink);
   color: var(--bf-paper);
   clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 5px 100%);
   filter: drop-shadow(3px 4px 0 rgba(79, 49, 120, 0.72));
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(0.22, 1.5, 0.36, 1);
+}
+.match-brand:hover {
+  transform: translate(-1px, -2px);
+  filter: drop-shadow(4px 6px 0 rgba(79, 49, 120, 0.85));
 }
 .match-brand .ff-emblem {
   width: 34px;
@@ -764,13 +772,41 @@
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: #dcd0f8;
+  background: #1d1736;
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
 }
 .locker-overlay[hidden] {
   display: none;
+}
+.locker-bg-canvas {
+  position: absolute;
+  inset: -16px;
+  width: calc(100% + 32px);
+  height: calc(100% + 32px);
+  display: block;
+  filter: blur(8px) saturate(1.14);
+  transform: scale(1.04);
+  pointer-events: none;
+}
+.locker-bg-veil {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 48%, rgba(235, 226, 255, 0.22) 0%, rgba(22, 15, 42, 0.42) 100%);
+  pointer-events: none;
+}
+.locker-stadium-pill {
+  padding: 6px 12px;
+  background: var(--bf-ink);
+  color: var(--bf-lime);
+  border: 2px solid var(--bf-ink);
+  border-radius: 6px;
+  box-shadow: 2px 3px 0 rgba(79, 49, 120, 0.55);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  white-space: nowrap;
 }
 .locker-canvas {
   position: absolute;
@@ -1328,6 +1364,257 @@
   box-shadow:
     0 0 0 3px #ffffff,
     2px 3px 0 rgba(79, 49, 120, 0.72);
+}
+
+/* Streamlined Language Switcher & Visual Manual Modal Cards */
+.lang-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.lang-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 14px 12px !important;
+  background: #ffffff !important;
+}
+.lang-btn b { font-size: 15px; }
+.lang-btn small { font-size: 11px; color: #5b4c7a; }
+.lang-btn.active {
+  background: var(--bf-lime) !important;
+}
+.manual-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.manual-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  background: #f5f1ff;
+  border: 2px solid var(--bf-ink);
+  border-radius: 6px;
+  box-shadow: 2px 3px 0 var(--bf-ink);
+}
+.manual-card b {
+  font-size: 13px;
+  color: var(--bf-cobalt);
+}
+.manual-card span {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--bf-ink);
+}
+
+/* World Map Stadium Selector Overlay (5 City Nodes + Xmas Special) */
+.worldmap-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #101c3a;
+  color: #ffffff;
+  display: flex;
+}
+.worldmap-overlay[hidden] {
+  display: none;
+}
+.worldmap-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.worldmap-head {
+  position: absolute;
+  top: 16px;
+  left: 20px;
+  right: 20px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  z-index: 3;
+  pointer-events: none;
+}
+.worldmap-head > * {
+  pointer-events: auto;
+}
+.wm-pill {
+  display: inline-block;
+  padding: 3px 10px;
+  background: var(--bf-lime);
+  color: var(--bf-ink);
+  border: 2px solid var(--bf-ink);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 1.6px;
+  box-shadow: 2px 3px 0 var(--bf-ink);
+}
+.worldmap-brand h1 {
+  margin: 6px 0 0;
+  font-family: "Arial Black", Impact, sans-serif;
+  font-size: 26px;
+  letter-spacing: 0.5px;
+  color: #ffffff;
+  text-shadow: 3px 4px 0 #1b1230;
+}
+.wm-xmas-btn {
+  padding: 9px 16px;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--bf-ink);
+  border: 2.5px solid var(--bf-ink);
+  border-radius: 6px;
+  box-shadow: 3px 4px 0 var(--bf-ink);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+}
+.wm-xmas-btn.active {
+  background: #e63946;
+  color: #ffffff;
+}
+.worldmap-stage {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+}
+.worldmap-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.worldmap-pins {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+.map-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px 4px 7px;
+  background: #ffffff;
+  color: var(--bf-ink);
+  border: 2.5px solid var(--bf-ink);
+  border-radius: 999px;
+  box-shadow: 3px 4px 0 rgba(16, 12, 32, 0.72);
+  font-size: 12px;
+  font-weight: 900;
+  transition: transform 0.18s cubic-bezier(0.22, 1.5, 0.36, 1), background-color 0.18s;
+}
+.map-node:hover {
+  transform: translate(-50%, -50%) scale(1.1);
+  filter: none;
+}
+.map-node.active {
+  background: var(--bf-lime);
+  border-color: var(--bf-ink);
+  transform: translate(-50%, -50%) scale(1.14);
+  z-index: 3;
+}
+.node-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--node-accent, #f55706);
+  border: 2px solid var(--bf-ink);
+  flex-shrink: 0;
+}
+.node-pulse {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--node-accent, #f55706);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  pointer-events: none;
+}
+.map-node.active .node-pulse {
+  animation: mapPing 1.6s ease-out infinite;
+}
+@keyframes mapPing {
+  0% { transform: translate(-50%, -50%) scale(0.9); opacity: 0.7; }
+  100% { transform: translate(-50%, -50%) scale(3.2); opacity: 0; }
+}
+.worldmap-dock {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 20px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  z-index: 3;
+  pointer-events: none;
+}
+.worldmap-dock > * {
+  pointer-events: auto;
+}
+.wm-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  background: rgba(250, 248, 240, 0.96);
+  color: var(--bf-ink);
+  border: 3px solid var(--bf-ink);
+  border-radius: 8px;
+  box-shadow: 5px 6px 0 var(--bf-ink);
+}
+.wm-swatch-strip {
+  display: grid;
+  grid-template-columns: repeat(2, 16px);
+  gap: 4px;
+}
+.wm-swatch-strip i {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  border: 1.5px solid var(--bf-ink);
+}
+.wm-tag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 1.2px;
+  color: var(--card-accent, #f55706);
+}
+.wm-card-copy h2 {
+  margin: 2px 0 0;
+  font-family: "Arial Black", Impact, sans-serif;
+  font-size: 18px;
+  color: var(--bf-ink);
+}
+.wm-enter-btn {
+  padding: 14px 28px;
+  background: #f55706;
+  color: #ffffff;
+  border: 3px solid var(--bf-ink);
+  border-radius: 6px;
+  box-shadow: 0 0 0 3px #ffffff, 5px 7px 0 var(--bf-ink);
+  font-family: "Arial Black", Impact, sans-serif;
+  font-size: 16px;
+  letter-spacing: 1px;
+  transition: transform 0.16s cubic-bezier(0.22, 1.5, 0.36, 1);
+}
+.wm-enter-btn:hover {
+  transform: translate(-2px, -3px);
+  filter: none;
 }
 
 @media (max-width: 1080px) {
