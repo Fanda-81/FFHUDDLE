@@ -31,12 +31,16 @@ import { FlagSprings } from './flag_springs';
 import { ClothSprings } from './cloth_springs';
 import {
   buildRealisticSantaHat,
+  buildSoftHeadgear,
   createJerseyNumberTexture,
+  createPantsNumberTexture,
   disposeAttachmentGroup,
   disposeTextureSafe,
+  FACE_PRESETS,
   GLOVE_STYLES,
   HAIR_COLORS,
   hairStylesForGender,
+  HEADGEAR_STYLES,
   loadOriginalUniformImages,
   OUTFIT_PRESETS,
   SHOE_STYLES,
@@ -231,6 +235,7 @@ export class ActorView {
   private outlineEnabled = true;
   private outlineMaterial: MeshLambertMaterial;
   private hatGroup?: Group;
+  private headgearGroup?: Group;
   private soles: { mesh: SkinnedMesh; indices: readonly number[] }[] = [];
   private skeletons = new Set<SkinnedMesh['skeleton']>();
   private flags: FlagSprings;
@@ -261,6 +266,10 @@ export class ActorView {
     this.root.add(this.model);
     this.mixer = new AnimationMixer(this.model);
     this.flags = new FlagSprings(this.model);
+    // Female anatomical waist lift: raise 24cm flags & belt from hips up to true waist!
+    if (this.gender === 'female') {
+      this.flags.waistLiftY = 0.068;
+    }
     this.cloth = new ClothSprings(this.model, asset.database.index.cloth ?? []);
     this.outlineMaterial = createOutlineMaterial(outlineThickness);
 
@@ -356,6 +365,12 @@ export class ActorView {
 
     // Apply clean default wardrobe visibility (short_sleeve + pants + default built-in hair)
     this.applyPartVisibility('short_sleeve', 'pants', true, this.gender === 'female' ? 'WD_HairBob' : 'WD_MaleHair1');
+    if (this.gender === 'female') {
+      const beltNodes = this.wardrobeNodes.get('WD_Belt');
+      if (beltNodes) {
+        for (const belt of beltNodes) belt.position.y += 0.068;
+      }
+    }
 
     const find = (suffix: string) => {
       for (const [name, bone] of bones) if (name.endsWith(suffix)) return bone;
@@ -472,10 +487,10 @@ export class ActorView {
     this.setPartVisible('WD_Hoodie', false);
     this.setPartVisible('WD_HoodDown', false);
 
-    // Bottoms + Socks: pants | shorts_short | shorts_long
+    // Bottoms + Socks: pants | shorts_long (短裤+长袜) | shorts_ankle (短裤+超短袜)
     this.setPartVisible('WD_Pants', bottomStyle === 'pants');
     this.setPartVisible('WD_Shorts', bottomStyle !== 'pants');
-    this.setPartVisible('WD_SocksShort', bottomStyle === 'pants' || bottomStyle === 'shorts_short');
+    this.setPartVisible('WD_SocksShort', bottomStyle === 'pants' || bottomStyle === 'shorts_ankle');
     this.setPartVisible('WD_SocksLong', bottomStyle === 'shorts_long');
 
     // Gloves & always-hidden preview flags (FlagSprings manages the real 24cm flags)
@@ -532,13 +547,55 @@ export class ActorView {
     this.ring.visible = visible;
   }
 
+  setFlagSides(left: boolean, right: boolean): void {
+    this.flags.setSideAttached(left, right);
+  }
+
+  /**
+   * Applies Codex's contrast-checked AI uniform colors with a desaturated cool-grey
+   * semi-transparent ghost treatment so enemy AI players are unmistakable in scrambles.
+   */
+  setAiGhostStyle(primaryHex: string, secondaryHex: string): void {
+    const ghostGray = new Color('#96a0b0');
+    const mutedPrimary = new Color(primaryHex).lerp(ghostGray, 0.42);
+    const mutedSecondary = new Color(secondaryHex).lerp(ghostGray, 0.36);
+
+    const visited = new Set<Material>();
+    this.model.traverse((n) => {
+      if (!(n instanceof Mesh) || n.name.startsWith('__outline_') || n.name.startsWith('__santa') || n.name.startsWith('__soft')) return;
+      const mats = Array.isArray(n.material) ? n.material : [n.material];
+      for (const m of mats) {
+        if (!(m instanceof MeshStandardMaterial) || visited.has(m)) continue;
+        visited.add(m);
+        m.transparent = true;
+        m.opacity = 0.78;
+        m.depthWrite = true;
+        if (m.name === 'WD_JerseyFront' || m.name === 'WD_JerseyBack') {
+          m.color.copy(mutedPrimary);
+        } else if (m.name.startsWith('WD_Pants') || n.name === 'WD_Pants' || n.name === 'WD_Shorts' || m.name === 'WD_Fabric') {
+          m.color.copy(mutedSecondary);
+        } else if (m.name.startsWith('WD_Belt')) {
+          m.color.copy(mutedPrimary);
+        } else {
+          m.color.lerp(ghostGray, 0.25);
+        }
+        m.needsUpdate = true;
+      }
+    });
+    this.outlineMaterial.transparent = true;
+    this.outlineMaterial.opacity = 0.42;
+    this.outlineMaterial.needsUpdate = true;
+  }
+
   setTeam(team: 'home' | 'away'): void {
     if (team === 'away') {
-      // Away team uses crisp dark LUG / crimson contrast look cleanly separated from Home
+      // Away team uses crisp dark LUG contrast look cleanly separated from Home
       this.applyLook({
         gender: this.gender,
-        hairStyle: this.gender === 'female' ? 0 : 0,
+        hairStyle: 0,
         hairColor: 0,
+        face: 0,
+        headgear: 0,
         topStyle: 'short_sleeve',
         bottomStyle: 'pants',
         shoeStyle: 0,
@@ -551,42 +608,55 @@ export class ActorView {
 
   /**
    * Applies complete Locker Room wardrobe customization (real built-in hair, hair color,
-   * realistic Christmas Santa hat, top style, bottom+socks style, shoes, gloves,
-   * original/custom uniform palette, and 0–99 dynamic numbering) live!
+   * realistic Christmas Santa hat, soft-shell protective headgear, face slot, top style,
+   * bottom+socks style, right-thigh pants number, shoes, gloves, original/custom uniform palette,
+   * and 0–99 dynamic numbering) live!
    */
   applyLook(look: PlayerLook): void {
     const outfit = OUTFIT_PRESETS[look.outfit % OUTFIT_PRESETS.length] ?? OUTFIT_PRESETS[0];
     const hairOptions = hairStylesForGender(this.gender);
     const hairOpt = hairOptions[look.hairStyle % hairOptions.length] ?? hairOptions[0];
     const hairColor = HAIR_COLORS[look.hairColor % HAIR_COLORS.length] ?? HAIR_COLORS[0];
+    const faceOpt = FACE_PRESETS[(look.face ?? 0) % FACE_PRESETS.length] ?? FACE_PRESETS[0];
+    const headgearIdx = (look.headgear ?? 0) % HEADGEAR_STYLES.length;
     const shoeOpt = SHOE_STYLES[look.shoeStyle % SHOE_STYLES.length] ?? SHOE_STYLES[0];
     const gloveOpt = GLOVE_STYLES[look.gloveStyle % GLOVE_STYLES.length] ?? GLOVE_STYLES[0];
 
-    // 1. Toggle real wardrobe geometry parts (tops, bottoms, socks, gloves, built-in hair)
-    this.applyPartVisibility(look.topStyle, look.bottomStyle, gloveOpt.visible, hairOpt.mesh);
+    // 1. Toggle real wardrobe geometry parts (hide hair when wearing Santa Hat or soft protective headgear to prevent clipping!)
+    const effectiveHairMesh = headgearIdx > 0 ? undefined : hairOpt.mesh;
+    this.applyPartVisibility(look.topStyle, look.bottomStyle, gloveOpt.visible, effectiveHairMesh);
 
-    // 2. Mount/remove realistic plush Christmas Santa Hat on Head bone
+    // 2. Mount/remove realistic plush Christmas Santa Hat & soft protective headgear on Head bone
     if (this.hatGroup) {
       this.hatGroup.removeFromParent();
       disposeAttachmentGroup(this.hatGroup);
       this.hatGroup = undefined;
     }
-    if (hairOpt.santaHat && this.head) {
+    if (this.headgearGroup) {
+      this.headgearGroup.removeFromParent();
+      disposeAttachmentGroup(this.headgearGroup);
+      this.headgearGroup = undefined;
+    }
+    if (headgearIdx > 0 && this.head) {
+      this.headgearGroup = buildSoftHeadgear(headgearIdx, this.gender);
+      if (this.headgearGroup) this.head.add(this.headgearGroup);
+    } else if (hairOpt.santaHat && this.head) {
       this.hatGroup = buildRealisticSantaHat(hairOpt.santaHat, this.gender);
       this.head.add(this.hatGroup);
     }
 
-    // 3. Build dynamic 0-99 jersey front/back textures (preserving FLAMES/LUG original artworks when chosen!)
+    // 3. Build dynamic 0-99 jersey front/back & right-thigh pants textures
     for (const tex of this.dynamicTextures) disposeTextureSafe(tex);
     this.dynamicTextures = [];
-    const frontTex = createJerseyNumberTexture(outfit, look.number, false, this.asset.uniformImages);
-    const backTex = createJerseyNumberTexture(outfit, look.number, true, this.asset.uniformImages);
-    this.dynamicTextures.push(frontTex, backTex);
+    const frontTex = createJerseyNumberTexture(outfit, look.number, false, this.asset.uniformImages, this.gender);
+    const backTex = createJerseyNumberTexture(outfit, look.number, true, this.asset.uniformImages, this.gender);
+    const pantsTex = createPantsNumberTexture(outfit, look.number);
+    this.dynamicTextures.push(frontTex, backTex, pantsTex);
 
     // 4. Apply materials across wardrobe parts without mutating face skin or losing original baked textures
     const visited = new Set<Material>();
     this.model.traverse((n) => {
-      if (!(n instanceof Mesh) || n.name.startsWith('__outline_') || n.name.startsWith('__santa')) return;
+      if (!(n instanceof Mesh) || n.name.startsWith('__outline_') || n.name.startsWith('__santa') || n.name.startsWith('__soft')) return;
       const mats = Array.isArray(n.material) ? n.material : [n.material];
       for (const m of mats) {
         if (!(m instanceof MeshStandardMaterial) || visited.has(m)) continue;
@@ -602,7 +672,15 @@ export class ActorView {
           m.color.set(0xffffff);
           m.needsUpdate = true;
         } else if (m.name.startsWith('WD_Pants') || n.name === 'WD_Pants' || n.name === 'WD_Shorts') {
-          m.color.set(outfit.pants);
+          m.map = pantsTex;
+          m.color.set(0xffffff);
+          m.needsUpdate = true;
+        } else if (n.name === 'WD_Head' || canonicalWardrobePart(n) === 'WD_Head') {
+          if (orig) {
+            m.map = orig.map;
+            m.color.set(faceOpt.toneTint);
+          }
+          m.needsUpdate = true;
         } else if (n.name === 'WD_SocksShort' || n.name === 'WD_SocksLong') {
           m.color.set(outfit.socks);
         } else if (m.name === 'WD_Fabric') {
@@ -791,8 +869,8 @@ export class ActorView {
     ) {
       if (this.current !== 'backpedal') this.switchTo('backpedal');
       this.actionWasActive = false;
-    } else if (p.motion === 'wr_stance' || p.motion === 'cb_stance') {
-      if (this.current !== p.motion) this.switchTo(p.motion);
+    } else if (p.motion === 'wr_stance' || p.motion === 'cb_stance' || p.motion === 'snap') {
+      if (this.current !== p.motion) this.switchTo(p.motion, p.motion === 'snap' ? 0.02 : undefined);
       this.actionWasActive = false;
     } else if (
       this.searchClock <= 0 ||
@@ -801,6 +879,7 @@ export class ActorView {
       this.current === 'backpedal' ||
       this.current === 'wr_stance' ||
       this.current === 'cb_stance' ||
+      this.current === 'snap' ||
       ((p.movementPhase === 'idle' || p.movementPhase === 'pivoting') && this.current !== 'idle')
     ) {
       this.searchClock = 0.1;
@@ -816,9 +895,14 @@ export class ActorView {
     }
 
     if (this.currentAction && !fullAction) {
-      const refSpeed = this.current ? MOTION_LIBRARY[this.current]?.refSpeed ?? 0 : 0;
-      const speedBoost = this.current === 'backpedal' ? 1.32 : this.current === 'run' || this.current === 'jog' ? 1.15 : 1;
-      this.currentAction.setEffectiveTimeScale(refSpeed ? clamp((p.speed / refSpeed) * speedBoost, 0.18, 1.55) : 1);
+      if (this.current === 'snap') {
+        this.currentAction.time = 0.02;
+        this.currentAction.setEffectiveTimeScale(0);
+      } else {
+        const refSpeed = this.current ? MOTION_LIBRARY[this.current]?.refSpeed ?? 0 : 0;
+        const speedBoost = this.current === 'backpedal' ? 1.32 : this.current === 'run' || this.current === 'jog' ? 1.15 : 1;
+        this.currentAction.setEffectiveTimeScale(refSpeed ? clamp((p.speed / refSpeed) * speedBoost, 0.18, 1.55) : 1);
+      }
     }
     if (fullAction && this.currentAction) {
       this.currentAction.time = Math.max(0, resolvedTime ?? fullAction.elapsed);
@@ -881,6 +965,11 @@ export class ActorView {
       this.hatGroup.removeFromParent();
       disposeAttachmentGroup(this.hatGroup);
       this.hatGroup = undefined;
+    }
+    if (this.headgearGroup) {
+      this.headgearGroup.removeFromParent();
+      disposeAttachmentGroup(this.headgearGroup);
+      this.headgearGroup = undefined;
     }
     for (const tex of this.dynamicTextures) disposeTextureSafe(tex);
     this.dynamicTextures = [];

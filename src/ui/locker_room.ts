@@ -20,9 +20,11 @@ import { getStadiumMeta, type StadiumId } from './stadiums';
 import {
   applyRosterLookChange,
   BOTTOM_STYLES,
+  FACE_PRESETS,
   GLOVE_STYLES,
   HAIR_COLORS,
   hairStylesForGender,
+  HEADGEAR_STYLES,
   OUTFIT_PRESETS,
   SHOE_STYLES,
   TOP_STYLES,
@@ -123,7 +125,7 @@ export class LockerRoomOverlay {
           <div class="swatch-grid" id="locker-outfit-swatches">
             ${OUTFIT_PRESETS.map(
               (o, i) =>
-                `<button type="button" class="dot-swatch ${o.kind !== 'custom' ? 'orig-badge' : ''}" data-outfit="${i}" title="${o.name}" style="background:${o.accent}">${o.kind === 'original_flames' ? 'F' : o.kind === 'original_lug' ? 'L' : ''}</button>`,
+                `<button type="button" class="dot-swatch ${o.kind !== 'custom' ? 'orig-badge' : ''}" data-outfit="${i}" title="${o.name}" style="background:${o.accent}">${o.kind === 'original_flames' ? 'F' : o.kind === 'original_lug' ? 'L' : o.kind === 'team_kit_a' ? 'A' : o.kind === 'team_kit_b' ? 'B' : ''}</button>`,
             ).join('')}
           </div>
         </div>
@@ -147,6 +149,22 @@ export class LockerRoomOverlay {
             <button type="button" class="mini-step" data-field="glove" data-dir="-1" aria-label="上一款手套">◀</button>
             <span class="step-val" id="locker-glove-val"></span>
             <button type="button" class="mini-step" data-field="glove" data-dir="1" aria-label="下一款手套">▶</button>
+          </div>
+        </div>
+        <div class="side-block">
+          <div class="side-head"><b>脸型</b><span class="badge-solo">9 款</span></div>
+          <div class="stepper-row">
+            <button type="button" class="mini-step" data-field="face" data-dir="-1" aria-label="上一款脸型">◀</button>
+            <span class="step-val" id="locker-face-val"></span>
+            <button type="button" class="mini-step" data-field="face" data-dir="1" aria-label="下一款脸型">▶</button>
+          </div>
+        </div>
+        <div class="side-block">
+          <div class="side-head"><b>头部配件</b><span class="badge-solo">防撞头套</span></div>
+          <div class="stepper-row">
+            <button type="button" class="mini-step" data-field="headgear" data-dir="-1" aria-label="上一款头套">◀</button>
+            <span class="step-val" id="locker-headgear-val"></span>
+            <button type="button" class="mini-step" data-field="headgear" data-dir="1" aria-label="下一款头套">▶</button>
           </div>
         </div>
       </aside>
@@ -436,6 +454,10 @@ export class LockerRoomOverlay {
       look.number = (look.number + dir + 100) % 100;
     } else if (field === 'glove') {
       look.gloveStyle = (look.gloveStyle + dir + GLOVE_STYLES.length) % GLOVE_STYLES.length;
+    } else if (field === 'face') {
+      look.face = ((look.face ?? 0) + dir + FACE_PRESETS.length) % FACE_PRESETS.length;
+    } else if (field === 'headgear') {
+      look.headgear = ((look.headgear ?? 0) + dir + HEADGEAR_STYLES.length) % HEADGEAR_STYLES.length;
     }
     this.commitCurrent(outfitChanged);
   }
@@ -450,6 +472,8 @@ export class LockerRoomOverlay {
     look.bottomStyle = BOTTOM_STYLES[Math.floor(Math.random() * BOTTOM_STYLES.length)].id;
     look.shoeStyle = Math.floor(Math.random() * SHOE_STYLES.length);
     look.gloveStyle = Math.floor(Math.random() * GLOVE_STYLES.length);
+    look.face = Math.floor(Math.random() * FACE_PRESETS.length);
+    look.headgear = Math.random() < 0.35 ? Math.floor(Math.random() * HEADGEAR_STYLES.length) : 0;
     look.number = Math.floor(Math.random() * 100);
     // Keep team jersey color consistent across teammates unless explicitly changed via 球衣套装!
     this.commitCurrent(false);
@@ -493,6 +517,8 @@ export class LockerRoomOverlay {
     const bottom = BOTTOM_STYLES.find((b) => b.id === look.bottomStyle) ?? BOTTOM_STYLES[0];
     const shoe = SHOE_STYLES[look.shoeStyle % SHOE_STYLES.length] ?? SHOE_STYLES[0];
     const glove = GLOVE_STYLES[look.gloveStyle % GLOVE_STYLES.length] ?? GLOVE_STYLES[0];
+    const face = FACE_PRESETS[(look.face ?? 0) % FACE_PRESETS.length] ?? FACE_PRESETS[0];
+    const headgear = HEADGEAR_STYLES[(look.headgear ?? 0) % HEADGEAR_STYLES.length] ?? HEADGEAR_STYLES[0];
     const outfit = OUTFIT_PRESETS[look.outfit % OUTFIT_PRESETS.length] ?? OUTFIT_PRESETS[0];
 
     this.root.querySelector('#locker-tag-0')!.innerHTML = `<em>发型</em> <b>${hair.label}</b>`;
@@ -504,6 +530,8 @@ export class LockerRoomOverlay {
     this.root.querySelector('#locker-number-val')!.textContent = `#${look.number}`;
     this.root.querySelector('#locker-haircolor-name')!.textContent = color.name;
     this.root.querySelector('#locker-glove-val')!.textContent = glove.name;
+    this.root.querySelector('#locker-face-val')!.textContent = face.name;
+    this.root.querySelector('#locker-headgear-val')!.textContent = headgear.name;
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-outfit]').forEach((b) =>
       b.classList.toggle('active', Number(b.dataset.outfit) === look.outfit),
