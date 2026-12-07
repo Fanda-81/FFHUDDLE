@@ -56,11 +56,11 @@ const SPEED = {
   carrier: 5.75,
 } as const;
 
-/** Probabilities & flag radii tuned for crisp, responsive flag-pull efficiency & clear skill cooldowns. */
+/** Probabilities & flag radii tuned for crisp flag-pull efficiency & strict non-spam skill cooldowns. */
 export const STARS = [
-  { cooldown: 1.55, dive: 0, flagRadius: 1.32, oneHand: 0, fancy: 0, intercept: 0.04, breakup: 0.16 },
-  { cooldown: 1.25, dive: 0.35, flagRadius: 1.56, oneHand: 0.14, fancy: 0, intercept: 0.1, breakup: 0.3 },
-  { cooldown: 0.95, dive: 0.72, flagRadius: 1.85, oneHand: 0.36, fancy: 0.16, intercept: 0.18, breakup: 0.42 },
+  { cooldown: 2.35, dive: 0, flagRadius: 1.32, oneHand: 0, fancy: 0, intercept: 0.04, breakup: 0.16 },
+  { cooldown: 2.05, dive: 0.35, flagRadius: 1.56, oneHand: 0.14, fancy: 0, intercept: 0.1, breakup: 0.3 },
+  { cooldown: 1.85, dive: 0.72, flagRadius: 1.85, oneHand: 0.36, fancy: 0.16, intercept: 0.18, breakup: 0.42 },
 ] as const;
 
 /** Map defense player slot indices [0..4] to FF roles so index 0 is central LB/rusher (human default on defense). */
@@ -109,6 +109,7 @@ export interface MatchPlayer extends PlayerState {
   slot: number;
   stars: 1 | 2 | 3;
   evadeUntil: number;
+  skillLockUntil: number;
   duck: boolean;
   duckClock: number;
   recovery: number;
@@ -188,6 +189,8 @@ export class MatchSimulation {
   private halfPending = false;
   private aiPassAt = 2.3;
   private prevHumanStickActive = false;
+  private recentAiOffense: string[] = [];
+  private recentAiDefense: string[] = [];
   private aiIntents: PlayerIntent[] = Array.from({ length: 10 }, () => ({ move: { x: 0, z: 0 }, sprint: true }));
 
   constructor(readonly specs: ReadonlyMap<MotionKind, ClipSpec>, seed = 20261206) {
@@ -201,6 +204,7 @@ export class MatchSimulation {
         slot: i % 5,
         stars: 3 as 1 | 2 | 3,
         evadeUntil: 0,
+        skillLockUntil: 0,
         duck: false,
         duckClock: 0,
         recovery: 0,
@@ -306,20 +310,39 @@ export class MatchSimulation {
     this.activePassCompleted = false;
     this.flagPullSeq = 0;
 
-    // Respect user-selected play; when Auto Match is enabled, AI picks both offense & defense plays automatically!
+    const pickVariedOffense = (): OffensePlaySpec => {
+      let picked = pickAiOffense(() => this.random());
+      for (let k = 0; k < 6 && this.recentAiOffense.includes(picked.id); k++) {
+        picked = pickAiOffense(() => this.random());
+      }
+      this.recentAiOffense.push(picked.id);
+      if (this.recentAiOffense.length > 2) this.recentAiOffense.shift();
+      return picked;
+    };
+    const pickVariedDefense = (): DefensePlan => {
+      let picked = pickAiDefense(() => this.random());
+      for (let k = 0; k < 6 && this.recentAiDefense.includes(picked.id); k++) {
+        picked = pickAiDefense(() => this.random());
+      }
+      this.recentAiDefense.push(picked.id);
+      if (this.recentAiDefense.length > 2) this.recentAiDefense.shift();
+      return picked;
+    };
+
+    // Respect user-selected play; when Auto Match is enabled, AI picks varied offense & defense plays!
     if (this.autoPlay && this.possession === 'home') {
-      const picked = pickAiOffense(() => this.random());
+      const picked = pickVariedOffense();
       this.userOffensePlayId = picked.id;
       this.activeOffensePlay = picked;
     } else {
-      this.activeOffensePlay = this.possession === 'home' ? getOffensePlay(this.userOffensePlayId) : pickAiOffense(() => this.random());
+      this.activeOffensePlay = this.possession === 'home' ? getOffensePlay(this.userOffensePlayId) : pickVariedOffense();
     }
     if (this.autoPlay && this.possession === 'away') {
-      const picked = pickAiDefense(() => this.random());
+      const picked = pickVariedDefense();
       this.userDefensePlanId = picked.id;
       this.activeDefensePlan = picked;
     } else {
-      this.activeDefensePlan = this.possession === 'away' ? getDefensePlan(this.userDefensePlanId) : pickAiDefense(() => this.random());
+      this.activeDefensePlan = this.possession === 'away' ? getDefensePlan(this.userDefensePlanId) : pickVariedDefense();
     }
 
     this.rbIndex =
@@ -359,6 +382,7 @@ export class MatchSimulation {
       p.action = undefined;
       p.visual = undefined;
       p.cooldown = 0;
+      p.skillLockUntil = 0;
       p.attempt = undefined;
       p.duck = false;
       p.duckClock = 0;
@@ -629,7 +653,7 @@ export class MatchSimulation {
     }
     const paired = ['left_left', 'right_right', 'left_right', 'right_left'].includes(g),
       chain = paired && p.gestureWindowUntil > this.totalTime;
-    if ((p.cooldown > 0 && !chain) || (p.action && !chain) || this.pendingPass) return;
+    if ((p.cooldown > 0 && !chain) || (p.skillLockUntil > this.totalTime && !chain) || (p.action && !chain) || this.pendingPass) return;
     if (paired) p.gestureWindowUntil = 0;
     else if (g === 'left' || g === 'right') p.gestureWindowUntil = this.totalTime + 0.38;
     const tier = STARS[p.stars - 1];
@@ -691,6 +715,7 @@ export class MatchSimulation {
     }
     if (kind || skill || g === 'down') {
       p.cooldown = tier.cooldown;
+      p.skillLockUntil = this.totalTime + tier.cooldown;
       if (this.controlled === this.owner) {
         this.skillCooldowns.reset();
         this.skillCooldowns.activate('fancy', tier.cooldown);
@@ -1023,7 +1048,7 @@ export class MatchSimulation {
     out.move.x = this.rbLane.x;
     out.move.z = this.rbLane.z;
 
-    if (this.totalTime < this.rbFeintWait || runner.action || runner.cooldown > 0) return;
+    if (this.totalTime < this.rbFeintWait || runner.action || runner.cooldown > 0 || runner.skillLockUntil > this.totalTime) return;
     let nearest: MatchPlayer | undefined;
     let gap = 3.0;
     for (let k = this.defenseBase; k < this.defenseBase + 5; k++) {
@@ -1099,11 +1124,12 @@ export class MatchSimulation {
             const evadeX = clamp(p.position.x + awayX * 3.4, -FIELD.halfWidth + 1.4, FIELD.halfWidth - 1.4);
             const stepUpZ = clamp(this.los - d * 1.35, -FIELD.goal + 1.5, FIELD.goal - 1.5);
             target = { x: evadeX, z: stepUpZ };
-            // Auto-dodge flag pull if rusher closes inside 2.65m
-            if (p.recovery <= 0 && nearestDist < 2.65 && p.cooldown <= 0 && !p.action && !this.pendingPass) {
+            // Auto-dodge flag pull if rusher closes inside 2.65m (respects strict skill cooldown)
+            if (p.recovery <= 0 && nearestDist < 2.65 && p.cooldown <= 0 && p.skillLockUntil <= this.totalTime && !p.action && !this.pendingPass) {
               const kind: MotionKind = awayX < 0 ? 'juke' : 'hop_right';
               p.action = { kind, elapsed: 0, startYaw: p.yaw, origin: { ...p.position }, serial: ++p.actionSerial };
               p.cooldown = STARS[p.stars - 1].cooldown;
+              p.skillLockUntil = this.totalTime + STARS[p.stars - 1].cooldown;
               p.evadeUntil = this.totalTime + 0.7;
             }
           } else {
@@ -1212,10 +1238,11 @@ export class MatchSimulation {
         p.lookTarget = { x: this.ball.x, z: this.ball.z };
         target = this.flightGoals.get(i) ?? { x: this.flight.to.x, z: this.flight.to.z };
       } else if (holder && (this.passed || this.handoffDone || holder.slot !== 0)) {
-        // Ball carrier in open field / run play -> aggressive pursuit + accurate AI flag pull
+        // Ball carrier after catch/handoff -> high-speed closing pursuit + aggressive accurate flag pull!
         p.role = 'runner';
-        target = { x: holder.position.x + holder.velocity.x * 0.16, z: holder.position.z + holder.velocity.z * 0.16 };
-        if (Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z) < 2.45 && p.cooldown <= 0) this.attemptFlag(i, 'up', true);
+        p.maxSpeed = SPEED.defender * 1.18 * SPEED.matchScale;
+        target = { x: holder.position.x + holder.velocity.x * 0.22, z: holder.position.z + holder.velocity.z * 0.22 };
+        if (Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z) < 2.65 && p.cooldown <= 0) this.attemptFlag(i, 'up', true);
       } else if (isBlitzer && holder && this.playClock > 0.62) {
         // Blitz / Pass Rush (calmer initial approach so safeties are not overly frequent)
         p.role = 'rusher';
@@ -1755,11 +1782,12 @@ export class MatchSimulation {
     }
     this.los = nextSpot;
     if (this.down >= 4) {
+      // IFAF Flag Football turnover on downs: new offense takes over from their own 5-yard line!
       this.possession = this.possession === 'home' ? 'away' : 'home';
       this.down = 1;
-      const nd = this.direction();
-      this.firstDown = this.los * nd >= 0 ? nd * FIELD.goal : 0;
-      this.message = '四档未成 · 换权';
+      this.los = -this.direction() * 17;
+      this.firstDown = 0;
+      this.message = '四档未成 · 换边5码线进攻';
     } else {
       this.down++;
       this.message = reason;

@@ -9,7 +9,7 @@ export class RecordedMatchAudio{
  private cache=new Map<string,Promise<AudioBuffer>>();
  private active=new Set<AudioBufferSourceNode>();private bed?:AudioBufferSourceNode;
  private context?:AmbienceContext;private index=0;private generation=0;private unlocked=false;
- private paused=true;private volume=.8;private time=0;private last=new Map<MatchCue,number>();
+ private paused=true;private volume=.35;private time=0;private last=new Map<MatchCue,number>();
  private sequence=new Map<MatchCue,number>();private disposed=false;private ambiencePending=false;private bedGeneration=0;
  onPlayback?:(name:string,channel:'cue'|'ambience',duration:number)=>void;
  get state(){return {unlocked:this.unlocked,paused:this.paused,contextState:this.ctx?.state??'none',voices:this.active.size,cached:this.cache.size};}

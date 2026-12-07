@@ -216,7 +216,7 @@ export class MatchHud {
   private currentLos = 17;
   private currentDir: 1 | -1 = -1;
   private playbookTab: 'offense' | 'defense' = 'offense';
-  private sfxVolume = 0.8;
+  private sfxVolume = 0.35;
   paused = false;
   onReset = () => {};
   onPause = () => {};

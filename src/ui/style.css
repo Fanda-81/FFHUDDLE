@@ -2401,3 +2401,10 @@ dialog::backdrop {
     margin-bottom: 10px;
   }
 }
+
+
+.locker-btn.locker-ootd {
+  background: linear-gradient(135deg, #ec4899 0%, #f97316 100%);
+  color: #ffffff;
+  box-shadow: 3px 4px 0 var(--bf-ink);
+}

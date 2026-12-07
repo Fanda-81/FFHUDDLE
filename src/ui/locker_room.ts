@@ -19,6 +19,7 @@ import { ActorView, type ActorAsset } from '../render/actors';
 import { buildLockerBackdropScene } from '../render/locker_backdrop';
 import { disposeTree } from '../render/resources';
 import { getStadiumMeta, type StadiumId } from './stadiums';
+import { shareOotdCollage } from './screenshot';
 import {
   applyRosterLookChange,
   BOTTOM_STYLES,
@@ -197,6 +198,10 @@ export class LockerRoomOverlay {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
           恢复默认
         </button>
+        <button type="button" class="locker-btn locker-ootd" id="locker-ootd">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h4l2-3h4l2 3h4v11H4Z"/><circle cx="12" cy="13.5" r="3.2"/></svg>
+          分享 OOTD
+        </button>
         <button type="button" class="locker-btn locker-done" id="locker-done">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
           DONE
@@ -333,6 +338,7 @@ export class LockerRoomOverlay {
       { signal },
     );
     this.root.querySelector('#locker-reset')!.addEventListener('click', () => this.resetAllDefaults(), { signal });
+    this.root.querySelector('#locker-ootd')!.addEventListener('click', () => void this.handleShareOotd(), { signal });
     this.root.querySelector('#locker-done')!.addEventListener('click', () => this.close(), { signal });
 
     // Drag anywhere on the lavender stage to rotate the 3D character 360°
@@ -390,7 +396,7 @@ export class LockerRoomOverlay {
   private ensureStage(): void {
     if (this.renderer || !this.asset) return;
     // Low-cost blurred stadium backdrop renderer (0.45x resolution -> smooth Gaussian DOF via CSS blur)
-    this.bgRenderer = new WebGLRenderer({ canvas: this.bgCanvas, antialias: false, alpha: false, powerPreference: 'low-power' });
+    this.bgRenderer = new WebGLRenderer({ canvas: this.bgCanvas, antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'low-power' });
     this.bgRenderer.outputColorSpace = SRGBColorSpace;
     this.bgRenderer.toneMapping = ACESFilmicToneMapping;
     this.bgRenderer.toneMappingExposure = 1.02;
@@ -400,7 +406,7 @@ export class LockerRoomOverlay {
     this.bgScene = buildLockerBackdropScene(this.stadiumId);
 
     // Foreground sharp character renderer (alpha: true so blurred stadium shows cleanly behind player!)
-    this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -645,6 +651,105 @@ export class LockerRoomOverlay {
     this.lastFrame = performance.now();
     cancelAnimationFrame(this.raf);
     this.raf = requestAnimationFrame((t) => this.tick(t));
+  }
+
+  private async handleShareOotd(): Promise<void> {
+    if (!this.renderer || !this.scene || !this.camera || !this.previewActor) return;
+    const look = this.looks[this.selectedSlot];
+    if (!look) return;
+    const btn = this.root.querySelector<HTMLButtonElement>('#locker-ootd');
+    const prevHtml = btn?.innerHTML;
+    if (btn) btn.disabled = true;
+
+    const savedPos = this.camera.position.clone();
+    const savedFov = this.camera.fov;
+    const savedAspect = this.camera.aspect;
+    const savedYaw = this.yaw;
+    const savedW = this.canvas.width;
+    const savedH = this.canvas.height;
+    const isFemale = look.gender === 'female';
+
+    const captureShot = (
+      shotW: number,
+      shotH: number,
+      camPos: [number, number, number],
+      lookAtPt: [number, number, number],
+      fov: number,
+      charYaw: number,
+    ): HTMLCanvasElement => {
+      this.renderer!.setPixelRatio(1);
+      this.renderer!.setSize(shotW, shotH, false);
+      this.camera!.aspect = shotW / shotH;
+      this.camera!.fov = fov;
+      this.camera!.position.set(camPos[0], camPos[1], camPos[2]);
+      this.camera!.lookAt(lookAtPt[0], lookAtPt[1], lookAtPt[2]);
+      this.camera!.updateProjectionMatrix();
+      this.previewActor!.updatePreview(0.0001, charYaw, 'idle');
+      this.renderer!.render(this.scene!, this.camera!);
+
+      const out = document.createElement('canvas');
+      out.width = shotW;
+      out.height = shotH;
+      const ctx = out.getContext('2d')!;
+      if (this.bgCanvas.width > 0 && this.bgCanvas.height > 0) {
+        ctx.filter = 'blur(8px) brightness(1.06)';
+        ctx.drawImage(this.bgCanvas, -16, -16, shotW + 32, shotH + 32);
+        ctx.filter = 'none';
+        ctx.fillStyle = 'rgba(232, 224, 252, 0.32)';
+        ctx.fillRect(0, 0, shotW, shotH);
+      } else {
+        ctx.fillStyle = '#dcd0f8';
+        ctx.fillRect(0, 0, shotW, shotH);
+      }
+      ctx.drawImage(this.canvas, 0, 0, shotW, shotH);
+      return out;
+    };
+
+    try {
+      const fullShot = captureShot(600, 960, [0, 1.05, 4.35], [0, 0.92, 0], 32, 0.14);
+      const headY = isFemale ? 1.54 : 1.62;
+      const headShot = captureShot(520, 420, [0.06, headY + 0.04, 1.08], [0, headY, 0], 26, 0.12);
+      const gearY = isFemale ? 1.02 : 1.08;
+      const gearShot = captureShot(520, 420, [0.18, gearY + 0.06, 1.68], [0, gearY, 0], 30, 0.34);
+      const shoeShot = captureShot(520, 420, [0.34, 0.24, 1.12], [0, 0.12, 0.04], 26, 0.58);
+
+      const outfit = OUTFIT_PRESETS[look.outfit % OUTFIT_PRESETS.length] ?? OUTFIT_PRESETS[0];
+      const shoe = SHOE_STYLES[look.shoeStyle % SHOE_STYLES.length] ?? SHOE_STYLES[0];
+      const glove = GLOVE_STYLES[look.gloveStyle % GLOVE_STYLES.length] ?? GLOVE_STYLES[0];
+      const headgear = HEADGEAR_STYLES[(look.headgear ?? 0) % HEADGEAR_STYLES.length] ?? HEADGEAR_STYLES[0];
+      const ballStyle = BALL_STYLES.find((s) => s.id === getBallStyle()) ?? BALL_STYLES[0];
+
+      await shareOotdCollage({
+        fullShot,
+        headShot,
+        gearShot,
+        shoeShot,
+        playerName: this.getPlayerName(this.selectedSlot),
+        position: SLOT_TITLES[this.selectedSlot] ?? 'QB',
+        number: look.number,
+        outfitName: outfit.name,
+        shoeName: shoe.name,
+        gloveName: glove.name,
+        headgearName: headgear.name,
+        ballName: ballStyle.label,
+        stadiumName: getStadiumMeta(this.stadiumId).name.zh,
+      });
+      if (btn) {
+        btn.textContent = '✓ 已生成 OOTD';
+        window.setTimeout(() => {
+          if (btn && prevHtml) btn.innerHTML = prevHtml;
+        }, 1800);
+      }
+    } finally {
+      this.camera.position.copy(savedPos);
+      this.camera.fov = savedFov;
+      this.camera.aspect = savedAspect;
+      this.camera.lookAt(0, 0.94, 0);
+      this.camera.updateProjectionMatrix();
+      this.yaw = savedYaw;
+      if (savedW > 0 && savedH > 0) this.resize();
+      if (btn) btn.disabled = false;
+    }
   }
 
   close(): void {

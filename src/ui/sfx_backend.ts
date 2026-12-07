@@ -47,8 +47,8 @@ export class FieldAudioBackend {
   private voices = new Map<number, ActiveVoice>();
   private buffers = new Map<string, AudioBuffer | null>();
   private loading = new Set<string>();
-  private sfxVol = 0.8;
-  private musicVol = 0.5;
+  private sfxVol = 0.35;
+  private musicVol = 0.22;
 
   private ensureContext(): AudioContext | undefined {
     if (typeof window === 'undefined') return undefined;

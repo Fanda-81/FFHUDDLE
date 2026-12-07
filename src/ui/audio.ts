@@ -10,7 +10,7 @@ const TRACK_STORAGE_KEY = 'ff_huddle_bgm_track_v1';
 
 export class VinylAudio {
   private audio?: HTMLAudioElement;
-  volume = 0.45;
+  volume = 0.22;
   playing = false;
   trackId: BgmTrackId = 'bgm_1';
 
