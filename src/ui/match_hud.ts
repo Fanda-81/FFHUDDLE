@@ -265,6 +265,14 @@ export class MatchHud {
   onAutoPlay = (enabled: boolean) => {
     void enabled;
   };
+  onBrightnessChange = (value: number) => {
+    void value;
+  };
+  onNightModeChange = (enabled: boolean) => {
+    void enabled;
+  };
+  private brightness = 1.0;
+  private nightMode = false;
   private autoPlayActive = false;
   private lang: UiLang = loadUiLang();
   private stadiumId: StadiumId = 'xmas';
@@ -288,9 +296,11 @@ export class MatchHud {
       </div>
     </div>
     <div class="right-rail">
-      <nav class="quick-nav match-nav" aria-label="核心菜单">${['语言切换', '更衣室', '游戏说明书', '主题音乐', '分享战报截图']
-        .map((name, i) => `<button data-menu="${i}" aria-label="${name}" title="${name}">${icons[i]}</button>`)
-        .join('')}</nav>
+      <nav class="quick-nav match-nav" aria-label="核心菜单">
+        <button data-menu="1" aria-label="更衣室" title="更衣室">${icons[1]}</button>
+        <button data-menu="4" aria-label="分享战报截图" title="分享战报截图">${icons[4]}</button>
+        <button data-menu="3" aria-label="设置" title="设置（明暗 / 夜晚 / 音乐 / 说明书 / 语言）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></button>
+      </nav>
       <button class="promo-ad" id="promo-ad" aria-label="FF-HUDDLE 主推游戏">
         <span class="promo-badge">主推</span>
         <img src="/assets/ff-huddle-poster.jpg" alt="FF-HUDDLE 官方海报" loading="eager">
@@ -300,10 +310,6 @@ export class MatchHud {
     <div class="match-stick left-stick" id="left-stick" role="application" aria-label="左摇杆：移动"><i></i><span><em></em></span></div>
     <div class="match-stick right-stick" id="right-stick" role="application" aria-label="右摇杆：滑动花式，点按开球"><i></i><span><em></em></span></div>
     <div class="bottom-hud-dock">
-      <div class="flag-status" id="flag-status" aria-label="持球人左右腰旗状态">
-        <span class="flag-pip" id="flag-left" title="左腰旗">⚑L</span>
-        <span class="flag-pip" id="flag-right" title="右腰旗">⚑R</span>
-      </div>
       <span class="control-info" id="control-info"><em id="control-role">QB ★★★</em><span class="cd-meter" id="cd-meter" hidden><i id="cd-fill"></i></span></span>
       <div class="match-toast" id="match-toast" role="status">准备球场…</div>
     </div>
@@ -400,6 +406,11 @@ export class MatchHud {
 
   setOutlineMode(mode: OutlineMode): void {
     this.outlineMode = mode;
+  }
+
+  setVisualSettings(brightness: number, nightMode: boolean): void {
+    this.brightness = brightness;
+    this.nightMode = nightMode;
   }
 
   setLang(lang: UiLang): void {
@@ -507,11 +518,11 @@ export class MatchHud {
       this.onShare(false);
       return;
     }
-    // 3: Theme Music & Quick Settings (streamlined!)
+    // 3: Unified Settings (Brightness, Night Mode, Theme Music, Language, Game Manual, Quality)
     if (index === 3) {
       this.open(`
-        <span class="eyebrow">${zh ? 'AUDIO & SETTINGS' : 'MUSIC & SETTINGS'}</span>
-        <h2>${zh ? '主题音乐与设置' : 'Theme Music'}</h2>
+        <span class="eyebrow">${zh ? 'SETTINGS & AUDIO' : 'SETTINGS & AUDIO'}</span>
+        <h2>${zh ? '游戏设置' : 'Settings'}</h2>
         <section class="vinyl radio-shell">
           <button id="music" class="record ${this.audio.playing ? 'playing' : ''}" aria-label="播放或暂停音乐"><span>${this.audio.playing ? 'Ⅱ' : '▶'}</span></button>
           <div class="radio-screen">
@@ -520,11 +531,15 @@ export class MatchHud {
             <div class="eq-bars ${this.audio.playing ? 'active' : ''}"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
           </div>
         </section>
+        <label>${zh ? '画面明暗' : 'Brightness'} (<b id="brightness-val">${Math.round(this.brightness * 100)}%</b>)<input id="brightness" type="range" min="0.7" max="1.35" step="0.05" value="${this.brightness}"></label>
+        <label>${zh ? '昼夜模式' : 'Time of Day'}<select id="night-mode"><option value="day" ${!this.nightMode ? 'selected' : ''}>${zh ? '☀ 日间晴朗球场' : '☀ Day Stadium'}</option><option value="night" ${this.nightMode ? 'selected' : ''}>${zh ? '🌙 夜晚荧光彩灯' : '🌙 Night Neon'}</option></select></label>
         <label>${zh ? '音乐音量' : 'Music Vol'}<input id="volume" type="range" min="0" max="1" step=".05" value="${this.audio.volume}"></label>
         <label>${zh ? '赛场音效' : 'SFX Vol'}<input id="sfx-volume" type="range" min="0" max="1" step=".05" value="${this.sfxVolume}"></label>
+        <label>${zh ? '界面语言' : 'Language'}<select id="ui-lang"><option value="zh" ${this.lang === 'zh' ? 'selected' : ''}>简体中文</option><option value="en" ${this.lang === 'en' ? 'selected' : ''}>English</option></select></label>
         <label>${zh ? '场景描边' : 'Scene Outline'}<select id="scene-outline"><option value="off" ${this.outlineMode === 'off' ? 'selected' : ''}>${zh ? '关闭 · 纯 PBR' : 'Off · Pure PBR'}</option><option value="subtle-ink" ${this.outlineMode === 'subtle-ink' ? 'selected' : ''}>${zh ? '轻描边 · 英雄件' : 'Subtle Ink'}</option><option value="rim-glow" ${this.outlineMode === 'rim-glow' ? 'selected' : ''}>${zh ? '边缘光 · 零损耗' : 'Rim Glow'}</option></select></label>
         <label>${zh ? '画质' : 'Quality'}<select id="quality"><option value="1">${zh ? '省电 · DPR 1' : 'Eco · 1x'}</option><option value="1.5" selected>${zh ? '标准 · DPR 1.5' : 'Standard · 1.5x'}</option><option value="2">${zh ? '清晰 · DPR 2' : 'High · 2x'}</option></select></label>
         <div class="panel-actions">
+          <button id="open-manual-from-menu">${zh ? '📖 游戏说明书' : '📖 Manual'}</button>
           <button id="open-stats-from-menu">${zh ? '本场数据' : 'Stats'}</button>
           <button id="open-map-from-menu">${zh ? '世界地图' : 'World Map'}</button>
           <button id="restart" class="primary">${zh ? '重新开赛' : 'Restart'}</button>
@@ -532,6 +547,37 @@ export class MatchHud {
         </div>
       `);
       const signal = this.panelAbort!.signal;
+      this.container.querySelector('#brightness')!.addEventListener(
+        'input',
+        (e) => {
+          this.brightness = Number((e.target as HTMLInputElement).value);
+          const lbl = this.container.querySelector('#brightness-val');
+          if (lbl) lbl.textContent = `${Math.round(this.brightness * 100)}%`;
+          this.onBrightnessChange(this.brightness);
+        },
+        { signal },
+      );
+      this.container.querySelector('#night-mode')!.addEventListener(
+        'change',
+        (e) => {
+          this.nightMode = (e.target as HTMLSelectElement).value === 'night';
+          this.onNightModeChange(this.nightMode);
+        },
+        { signal },
+      );
+      this.container.querySelector('#ui-lang')!.addEventListener(
+        'change',
+        (e) => {
+          this.setLang((e.target as HTMLSelectElement).value as UiLang);
+          this.menu(3);
+        },
+        { signal },
+      );
+      this.container.querySelector('#open-manual-from-menu')!.addEventListener(
+        'click',
+        () => this.menu(2),
+        { signal },
+      );
       this.container.querySelector('#music')!.addEventListener(
         'click',
         () => {

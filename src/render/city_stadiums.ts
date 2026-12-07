@@ -1,4 +1,5 @@
 import {
+  BackSide,
   BoxGeometry,
   BufferGeometry,
   ConeGeometry,
@@ -7,16 +8,24 @@ import {
   Group,
   InstancedMesh,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
   PlaneGeometry,
   PointLight,
   Points,
   PointsMaterial,
+  RepeatWrapping,
+  ShaderMaterial,
   SphereGeometry,
+  SRGBColorSpace,
+  TextureLoader,
   TorusGeometry,
+  Vector2,
+  Vector3,
   type Texture,
 } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { PerformancePolicy } from '../logic';
 import { buildHorizonCyclorama, type CityBackdropTheme } from './cyclorama';
 import {
@@ -26,7 +35,7 @@ import {
   type OutlineMode,
 } from './gamified_pbr';
 import { disposeTree } from './resources';
-import type { StreetScene } from './street';
+import { makeFieldTexture, type StreetScene } from './street';
 
 export type CityStadiumId = CityBackdropTheme;
 
@@ -63,16 +72,16 @@ export const CITY_LIGHTING: Record<CityStadiumId, CityLightingPreset> = {
   sydney: {
     skyHex: '#4ea8ef',
     fogHex: '#bfe1fa',
-    fogDensity: 0.0023,
-    hemiSky: 0xccecff,
-    hemiGround: 0x8b6c52,
-    hemiIntensity: 1.32,
-    sunColor: 0xfff7e4,
-    sunIntensity: 2.75,
-    sunPos: [-16, 40, 14],
-    ambientColor: 0xeef8ff,
-    ambientIntensity: 0.3,
-    exposure: 1.12,
+    fogDensity: 0.00055,
+    hemiSky: 0xcbeeff,
+    hemiGround: 0x6b5c42,
+    hemiIntensity: 0.92,
+    sunColor: 0xfff5e0,
+    sunIntensity: 2.45,
+    sunPos: [-28, 24, 20],
+    ambientColor: 0xe6f4ff,
+    ambientIntensity: 0.16,
+    exposure: 1.05,
   },
   oregon: {
     skyHex: '#bfd0e2',
@@ -143,10 +152,10 @@ export function buildCityStadium(
         }
       : id === 'sydney'
         ? {
-            stripeA: '#559b2d',
-            stripeB: '#66ad38',
-            endzoneNorth: '#3c7a24',
-            endzoneSouth: '#3c7a24',
+            stripeA: '#3c7e22',
+            stripeB: '#4a912b',
+            endzoneNorth: '#2f681a',
+            endzoneSouth: '#2f681a',
             northText: 'SYDNEY BAY',
             southText: 'SUMMER 5V5',
             snowBlend: 0,
@@ -161,8 +170,9 @@ export function buildCityStadium(
             snowBlend: 0.68,
           };
 
-  const fieldTexNormal = createGamifiedTurfTexture(turfCfg, false);
-  const fieldTexFlipped = createGamifiedTurfTexture(turfCfg, true);
+  // Use original game pitch markings for Sydney (user request: keep initial game field lines!)
+  const fieldTexNormal = id === 'sydney' ? makeFieldTexture(false) : createGamifiedTurfTexture(turfCfg, false);
+  const fieldTexFlipped = id === 'sydney' ? makeFieldTexture(true) : createGamifiedTurfTexture(turfCfg, true);
   ownedTextures.push(fieldTexNormal, fieldTexFlipped);
 
   const fieldMat = createGamifiedMaterial({
@@ -214,8 +224,10 @@ export function buildCityStadium(
     return m;
   };
 
-  // Optional water shimmer & snowfall particle refs
+  // Optional water shimmer, animated ocean uniforms, bobbing boats & snowfall particle refs
   let waterMesh: Mesh | undefined;
+  let oceanUniforms: { uTime: { value: number } } | undefined;
+  const bobbingBoats: { obj: Object3D; baseY: number; phase: number }[] = [];
   let snowPoints: Points | undefined;
   let snowTotalCount = 0;
 
@@ -416,155 +428,169 @@ export function buildCityStadium(
   }
 
   // =========================================================================
-  // STADIUM 2: SYDNEY · 盛夏海湾 (Reference Image 2)
+  // STADIUM 2: SYDNEY · 盛夏海湾 (Blender sydney_env.glb + Cycles Ground Lightmap + 360° Skybox + Grass PBR)
   // =========================================================================
   else if (id === 'sydney') {
-    const trackMat = createGamifiedMaterial({ color: 0xb85d44, roughness: 0.86, metalness: 0 });
-    const whiteMat = createGamifiedMaterial({ color: 0xf8fafc, roughness: 0.72, rimColor: 0xffffff });
-    const redMat = createGamifiedMaterial({ color: 0xdf2630, roughness: 0.6, rimColor: 0xffd1c1 });
-    const darkStage = createGamifiedMaterial({ color: 0x222630, roughness: 0.7 });
-    const pineMat = createGamifiedMaterial({ color: 0x1c592d, roughness: 0.84 });
-    const eucMat = createGamifiedMaterial({ color: 0x4f8a34, roughness: 0.86 });
-    const barkMat = createGamifiedMaterial({ color: 0x6e553e, roughness: 0.9 });
-    const koalaGray = createGamifiedMaterial({ color: 0x86909c, roughness: 0.75, rimColor: 0xe6f2ff });
-    const rooTan = createGamifiedMaterial({ color: 0xc97e42, roughness: 0.72, rimColor: 0xffe4b8 });
-    const surfCyan = createGamifiedMaterial({ color: 0x14b8e8, roughness: 0.35, metalness: 0.1 });
+    const texLoader = new TextureLoader();
 
-    // Signature Terracotta / Red-Brown Running Track Apron wrapping the emerald turf (kept in core root!)
-    const track = new Mesh(new PlaneGeometry(25.2, 39.2), trackMat);
-    track.rotation.x = -Math.PI / 2;
-    track.position.y = 0.015;
-    track.receiveShadow = true;
-    root.add(track);
-
-    // Sapphire Bay Water on North-West horizon
-    const bayMat = createGamifiedMaterial({
-      color: 0x1674c4,
-      roughness: 0.2,
-      metalness: 0.15,
-      envMapIntensity: 1.1,
-    });
-    waterMesh = new Mesh(new PlaneGeometry(160, 90), bayMat);
-    waterMesh.rotation.x = -Math.PI / 2;
-    waterMesh.position.set(-34, -0.02, -74);
-    decorGroup.add(waterMesh);
-
-    // Left-North Hero: Giant Summer Conifer Christmas Tree + Surfing Santa + Surfboard Snowman
-    const tx = -17.4;
-    const tz = -10.5;
-    for (let i = 0; i < 4; i++) {
-      const cone = new Mesh(new ConeGeometry(3.0 - i * 0.62, 3.1, 14), pineMat);
-      cone.position.set(tx, 1.9 + i * 2.0, tz);
-      cone.castShadow = true;
-      decorGroup.add(cone);
+    // 1. Upgrade playing turf with realistic tileable grass normal & roughness PBR maps
+    const grassNor = texLoader.load('/assets/stadiums/sydney_grass_nor.jpg');
+    const grassRough = texLoader.load('/assets/stadiums/sydney_grass_rough.jpg');
+    for (const t of [grassNor, grassRough]) {
+      t.wrapS = RepeatWrapping;
+      t.wrapT = RepeatWrapping;
+      t.repeat.set(10, 16);
+      ownedTextures.push(t);
     }
-    const silverStar = tagHero(new Mesh(new SphereGeometry(0.45, 8, 6), whiteMat));
-    silverStar.position.set(tx, 9.7, tz);
-    decorGroup.add(silverStar);
+    fieldMat.normalMap = grassNor;
+    fieldMat.normalScale = new Vector2(0.6, 0.6);
+    fieldMat.roughnessMap = grassRough;
+    fieldMat.roughness = 0.92;
+    fieldMat.envMapIntensity = 0.12;
+    fieldMat.needsUpdate = true;
 
-    // Surfing Santa & Surfboard Snowman
-    const santaBody = tagHero(new Mesh(new SphereGeometry(1.0, 12, 10), redMat));
-    santaBody.position.set(-16.2, 1.2, 2.5);
-    const santaHead = tagHero(new Mesh(new SphereGeometry(0.62, 10, 8), whiteMat));
-    santaHead.position.set(-16.2, 2.45, 2.5);
-    const surfboard = tagHero(new Mesh(new BoxGeometry(0.9, 2.6, 0.18), surfCyan));
-    surfboard.position.set(-14.6, 1.4, -1.2);
-    surfboard.rotation.z = -0.18;
-    const snowSurfer = tagHero(new Mesh(new SphereGeometry(0.85, 10, 8), whiteMat));
-    snowSurfer.position.set(-15.2, 1.1, -1.2);
-    decorGroup.add(santaBody, santaHead, surfboard, snowSurfer);
+    // 2. 360° Sunny Coastal Sky Dome (hide 2.5D cyclorama billboard for Sydney so 3D ocean + towers own the horizon!)
+    cyclorama.root.visible = false;
+    const skyTex = texLoader.load('/assets/stadiums/sydney_skybox.jpg');
+    skyTex.colorSpace = SRGBColorSpace;
+    ownedTextures.push(skyTex);
+    const skyDome = new Mesh(
+      new SphereGeometry(320, 32, 16),
+      new MeshBasicMaterial({ map: skyTex, side: BackSide, fog: false, depthWrite: false }),
+    );
+    skyDome.renderOrder = -10;
+    root.add(skyDome);
 
-    // North Hero: Giant Inflatable Koala, Kangaroo & Red-Roofed Outdoor Concert Stage!
-    const koalaBody = tagHero(new Mesh(new SphereGeometry(1.25, 12, 10), koalaGray));
-    koalaBody.position.set(-5.8, 1.4, -22.8);
-    const koalaEarL = new Mesh(new SphereGeometry(0.55, 8, 6), koalaGray);
-    koalaEarL.position.set(-6.9, 2.45, -22.8);
-    const koalaEarR = new Mesh(new SphereGeometry(0.55, 8, 6), koalaGray);
-    koalaEarR.position.set(-4.7, 2.45, -22.8);
+    // Subtle extended park lawn apron under the land side so panoramic far-left edge never shows black void
+    const landApron = new Mesh(
+      new PlaneGeometry(360, 220),
+      createGamifiedMaterial({ color: 0x3f7024, roughness: 0.92, envMapIntensity: 0.14 }),
+    );
+    landApron.rotation.x = -Math.PI / 2;
+    landApron.position.set(0, -0.18, 68);
+    root.add(landApron);
 
-    const rooBody = tagHero(new Mesh(new SphereGeometry(1.2, 12, 10), rooTan));
-    rooBody.position.set(-1.2, 1.4, -23.0);
-    rooBody.scale.set(0.9, 1.25, 0.9);
-    const rooHead = tagHero(new Mesh(new SphereGeometry(0.65, 10, 8), rooTan));
-    rooHead.position.set(-1.2, 2.95, -23.0);
-    decorGroup.add(koalaBody, koalaEarL, koalaEarR, rooBody, rooHead);
-
-    // Red-roofed Outdoor Stage
-    const stageX = 6.4;
-    const stageZ = -22.4;
-    heroBox(decorGroup, stageX, 0.55, stageZ, 7.6, 1.1, 4.4, darkStage, true);
-    heroBox(decorGroup, stageX, 2.4, stageZ - 1.9, 7.4, 3.2, 0.35, darkStage, false);
-    const stageRoof = tagHero(new Mesh(new ConeGeometry(5.6, 1.6, 4), redMat));
-    stageRoof.position.set(stageX, 4.5, stageZ);
-    stageRoof.rotation.y = Math.PI / 4;
-    stageRoof.scale.set(1.25, 1, 0.78);
-    decorGroup.add(stageRoof);
-
-    // InstancedMesh: 8 Red & White Festival Pop-up Tents along East promenade!
-    const tentCount = 8;
-    const tentRoofRed = new InstancedMesh(new ConeGeometry(1.85, 1.1, 4), redMat, 4);
-    const tentRoofWhite = new InstancedMesh(new ConeGeometry(1.85, 1.1, 4), whiteMat, 4);
-    const tentPosts = new InstancedMesh(new CylinderGeometry(0.06, 0.06, 2.1, 6), whiteMat, tentCount * 4);
-    const dummy = new Object3D();
-    let rI = 0;
-    let wI = 0;
-    let pI = 0;
-    for (let i = 0; i < tentCount; i++) {
-      const tx2 = 16.4;
-      const tz2 = -11.5 + i * 3.35;
-      dummy.position.set(tx2, 2.45, tz2);
-      dummy.rotation.set(0, Math.PI / 4, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      if (i % 2 === 0) tentRoofRed.setMatrixAt(rI++, dummy.matrix);
-      else tentRoofWhite.setMatrixAt(wI++, dummy.matrix);
-      for (const ox of [-1.1, 1.1]) {
-        for (const oz of [-1.1, 1.1]) {
-          dummy.position.set(tx2 + ox, 1.05, tz2 + oz);
-          dummy.rotation.set(0, 0, 0);
-          dummy.updateMatrix();
-          tentPosts.setMatrixAt(pI++, dummy.matrix);
+    // 3. Lightweight Realistic Animated Ocean Water (Fresnel azure reflection + sun glints + shallow turquoise foam!)
+    oceanUniforms = { uTime: { value: 0 } };
+    const oceanMat = new ShaderMaterial({
+      uniforms: {
+        uTime: oceanUniforms.uTime,
+        uSunDir: { value: new Vector3(-28, 24, 20).normalize() },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldPos;
+        uniform float uTime;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          float w1 = sin(wp.x * 0.14 + uTime * 1.15) * 0.09;
+          float w2 = cos(wp.z * 0.18 - uTime * 0.92) * 0.07;
+          wp.y += w1 + w2;
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
         }
-      }
-    }
-    tentRoofRed.castShadow = true;
-    tentRoofWhite.castShadow = true;
-    decorGroup.add(tentRoofRed, tentRoofWhite, tentPosts);
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vWorldPos;
+        uniform float uTime;
+        uniform vec3 uSunDir;
 
-    // InstancedMesh: 18 Coastal Eucalyptus & Park Trees framing perimeter
-    const treePts: [number, number, number][] = [
-      [-18, -19, 1.3],
-      [-12, -23, 1.2],
-      [-21, -5, 1.4],
-      [-20, 7, 1.25],
-      [-18, 15, 1.3],
-      [-13, 21, 1.1],
-      [14, -19, 1.2],
-      [19, -15, 1.3],
-      [21, -4, 1.15],
-      [21, 8, 1.2],
-      [18, 17, 1.35],
-      [12, 22, 1.1],
-      [-24, -13, 1.35],
-      [-24, 2, 1.2],
-      [24, -9, 1.3],
-      [24, 3, 1.25],
-      [23, 14, 1.2],
-      [-6, 23, 1.15],
-    ];
-    const eucTrunks = new InstancedMesh(new CylinderGeometry(0.22, 0.34, 3.2, 7), barkMat, treePts.length);
-    const eucCrowns = new InstancedMesh(new SphereGeometry(2.1, 10, 8), eucMat, treePts.length);
-    treePts.forEach(([ex, ez, sc], i) => {
-      dummy.position.set(ex, 1.5 * sc, ez);
-      dummy.scale.set(sc, sc, sc);
-      dummy.updateMatrix();
-      eucTrunks.setMatrixAt(i, dummy.matrix);
-      dummy.position.set(ex, 4.1 * sc, ez);
-      dummy.scale.set(sc * 1.15, sc * 0.95, sc * 1.15);
-      dummy.updateMatrix();
-      eucCrowns.setMatrixAt(i, dummy.matrix);
+        float wave(vec2 p, float t) {
+          float a = sin(p.x * 0.42 + p.y * 0.25 + t * 1.45);
+          float b = cos(p.x * 0.28 - p.y * 0.55 + t * 1.12);
+          float c = sin(p.x * 0.95 + p.y * 0.85 - t * 2.15) * 0.45;
+          float d = cos(p.x * 1.85 - p.y * 1.45 + t * 2.65) * 0.22;
+          return (a + b + c + d) * 0.25;
+        }
+
+        void main() {
+          vec2 p = vWorldPos.xz;
+          float eps = 0.28;
+          float h0 = wave(p, uTime);
+          float hx = wave(p + vec2(eps, 0.0), uTime);
+          float hz = wave(p + vec2(0.0, eps), uTime);
+          vec3 N = normalize(vec3((h0 - hx) * 1.35, 1.0, (h0 - hz) * 1.35));
+          vec3 V = normalize(cameraPosition - vWorldPos);
+
+          // Shallow turquoise-aqua near shoreline (z ~ -40) -> deep Australian harbour sapphire offshore
+          float shoreDist = clamp((-40.0 - vWorldPos.z) / 26.0, 0.0, 1.0);
+          vec3 shallowCol = vec3(0.06, 0.58, 0.68);
+          vec3 deepCol    = vec3(0.02, 0.25, 0.56);
+          vec3 waterBase  = mix(shallowCol, deepCol, smoothstep(0.0, 1.0, shoreDist));
+
+          // Fresnel sunlit sky reflection
+          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
+          vec3 skyRefl = vec3(0.54, 0.82, 0.98);
+          vec3 col = mix(waterBase, skyRefl, clamp(fresnel * 0.82 + 0.08, 0.0, 0.88));
+
+          // Crisp sunlit wave sparkles
+          vec3 H = normalize(uSunDir + V);
+          float spec = pow(max(dot(N, H), 0.0), 96.0);
+          float broadSpec = pow(max(dot(N, H), 0.0), 18.0) * 0.22;
+          col += vec3(1.0, 0.96, 0.86) * (spec * 1.45 + broadSpec);
+
+          // Subtle animated white coastal shoreline foam band
+          float foamBand = smoothstep(0.24, 0.0, shoreDist);
+          float foamRipple = smoothstep(0.15, 0.65, sin(vWorldPos.z * 1.6 + uTime * 2.1 + sin(vWorldPos.x * 0.25) * 2.5));
+          col = mix(col, vec3(0.92, 0.97, 1.0), foamBand * foamRipple * 0.55);
+
+          // Seamless atmospheric distance blend into coastal horizon sky
+          float distHoriz = smoothstep(130.0, 290.0, length(vWorldPos.xz - cameraPosition.xz));
+          col = mix(col, vec3(0.68, 0.87, 0.98), distHoriz);
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
     });
-    decorGroup.add(eucTrunks, eucCrowns);
+    const oceanGeo = new PlaneGeometry(620, 340, 72, 56);
+    oceanGeo.rotateX(-Math.PI / 2);
+    const ocean = new Mesh(oceanGeo, oceanMat);
+    ocean.position.set(-60, -0.35, -195);
+    ocean.receiveShadow = false;
+    root.add(ocean);
+
+    // Hide flat fallback ground once Blender Cycles-baked Sydney_Ground loads
+    const envContainer = new Group();
+    envContainer.name = 'sydney_env_glb';
+    root.add(envContainer);
+
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.load(
+      '/assets/stadiums/sydney_env.glb',
+      (gltf) => {
+        const envRoot = gltf.scene;
+        envRoot.traverse((obj) => {
+          const n = obj.name || '';
+          if (n.startsWith('Boat_Sydney')) {
+            bobbingBoats.push({ obj, baseY: obj.position.y, phase: bobbingBoats.length * 1.37 });
+          }
+          if (!(obj instanceof Mesh)) return;
+          const tuneEnv = (m: unknown, intensity: number) => {
+            if (m instanceof MeshStandardMaterial) {
+              m.envMapIntensity = intensity;
+              m.needsUpdate = true;
+            }
+          };
+          const envVal = n.includes('Sydney_Ground') ? 0.14 : 0.24;
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => tuneEnv(m, envVal));
+          else tuneEnv(obj.material, envVal);
+          if (n.includes('Sydney_Ground')) {
+            obj.receiveShadow = true;
+            obj.castShadow = false;
+          } else {
+            obj.castShadow = !n.startsWith('Prop_Tower') && !n.startsWith('Props_BayHeadland');
+            obj.receiveShadow = true;
+            if (n.startsWith('Landmark_')) tagHero(obj);
+          }
+        });
+        envContainer.add(envRoot);
+        ground.visible = false;
+        applyOptionalOutline(envRoot, currentOutline);
+      },
+      undefined,
+      () => {
+        ground.visible = true;
+      },
+    );
   }
 
   // =========================================================================
@@ -750,6 +776,14 @@ export function buildCityStadium(
       applyPolicy(policy);
     },
     update(time: number) {
+      if (oceanUniforms) {
+        oceanUniforms.uTime.value = time;
+      }
+      for (const b of bobbingBoats) {
+        b.obj.position.y = b.baseY + Math.sin(time * 1.35 + b.phase) * 0.11;
+        b.obj.rotation.z = Math.sin(time * 1.1 + b.phase) * 0.035;
+        b.obj.rotation.x = Math.cos(time * 0.85 + b.phase) * 0.025;
+      }
       if (waterMesh) {
         waterMesh.position.y = -0.02 + Math.sin(time * 1.4) * 0.012;
       }

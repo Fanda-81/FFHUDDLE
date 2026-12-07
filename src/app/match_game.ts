@@ -16,12 +16,15 @@ import {
   MeshBasicMaterial,
   PerspectiveCamera,
   PlaneGeometry,
+  PMREMGenerator,
   RingGeometry,
   Scene,
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
+  type Texture,
 } from 'three';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import type { PlayerIntent, Vec2 } from '../contracts';
 import { MatchInput } from '../controllers/match_input';
 import { DEF_SLOT_BY_INDEX, FIELD, MatchSimulation } from '../core/match';
@@ -199,7 +202,7 @@ function updateRouteRibbon(ribbon: RouteRibbon, poly: readonly Vec2[]): void {
 
 export class MatchGame {
   private scene = new Scene();
-  private camera = new PerspectiveCamera(44, 1, 0.1, 260);
+  private camera = new PerspectiveCamera(44, 1, 0.1, 520);
   private renderer: WebGLRenderer;
   private hud: MatchHud;
   private locker: LockerRoomOverlay;
@@ -209,7 +212,9 @@ export class MatchGame {
   private street: StreetScene = buildStreet();
   private streetKind: string = 'classic';
   private outlineMode: OutlineMode = loadOutlineMode();
-  private ibl?: { envMap: import('three').Texture; dispose: () => void };
+  private ibl?: { envMap: Texture; dispose: () => void };
+  private sydneyHdrIbl?: { envMap: Texture; dispose: () => void };
+  private sydneyHdrLoading = false;
   private hemiLight!: HemisphereLight;
   private ambientLight!: AmbientLight;
   private sunLight!: DirectionalLight;
@@ -261,6 +266,13 @@ export class MatchGame {
   private look = new Vector3();
   private currentLook = new Vector3(0, 0.5, 9);
   private cameraFocus = 17;
+  private cameraZoom = 1.0;
+  private cameraZoomTarget = 1.0;
+  private brightness = 1.0;
+  private nightMode = false;
+  private baseExposure = 1.08;
+  private pinchStartDist = 0;
+  private pinchStartZoom = 1.0;
   private cameraAzimuth = 0;
   private cameraOrbitFrom = 0;
   private cameraOrbitTo = 0;
@@ -291,9 +303,9 @@ export class MatchGame {
     const paramStadium = params.get('stadium') as StadiumId | null;
     if (
       paramStadium &&
-      ['beijing', 'shanghai', 'shenzhen', 'hangzhou', 'sydney', 'oregon', 'melbourne', 'xmas'].includes(paramStadium)
+      ['beijing', 'shanghai', 'shenzhen', 'hangzhou', 'sydney', 'melbourne', 'xmas'].includes(paramStadium)
     ) {
-      this.stadiumId = paramStadium;
+      this.stadiumId = getStadiumMeta(paramStadium).locked ? 'xmas' : paramStadium;
     }
     this.hud = new MatchHud(container);
     this.locker = new LockerRoomOverlay(container);
@@ -305,6 +317,48 @@ export class MatchGame {
       this.hud.paused = true;
     }
     this.input = new MatchInput(this.hud.left, this.hud.right, this.hud.canvas);
+    // Desktop mouse wheel + mobile 2-finger pinch gentle tactical zoom (clamped so outer ground edges never appear!)
+    const zoomEl = this.hud.canvas;
+    const clampZoom = (z: number) => Math.max(0.86, Math.min(1.34, z));
+    zoomEl.addEventListener(
+      'wheel',
+      (e: WheelEvent) => {
+        if (this.hud.paused) return;
+        e.preventDefault();
+        const factor = Math.exp(e.deltaY * 0.0014);
+        this.cameraZoomTarget = clampZoom(this.cameraZoomTarget * factor);
+      },
+      { passive: false, signal: this.abort.signal },
+    );
+    const touchDist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    zoomEl.addEventListener(
+      'touchstart',
+      (e: TouchEvent) => {
+        if (e.touches.length === 2) {
+          this.pinchStartDist = Math.max(10, touchDist(e.touches));
+          this.pinchStartZoom = this.cameraZoomTarget;
+        }
+      },
+      { passive: true, signal: this.abort.signal },
+    );
+    zoomEl.addEventListener(
+      'touchmove',
+      (e: TouchEvent) => {
+        if (e.touches.length === 2 && this.pinchStartDist > 0) {
+          e.preventDefault();
+          const cur = Math.max(10, touchDist(e.touches));
+          this.cameraZoomTarget = clampZoom(this.pinchStartZoom * (this.pinchStartDist / cur));
+        }
+      },
+      { passive: false, signal: this.abort.signal },
+    );
+    zoomEl.addEventListener(
+      'touchend',
+      (e: TouchEvent) => {
+        if (e.touches.length < 2) this.pinchStartDist = 0;
+      },
+      { passive: true, signal: this.abort.signal },
+    );
     this.ctx = this.hud.overlay.getContext('2d')!;
     // preserveDrawingBuffer ensures WebGL Canvas screenshots are always crisp & non-blank across desktop/mobile GPUs
     this.renderer = new WebGLRenderer({
@@ -553,6 +607,32 @@ export class MatchGame {
     this.hud.onLangChange = (lang) => {
       this.worldMap.setLang(lang);
     };
+    this.hud.onBrightnessChange = (val) => {
+      this.brightness = Math.max(0.7, Math.min(1.35, val));
+      try {
+        localStorage.setItem('ff_huddle_brightness_v1', String(this.brightness));
+      } catch {
+        // ignore
+      }
+      this.renderer.toneMappingExposure = this.baseExposure * this.brightness;
+    };
+    this.hud.onNightModeChange = (enabled) => {
+      this.nightMode = enabled;
+      try {
+        localStorage.setItem('ff_huddle_night_v1', enabled ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      this.applyStadium(this.stadiumId);
+    };
+    try {
+      const savedB = Number(localStorage.getItem('ff_huddle_brightness_v1'));
+      if (Number.isFinite(savedB) && savedB >= 0.7 && savedB <= 1.35) this.brightness = savedB;
+      this.nightMode = localStorage.getItem('ff_huddle_night_v1') === '1';
+      this.hud.setVisualSettings(this.brightness, this.nightMode);
+    } catch {
+      // ignore
+    }
     this.worldMap.onSelectPreview = (id) => {
       this.applyStadium(id);
     };
@@ -1156,15 +1236,19 @@ export class MatchGame {
         }
         const glideArc = Math.sin(this.possessionGlide * Math.PI);
         const orbitArc = Math.sin(this.cameraOrbitT * Math.PI);
+        // Smoothly damp gentle tactical zoom (0.86..1.34, never revealing outer ground borders)
+        this.cameraZoom += (this.cameraZoomTarget - this.cameraZoom) * (1 - Math.exp(-dt * 8.5));
+        const zFactor = this.cameraZoom;
+        const zoomDist = dist * zFactor;
         const effAzimuth = this.cameraAzimuth + glideArc * (m.possession === 'away' ? 0.38 : -0.38);
-        const camY = (compact ? 18 : 21) + Math.max(orbitArc * 3.8, glideArc * 2.4);
+        const camY = (compact ? 18 : 21) * (1 + (zFactor - 1) * 0.65) + Math.max(orbitArc * 3.8, glideArc * 2.4);
 
         const focusRate = this.possessionGlide > 0 || this.cameraOrbitT < 1 ? 2.1 : 3.2;
         this.cameraFocus += (focus - this.cameraFocus) * (1 - Math.exp(-dt * focusRate));
         this.target.set(
-          Math.sin(effAzimuth) * dist,
+          Math.sin(effAzimuth) * zoomDist,
           camY,
-          this.cameraFocus + Math.cos(effAzimuth) * dist,
+          this.cameraFocus + Math.cos(effAzimuth) * zoomDist,
         );
         this.look.set(
           Math.sin(effAzimuth) * -2.2,
@@ -1448,6 +1532,29 @@ export class MatchGame {
       const lp = CITY_LIGHTING[id];
       this.scene.background = new Color(lp.skyHex);
       this.scene.fog = new FogExp2(lp.fogHex, lp.fogDensity);
+      if (id === 'sydney') {
+        if (this.sydneyHdrIbl) {
+          this.scene.environment = this.sydneyHdrIbl.envMap;
+          this.scene.environmentIntensity = 0.04;
+        } else if (!this.sydneyHdrLoading) {
+          this.sydneyHdrLoading = true;
+          new RGBELoader().load('/assets/stadiums/sydney_sky.hdr', (hdrTex) => {
+            const pmrem = new PMREMGenerator(this.renderer);
+            pmrem.compileEquirectangularShader();
+            const rt = pmrem.fromEquirectangular(hdrTex);
+            hdrTex.dispose();
+            pmrem.dispose();
+            this.sydneyHdrIbl = { envMap: rt.texture, dispose: () => rt.dispose() };
+            if (this.streetKind === 'sydney') {
+              this.scene.environment = this.sydneyHdrIbl.envMap;
+              this.scene.environmentIntensity = 0.04;
+            }
+          });
+        }
+      } else {
+        this.scene.environment = this.ibl?.envMap ?? null;
+        this.scene.environmentIntensity = 1.0;
+      }
       this.hemiLight.color.setHex(lp.hemiSky);
       this.hemiLight.groundColor.setHex(lp.hemiGround);
       this.hemiLight.intensity = lp.hemiIntensity;
@@ -1456,9 +1563,30 @@ export class MatchGame {
       this.sunLight.color.setHex(lp.sunColor);
       this.sunLight.intensity = lp.sunIntensity;
       this.sunLight.position.set(lp.sunPos[0], lp.sunPos[1], lp.sunPos[2]);
-      this.renderer.toneMappingExposure = lp.exposure;
+      this.baseExposure = lp.exposure;
+      this.renderer.toneMappingExposure = this.baseExposure * this.brightness;
       this.street.setOutlineMode?.(effectiveOutline);
+    } else if (this.nightMode) {
+      // Night Mode: deep twilight sky & city surround + dedicated overhead stadium floodlights on the playing field!
+      this.scene.environment = this.ibl?.envMap ?? null;
+      this.scene.environmentIntensity = 0.14;
+      this.scene.background = new Color('#091126');
+      this.scene.fog = new Fog('#0d1730', 95, 210);
+      this.hemiLight.color.setHex(0x2e4588);
+      this.hemiLight.groundColor.setHex(0x101326);
+      this.hemiLight.intensity = 0.38;
+      this.ambientLight.color.setHex(0x223260);
+      this.ambientLight.intensity = 0.14;
+      this.sunLight.color.setHex(0x94b8ff);
+      this.sunLight.intensity = 0.58;
+      this.sunLight.position.set(-18, 34, 14);
+      this.baseExposure = 0.98;
+      this.renderer.toneMappingExposure = this.baseExposure * this.brightness;
+      this.street.setAtmosphere(meta.skyHex, meta.horizonHex);
+      this.street.setNightMode?.(true);
     } else {
+      this.scene.environment = this.ibl?.envMap ?? null;
+      this.scene.environmentIntensity = 1.0;
       this.scene.background = new Color(meta.skyHex);
       const warmFog = new Color(meta.horizonHex).lerp(new Color('#ffdcc2'), 0.34);
       this.scene.fog = new Fog(warmFog, 112, 235);
@@ -1470,8 +1598,10 @@ export class MatchGame {
       this.sunLight.color.setHex(0xffe6bc);
       this.sunLight.intensity = 2.68;
       this.sunLight.position.set(-26, 29, 18);
-      this.renderer.toneMappingExposure = 1.08;
+      this.baseExposure = 1.08;
+      this.renderer.toneMappingExposure = this.baseExposure * this.brightness;
       this.street.setAtmosphere(meta.skyHex, meta.horizonHex);
+      this.street.setNightMode?.(false);
     }
 
     this.hud.setStreetVibe(this.street.vibeName);
@@ -1512,6 +1642,7 @@ export class MatchGame {
     }
     this.street.dispose?.();
     this.ibl?.dispose();
+    this.sydneyHdrIbl?.dispose();
     this.scene.environment = null;
     disposeTree(this.scene);
     this.scene.clear();

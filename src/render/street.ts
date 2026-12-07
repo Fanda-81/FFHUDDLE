@@ -15,13 +15,16 @@ import {
   MeshStandardMaterial,
   Object3D,
   PlaneGeometry,
+  PointLight,
   Points,
   PointsMaterial,
   RepeatWrapping,
   ShaderMaterial,
   SphereGeometry,
   SRGBColorSpace,
+  TextureLoader,
   TorusGeometry,
+  Vector2,
   type Texture,
 } from 'three';
 import type { PerformancePolicy } from '../logic';
@@ -34,6 +37,7 @@ export interface StreetScene {
   update(time: number): void;
   setFlipped(flipped: boolean): void;
   setAtmosphere(skyHex: string, horizonHex: string): void;
+  setNightMode?(enabled: boolean): void;
   applyPerformancePolicy(policy: PerformancePolicy): void;
   setOutlineMode?(mode: OutlineMode): void;
   dispose?(): void;
@@ -223,93 +227,6 @@ function createCelMaterial(
   return mat;
 }
 
-function makePlazaTexture(): CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#ead8c4';
-  ctx.fillRect(0, 0, 512, 512);
-  ctx.fillStyle = '#e4cfba';
-  ctx.fillRect(0, 0, 256, 256);
-  ctx.fillRect(256, 256, 256, 256);
-  // Light winter snow-dust & terrazzo speckles
-  let s = 1337;
-  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-  for (let i = 0; i < 420; i++) {
-    ctx.fillStyle =
-      i % 3 === 0 ? 'rgba(255,255,255,0.55)' : i % 3 === 1 ? 'rgba(130,104,148,0.12)' : 'rgba(196,158,125,0.2)';
-    ctx.fillRect(rnd() * 512, rnd() * 512, 2 + rnd() * 3.2, 2 + rnd() * 3.2);
-  }
-  ctx.strokeStyle = 'rgba(72, 56, 98, 0.2)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(1.5, 1.5, 509, 509);
-  ctx.beginPath();
-  ctx.moveTo(256, 0);
-  ctx.lineTo(256, 512);
-  ctx.moveTo(0, 256);
-  ctx.lineTo(512, 256);
-  ctx.stroke();
-  const tex = new CanvasTexture(c);
-  tex.colorSpace = SRGBColorSpace;
-  tex.wrapS = RepeatWrapping;
-  tex.wrapT = RepeatWrapping;
-  tex.repeat.set(22, 22);
-  return tex;
-}
-
-function makeGlassTexture(): CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#1e88f5');
-  grad.addColorStop(0.55, '#3aa9ff');
-  grad.addColorStop(1, '#76cdff');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 256);
-  ctx.fillStyle = 'rgba(225, 248, 255, 0.56)';
-  for (let x = -256; x < 768; x += 116) {
-    ctx.beginPath();
-    ctx.moveTo(x, 256);
-    ctx.lineTo(x + 36, 256);
-    ctx.lineTo(x + 150, 0);
-    ctx.lineTo(x + 114, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
-    ctx.beginPath();
-    ctx.moveTo(x + 48, 256);
-    ctx.lineTo(x + 60, 256);
-    ctx.lineTo(x + 174, 0);
-    ctx.lineTo(x + 162, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = 'rgba(225, 248, 255, 0.56)';
-  }
-  ctx.strokeStyle = '#1b1330';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(5, 5, 502, 246);
-  ctx.lineWidth = 7;
-  for (let i = 1; i < 4; i++) {
-    ctx.beginPath();
-    ctx.moveTo(i * 128, 0);
-    ctx.lineTo(i * 128, 256);
-    ctx.stroke();
-  }
-  ctx.beginPath();
-  ctx.moveTo(0, 128);
-  ctx.lineTo(512, 128);
-  ctx.stroke();
-  const tex = new CanvasTexture(c);
-  tex.colorSpace = SRGBColorSpace;
-  tex.wrapS = RepeatWrapping;
-  tex.wrapT = RepeatWrapping;
-  tex.repeat.set(2, 1);
-  return tex;
-}
-
 function makeStripeTexture(bg: string, stripe: string, repeats = 6): CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -440,7 +357,7 @@ function drawFFHuddleEmblem(ctx: CanvasRenderingContext2D, size: number): void {
   ctx.restore();
 }
 
-function makeFieldTexture(flipped = false): CanvasTexture {
+export function makeFieldTexture(flipped = false): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 1536;
@@ -450,10 +367,19 @@ function makeFieldTexture(flipped = false): CanvasTexture {
   const endH = 1536 / 7; // 219.43px = full 10 yards (8.5m)
   const playH = 1536 - endH * 2; // 50 yards (42.5m)
 
-  // Vibrant street emerald turf with crisp 5-yard mowing bands
+  // Lush natural emerald turf with crisp 5-yard alternating mowing stripes & micro grass grain (matching reference!)
   for (let i = 0; i < 10; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#1f9d7c' : '#26ac88';
+    ctx.fillStyle = i % 2 === 0 ? '#337d21' : '#41912b';
     ctx.fillRect(0, endH + i * (playH / 10), 1024, playH / 10 + 1);
+  }
+  // Subtle organic grass grain speckles across the playing surface
+  let gSeed = 4099;
+  const gRnd = () => ((gSeed = (gSeed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 4200; i++) {
+    const gx = gRnd() * 1024;
+    const gy = endH + gRnd() * playH;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(20, 62, 12, 0.14)' : 'rgba(128, 212, 74, 0.12)';
+    ctx.fillRect(gx, gy, 2.5 + gRnd() * 3.5, 2.5 + gRnd() * 3.5);
   }
 
   // North End Zone (Full 10 Yards) — BFCM Cobalt Blue with crisp diagonal stripe accent
@@ -815,17 +741,100 @@ export function buildStreet(vibeSeed?: number): StreetScene {
   );
   root.add(skyDome);
 
-  // Shared cel-shaded material palette (statically batched into minimal draw calls)
-  const plazaTex = makePlazaTexture();
-  const glassTex = makeGlassTexture();
+  // Realistic PBR texture set (stone plaza pavers, poured stadium concrete, grass micro-relief, architectural facades)
+  const texLoader = new TextureLoader();
+  const loadPbr = (url: string, repX: number, repY: number, isColor = false) => {
+    const t = texLoader.load(url);
+    t.wrapS = RepeatWrapping;
+    t.wrapT = RepeatWrapping;
+    t.repeat.set(repX, repY);
+    if (isColor) t.colorSpace = SRGBColorSpace;
+    return t;
+  };
+  const plazaDiff = loadPbr('/assets/street_pbr/plaza_diff.jpg', 22, 22, true);
+  const plazaNor = loadPbr('/assets/street_pbr/plaza_nor.jpg', 22, 22, false);
+  const plazaRough = loadPbr('/assets/street_pbr/plaza_rough.jpg', 22, 22, false);
+
+  const concreteDiff = loadPbr('/assets/street_pbr/concrete_diff.jpg', 3, 2, true);
+  const concreteNor = loadPbr('/assets/street_pbr/concrete_nor.jpg', 3, 2, false);
+  const concreteRough = loadPbr('/assets/street_pbr/concrete_rough.jpg', 3, 2, false);
+
+  const grassNor = loadPbr('/assets/stadiums/sydney_grass_nor.jpg', 10, 16, false);
+  const grassRough = loadPbr('/assets/stadiums/sydney_grass_rough.jpg', 10, 16, false);
+
+  const brickDiff = loadPbr('/assets/street_pbr/facade_brick_diff.jpg', 1.4, 1.0, true);
+  const brickNor = loadPbr('/assets/street_pbr/facade_brick_nor.jpg', 1.4, 1.0, false);
+
+  const modernDiff = loadPbr('/assets/street_pbr/facade_modern_diff.jpg', 1.4, 1.0, true);
+  const modernNor = loadPbr('/assets/street_pbr/facade_modern_nor.jpg', 1.4, 1.0, false);
+
+  const glassFacadeDiff = loadPbr('/assets/street_pbr/facade_glass_diff.jpg', 2, 1, true);
+  const glassFacadeRough = loadPbr('/assets/street_pbr/facade_glass_rough.jpg', 2, 1, false);
+
   const stripeBlueTex = makeStripeTexture('#f7f5ee', '#3b64e8', 6);
   const stripeRedTex = makeStripeTexture('#f7f5ee', '#e63946', 6);
   const candyTex = makeCandyCaneTexture();
   const awningTex = makeAwningTexture();
 
-  const plaza = createCelMaterial(0xffffff, { map: plazaTex, roughness: 0.95 });
-  const concrete = createCelMaterial(0xf7f3eb, { roughness: 0.9 });
-  const concreteWarm = createCelMaterial(0xe9d6be, { roughness: 0.92 });
+  const plaza = new MeshStandardMaterial({
+    color: 0xffffff,
+    map: plazaDiff,
+    normalMap: plazaNor,
+    normalScale: new Vector2(0.55, 0.55),
+    roughnessMap: plazaRough,
+    roughness: 0.92,
+    metalness: 0.02,
+  });
+  const concrete = new MeshStandardMaterial({
+    color: 0xf7f3eb,
+    map: concreteDiff,
+    normalMap: concreteNor,
+    normalScale: new Vector2(0.48, 0.48),
+    roughnessMap: concreteRough,
+    roughness: 0.9,
+    metalness: 0.03,
+  });
+  const concreteWarm = new MeshStandardMaterial({
+    color: 0xe6d2b8,
+    map: concreteDiff,
+    normalMap: concreteNor,
+    normalScale: new Vector2(0.45, 0.45),
+    roughnessMap: concreteRough,
+    roughness: 0.92,
+    metalness: 0.02,
+  });
+  const facadeBrick = new MeshStandardMaterial({
+    color: 0xffffff,
+    map: brickDiff,
+    normalMap: brickNor,
+    normalScale: new Vector2(0.75, 0.75),
+    roughness: 0.84,
+    metalness: 0.04,
+  });
+  const facadeModern = new MeshStandardMaterial({
+    color: 0xffffff,
+    map: modernDiff,
+    normalMap: modernNor,
+    normalScale: new Vector2(0.65, 0.65),
+    roughness: 0.78,
+    metalness: 0.08,
+  });
+  const facadeModernWarm = new MeshStandardMaterial({
+    color: 0xffe4d6,
+    map: modernDiff,
+    normalMap: modernNor,
+    normalScale: new Vector2(0.65, 0.65),
+    roughness: 0.8,
+    metalness: 0.06,
+  });
+  const facadeModernBlue = new MeshStandardMaterial({
+    color: 0xdce8ff,
+    map: modernDiff,
+    normalMap: modernNor,
+    normalScale: new Vector2(0.65, 0.65),
+    roughness: 0.76,
+    metalness: 0.1,
+  });
   const ink = createCelMaterial(0x1e1536, { roughness: 0.85 });
   const cobalt = createCelMaterial(0x325ee8, { roughness: 0.72 });
   const skyBlue = createCelMaterial(0x34a8ff, { roughness: 0.65 });
@@ -836,7 +845,13 @@ export function buildStreet(vibeSeed?: number): StreetScene {
   const pineDark = createCelMaterial(0x126045, { roughness: 0.88 });
   const gold = createCelMaterial(0xf9df64, { roughness: 0.58 });
   const snow = createCelMaterial(0xffffff, { roughness: 0.82 });
-  const glass = createCelMaterial(0xffffff, { map: glassTex, roughness: 0.35, metalness: 0.08 });
+  const glass = new MeshStandardMaterial({
+    color: 0xffffff,
+    map: glassFacadeDiff,
+    roughnessMap: glassFacadeRough,
+    roughness: 0.88,
+    metalness: 0.24,
+  });
   const stripeBlue = createCelMaterial(0xffffff, { map: stripeBlueTex, roughness: 0.8 });
   const stripeRed = createCelMaterial(0xffffff, { map: stripeRedTex, roughness: 0.8 });
   const candy = createCelMaterial(0xffffff, { map: candyTex, roughness: 0.6 });
@@ -872,10 +887,18 @@ export function buildStreet(vibeSeed?: number): StreetScene {
   box(0, -0.09, 0, 21.0, 0.16, 34.0, concrete, false, true);
   box(0, -0.06, 0, 20.35, 0.14, 33.35, ink, false, true);
 
-  // Main Playing Field (exact 20x33 local contract, y=0.045; dual cached textures for smooth 180° flip!)
+  // Main Playing Field (exact 20x33 local contract, y=0.045; dual cached textures + grass micro-blade PBR!)
   const fieldTexNormal = makeFieldTexture(false);
   const fieldTexFlipped = makeFieldTexture(true);
-  const fieldMat = createCelMaterial(0xffffff, { map: fieldTexNormal, roughness: 0.96 });
+  const fieldMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    map: fieldTexNormal,
+    normalMap: grassNor,
+    normalScale: new Vector2(0.45, 0.45),
+    roughnessMap: grassRough,
+    roughness: 0.9,
+    metalness: 0.0,
+  });
   const field = new Mesh(new PlaneGeometry(20, 33), fieldMat);
   field.rotation.x = -Math.PI / 2;
   field.position.y = 0.045;
@@ -1128,37 +1151,28 @@ export function buildStreet(vibeSeed?: number): StreetScene {
     box(ax, 10.2, -27.8, 0.6, 0.45, 4.2, xmasRed, true, true);
   }
 
-  // Flanking Colorful Modern Street Blocks with Snow Roofs
+  // Flanking Realistic Architectural Street Blocks (textured brick & modern concrete facades + snow roofs!)
   const sideBuildings: [number, number, number, number, MeshStandardMaterial, boolean][] = [
-    [-19.5, -28.2, 10.5, 8.2, cobalt, true],
-    [-29.5, -26.8, 9.2, 6.4, xmasRed, false],
-    [19.5, -28.2, 10.5, 8.6, lilac, true],
-    [29.5, -26.8, 9.2, 6.8, cobalt, false],
-    [-27.5, -14.5, 6.6, 6.8, concrete, true],
-    [27.5, -14.5, 6.6, 6.4, coral, true],
-    [27.5, 1.5, 6.4, 5.8, concrete, true],
-    [27.5, 14.5, 7.2, 5.0, lilac, false],
-    [-27.5, 14.5, 7.2, 5.2, cobalt, false],
+    [-19.5, -28.2, 10.5, 8.2, facadeModernBlue, false],
+    [-29.5, -26.8, 9.2, 6.4, facadeBrick, false],
+    [19.5, -28.2, 10.5, 8.6, facadeModern, false],
+    [29.5, -26.8, 9.2, 6.8, facadeBrick, false],
+    [-27.5, -14.5, 6.6, 6.8, facadeModernWarm, false],
+    [27.5, -14.5, 6.6, 6.4, facadeBrick, false],
+    [27.5, 1.5, 6.4, 5.8, facadeModern, false],
+    [27.5, 14.5, 7.2, 5.0, facadeModernWarm, false],
+    [-27.5, 14.5, 7.2, 5.2, facadeBrick, false],
   ];
-  for (const [bx, bz, bw, bh, mat, hasGlass] of sideBuildings) {
+  for (const [bx, bz, bw, bh, mat] of sideBuildings) {
     box(bx, bh / 2 - 0.1, bz, bw, bh, 5.2, mat, true, true);
     box(bx, bh + 0.08, bz, bw + 0.45, 0.38, 5.6, snow, true, true);
     box(bx, bh - 0.16, bz, bw + 0.5, 0.14, 5.65, ink, false, true);
-    if (hasGlass) {
-      box(bx, bh * 0.54, bz + 2.66, bw * 0.82, bh * 0.48, 0.16, glass, false, true);
-    } else {
-      for (let w = -1; w <= 1; w++) {
-        box(bx + w * (bw * 0.26), bh * 0.56, bz + 2.66, bw * 0.16, bh * 0.34, 0.14, ink, false, false);
-        box(bx + w * (bw * 0.26), bh * 0.56, bz + 2.72, bw * 0.12, bh * 0.28, 0.08, skyBlue, false, false);
-      }
-    }
   }
 
   // 4. Low South Terrace Perimeter (cleanly behind South Foam Pit!)
   box(0, -0.1, 24.6, 58, 0.5, 10.2, concreteWarm, false, true);
   for (const sx of [-19, 19]) {
-    box(sx, 2.3, 27.2, 10, 5.1, 4.5, sx < 0 ? concrete : cobalt, true, true);
-    box(sx, 2.5, 24.88, 8.4, 3.0, 0.18, glass, false, true);
+    box(sx, 2.3, 27.2, 10, 5.1, 4.5, sx < 0 ? facadeBrick : facadeModernBlue, true, true);
     box(sx, 4.95, 27.2, 10.4, 0.34, 4.8, snow, true, true);
   }
 
@@ -1302,21 +1316,13 @@ export function buildStreet(vibeSeed?: number): StreetScene {
   addPosterTotem(-10.8, -19.6, leftPosterTex, 0.22);
   addPosterTotem(10.8, -19.6, rightPosterTex, -0.22);
 
-  // 9. Cozy Warm Edison String Lights Across North Plaza & Both Sidelines (1 InstancedMesh draw call!)
-  const bulbMat = new MeshBasicMaterial({ color: 0xffe9a6 });
-  const bulbs = new InstancedMesh(new SphereGeometry(0.15, 7, 5), bulbMat, 128);
+  // 9. Cozy Sideline Festoon String Lights (removed the 3 north poles & billboard-front string lights per user request!)
+  const bulbMat = new MeshBasicMaterial({ color: 0xffffff });
+  const bulbs = new InstancedMesh(new SphereGeometry(0.14, 7, 5), bulbMat, 64);
   const temp = new Object3D();
+  const warmDayBulb = new Color(0xffe9a6);
   let bulbIdx = 0;
-  for (let i = 0; i < 64; i++) {
-    const t = i / 63;
-    const x = -18 + t * 36;
-    const sag = Math.sin(t * Math.PI * 2) * 0.55;
-    temp.position.set(x, 6.2 - Math.abs(sag), -18.2);
-    temp.scale.setScalar(1.0 + (i % 3 === 0 ? 0.22 : 0));
-    temp.updateMatrix();
-    bulbs.setMatrixAt(bulbIdx++, temp.matrix);
-  }
-  // East & West sideline warm glowing overhead festoon canopies!
+  // East & West sideline warm glowing overhead festoon canopies only
   for (const side of [-1, 1]) {
     for (let i = 0; i < 32; i++) {
       const t = i / 31;
@@ -1325,13 +1331,13 @@ export function buildStreet(vibeSeed?: number): StreetScene {
       temp.position.set(side * 16.9, 4.35 - Math.abs(sag), z);
       temp.scale.setScalar(0.95 + (i % 2) * 0.18);
       temp.updateMatrix();
-      bulbs.setMatrixAt(bulbIdx++, temp.matrix);
+      bulbs.setMatrixAt(bulbIdx, temp.matrix);
+      bulbs.setColorAt(bulbIdx, warmDayBulb);
+      bulbIdx++;
     }
   }
+  if (bulbs.instanceColor) bulbs.instanceColor.needsUpdate = true;
   decorGroup.add(bulbs);
-  for (const px of [-18, 0, 18]) {
-    box(px, 3.1, -18.2, 0.16, 6.2, 0.16, ink, true, false);
-  }
 
   // 9B. Randomized Street-Art Murals, Cozy Fire-Pit Warmers, Retro Boombox & Pennant Garlands (batched in decorGroup!)
   const vibePrimaryMat = createCelMaterial(new Color(vibe.primary).getHex());
@@ -1550,6 +1556,68 @@ export function buildStreet(vibeSeed?: number): StreetScene {
   );
   root.add(particles);
 
+  // Night-mode dedicated overhead stadium floodlights focused tightly on the playing turf + subtle festive fluorescent accents
+  const nightLightsGroup = new Group();
+  nightLightsGroup.visible = false;
+  const floodNorth = new PointLight(0xf2f7ff, 210, 32, 1.8);
+  floodNorth.position.set(0, 14.0, -7.0);
+  const floodSouth = new PointLight(0xf2f7ff, 210, 32, 1.8);
+  floodSouth.position.set(0, 14.0, 7.0);
+  nightLightsGroup.add(floodNorth, floodSouth);
+  const nightAccentSpecs: [number, number, number, number][] = [
+    [-15.2, 5.2, -18.5, 0x5ef2ff],
+    [15.2, 5.2, -18.5, 0xff7eb6],
+    [-16.8, 4.4, 2.0, 0xffe57f],
+    [16.8, 4.4, 2.0, 0x69f0ae],
+  ];
+  const nightAccents: PointLight[] = nightAccentSpecs.map(([lx, ly, lz, hex]) => {
+    const pl = new PointLight(hex, 36, 17, 1.6);
+    pl.position.set(lx, ly, lz);
+    nightLightsGroup.add(pl);
+    return pl;
+  });
+  root.add(nightLightsGroup);
+
+  // Store daytime colors of surround materials so Night Mode shifts the surrounding city/plaza into rich twilight while the pitch stays brightly floodlit!
+  const nightTintMats: { mat: MeshStandardMaterial; day: Color; night: Color }[] = [
+    { mat: plaza, day: plaza.color.clone(), night: new Color(0x3a4870) },
+    { mat: concrete, day: concrete.color.clone(), night: new Color(0x465580) },
+    { mat: concreteWarm, day: concreteWarm.color.clone(), night: new Color(0x424d72) },
+    { mat: facadeBrick, day: facadeBrick.color.clone(), night: new Color(0x4d5b82) },
+    { mat: facadeModern, day: facadeModern.color.clone(), night: new Color(0x4a5984) },
+    { mat: facadeModernWarm, day: facadeModernWarm.color.clone(), night: new Color(0x525d86) },
+    { mat: facadeModernBlue, day: facadeModernBlue.color.clone(), night: new Color(0x465888) },
+    { mat: snow, day: snow.color.clone(), night: new Color(0x566898) },
+    { mat: pine, day: pine.color.clone(), night: new Color(0x104c38) },
+    { mat: pineDark, day: pineDark.color.clone(), night: new Color(0x0a3228) },
+  ];
+
+  let isNightMode = false;
+  let lastDaySkyHex = '#9bd6fa';
+  let lastDayHorizonHex = '#e8f4ff';
+  const nightNeonPalette = [
+    new Color('#5ef2ff'), // soft fluorescent cyan
+    new Color('#ffe57f'), // warm golden glow
+    new Color('#ff7eb6'), // pastel coral-pink
+    new Color('#69f0ae'), // mint fluorescent emerald
+  ];
+  const twinkleCol = new Color();
+
+  const applySkyPalette = () => {
+    if (isNightMode) {
+      skyUniforms.topColor.value.set('#070d1f');
+      skyUniforms.midColor.value.set('#101d3b');
+      skyUniforms.horizonColor.value.set('#1e2f54');
+    } else {
+      const top = new Color(lastDaySkyHex).multiplyScalar(0.72);
+      const mid = new Color(lastDaySkyHex).lerp(new Color('#ffb88c'), 0.22);
+      const hor = new Color(lastDayHorizonHex).lerp(new Color('#ffd9a8'), 0.42);
+      skyUniforms.topColor.value.copy(top);
+      skyUniforms.midColor.value.copy(mid);
+      skyUniforms.horizonColor.value.copy(hor);
+    }
+  };
+
   return {
     root,
     vibeName: vibe.name,
@@ -1560,12 +1628,22 @@ export function buildStreet(vibeSeed?: number): StreetScene {
       fieldMat.needsUpdate = true;
     },
     setAtmosphere(skyHex: string, horizonHex: string) {
-      const top = new Color(skyHex).multiplyScalar(0.72);
-      const mid = new Color(skyHex).lerp(new Color('#ffb88c'), 0.22);
-      const hor = new Color(horizonHex).lerp(new Color('#ffd9a8'), 0.42);
-      skyUniforms.topColor.value.copy(top);
-      skyUniforms.midColor.value.copy(mid);
-      skyUniforms.horizonColor.value.copy(hor);
+      lastDaySkyHex = skyHex;
+      lastDayHorizonHex = horizonHex;
+      applySkyPalette();
+    },
+    setNightMode(enabled: boolean) {
+      isNightMode = enabled;
+      nightLightsGroup.visible = enabled;
+      applySkyPalette();
+      for (const entry of nightTintMats) {
+        entry.mat.color.copy(enabled ? entry.night : entry.day);
+        entry.mat.needsUpdate = true;
+      }
+      if (!enabled) {
+        for (let i = 0; i < 64; i++) bulbs.setColorAt(i, warmDayBulb);
+        if (bulbs.instanceColor) bulbs.instanceColor.needsUpdate = true;
+      }
     },
     applyPerformancePolicy(policy: PerformancePolicy) {
       const showDecor = policy.surroundings.decorations;
@@ -1581,8 +1659,24 @@ export function buildStreet(vibeSeed?: number): StreetScene {
     },
     update(time: number) {
       tapeTex.offset.x = time * 0.065;
-      // Subtle warm Edison fairy-bulb breathing twinkle
-      bulbMat.color.setHSL(0.11, 0.85, 0.78 + Math.sin(time * 2.6) * 0.06);
+      if (isNightMode) {
+        // Gentle, non-distracting multi-color fluorescent twinkle on festive lights at night
+        for (let i = 0; i < 64; i++) {
+          const base = nightNeonPalette[(i + Math.floor(time * 0.45 + i * 0.15)) % nightNeonPalette.length];
+          const pulse = 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(time * 2.4 + i * 0.85));
+          twinkleCol.copy(base).multiplyScalar(pulse);
+          bulbs.setColorAt(i, twinkleCol);
+        }
+        if (bulbs.instanceColor) bulbs.instanceColor.needsUpdate = true;
+        bulbMat.color.setHex(0xffffff);
+        nightAccents.forEach((pl, idx) => {
+          const c = nightNeonPalette[(idx + Math.floor(time * 0.35)) % nightNeonPalette.length];
+          pl.color.copy(c);
+          pl.intensity = 22 + 12 * (0.5 + 0.5 * Math.sin(time * 1.9 + idx * 1.4));
+        });
+      } else {
+        bulbMat.color.setHSL(0.11, 0.85, 0.78 + Math.sin(time * 2.6) * 0.06);
+      }
       if (globeAnimGroup.visible) {
         snowGlobeRotor.rotation.y = time * 0.52;
         innerSnow.rotation.y = -time * 0.85;

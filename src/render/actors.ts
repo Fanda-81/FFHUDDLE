@@ -34,7 +34,6 @@ import {
   buildRealisticSantaHat,
   buildSoftHeadgear,
   createJerseyNumberTexture,
-  createPantsNumberTexture,
   disposeAttachmentGroup,
   disposeTextureSafe,
   FACE_PRESETS,
@@ -43,6 +42,7 @@ import {
   hairStylesForGender,
   HEADGEAR_STYLES,
   loadOriginalUniformImages,
+  preloadSoftHeadgearAssets,
   OUTFIT_PRESETS,
   SHOE_STYLES,
   type OriginalUniformImages,
@@ -71,6 +71,7 @@ export async function loadActorAsset(progress: (text: string) => void): Promise<
     ),
     fetch('/assets/player-female-runtime.glb').catch(() => null),
     loadOriginalUniformImages(),
+    preloadSoftHeadgearAssets(),
   ]);
   if (responses.some((r) => !r.ok)) throw new Error('缺少运行资产，请运行 npm run assets:prepare');
   const [source, manifestBytes, indexBytes, features] = await Promise.all(responses.map((r) => r.arrayBuffer()));
@@ -506,7 +507,9 @@ export class ActorView {
   }
 
   availableRevealClips(): MotionKind[] {
-    const candidates: MotionKind[] = ['reveal_1', 'reveal_2', 'reveal_3', 'reveal_4'];
+    // Exclude male reveal_1 (Tai Chi action) per user request; female keeps all 4 reveal clips
+    const candidates: MotionKind[] =
+      this.gender === 'female' ? ['reveal_1', 'reveal_2', 'reveal_3', 'reveal_4'] : ['reveal_2', 'reveal_3'];
     const found = candidates.filter((c) => this.actions.has(c));
     return found.length ? found : ['idle'];
   }
@@ -623,8 +626,8 @@ export class ActorView {
     const shoeOpt = SHOE_STYLES[look.shoeStyle % SHOE_STYLES.length] ?? SHOE_STYLES[0];
     const gloveOpt = GLOVE_STYLES[look.gloveStyle % GLOVE_STYLES.length] ?? GLOVE_STYLES[0];
 
-    // 1. Toggle real wardrobe geometry parts (hide hair when wearing Santa Hat or soft protective headgear to prevent clipping!)
-    const effectiveHairMesh = headgearIdx > 0 ? undefined : hairOpt.mesh;
+    // 1. Toggle real wardrobe geometry parts (open-top protective headband preserves hairstyle; only Santa Hat hides hair)
+    const effectiveHairMesh = hairOpt.santaHat && headgearIdx === 0 ? undefined : hairOpt.mesh;
     this.applyPartVisibility(look.topStyle, look.bottomStyle, gloveOpt.visible, effectiveHairMesh);
 
     // 2. Mount/remove realistic plush Christmas Santa Hat & soft protective headgear on Head bone
@@ -646,13 +649,12 @@ export class ActorView {
       this.head.add(this.hatGroup);
     }
 
-    // 3. Build dynamic 0-99 jersey front/back & right-thigh pants textures
+    // 3. Build dynamic 0-99 jersey front/back textures (no numbers on pants/tights!)
     for (const tex of this.dynamicTextures) disposeTextureSafe(tex);
     this.dynamicTextures = [];
     const frontTex = createJerseyNumberTexture(outfit, look.number, false, this.asset.uniformImages, this.gender);
     const backTex = createJerseyNumberTexture(outfit, look.number, true, this.asset.uniformImages, this.gender);
-    const pantsTex = createPantsNumberTexture(outfit, look.number);
-    this.dynamicTextures.push(frontTex, backTex, pantsTex);
+    this.dynamicTextures.push(frontTex, backTex);
 
     // 4. Apply materials across wardrobe parts without mutating face skin or losing original baked textures
     const visited = new Set<Material>();
@@ -672,9 +674,9 @@ export class ActorView {
           m.map = backTex;
           m.color.set(0xffffff);
           m.needsUpdate = true;
-        } else if (m.name.startsWith('WD_Pants') || n.name === 'WD_Pants' || n.name === 'WD_Shorts') {
-          m.map = pantsTex;
-          m.color.set(0xffffff);
+        } else if (m.name.startsWith('WD_Pants') || n.name === 'WD_Pants' || n.name === 'WD_Shorts' || n.name === 'WD_Tights') {
+          m.map = null;
+          m.color.set(outfit.pants);
           m.needsUpdate = true;
         } else if (n.name === 'WD_Head' || canonicalWardrobePart(n) === 'WD_Head') {
           if (orig) {

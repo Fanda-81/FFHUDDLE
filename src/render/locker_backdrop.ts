@@ -138,25 +138,6 @@ export function buildLockerBackdropScene(stadiumId: StadiumId): Scene {
     const tower = new Mesh(new BoxGeometry(4.2, 9.5, 3.5), bldgMat);
     tower.position.set(10.5, 4.75, -24);
     root.add(bay, tree, stageRoof, tower);
-  } else if (stadiumId === 'oregon') {
-    // Misty PNW snow-laden fir forest + warm-window snow-roofed timber clubhouse
-    const snowRoofMat = new MeshStandardMaterial({ color: 0xf1f6fb, roughness: 0.9 });
-    const firMat = new MeshStandardMaterial({ color: 0x223d31, roughness: 0.88 });
-    const cabin = new Mesh(new BoxGeometry(7.2, 3.2, 3.8), bldgMat);
-    cabin.position.set(-5.0, 1.6, -21);
-    const cabinRoof = new Mesh(new ConeGeometry(5.2, 1.9, 4), snowRoofMat);
-    cabinRoof.position.set(-5.0, 4.1, -21);
-    cabinRoof.rotation.y = Math.PI / 4;
-    const warmWin = new Mesh(new BoxGeometry(1.6, 1.1, 0.2), new MeshBasicMaterial({ color: 0xffd166 }));
-    warmWin.position.set(-5.0, 1.8, -19.0);
-    root.add(cabin, cabinRoof, warmWin);
-    for (const [fx, fh] of [[2.8, 6.5], [6.5, 8.0], [10.2, 7.0], [-10.5, 7.5]] as const) {
-      const fir = new Mesh(new ConeGeometry(2.2, fh, 8), firMat);
-      fir.position.set(fx, fh * 0.5, -22);
-      const cap = new Mesh(new ConeGeometry(1.1, fh * 0.35, 8), snowRoofMat);
-      cap.position.set(fx, fh * 0.85, -22);
-      root.add(fir, cap);
-    }
   } else if (stadiumId === 'shenzhen') {
     // Sleek futuristic glass bay towers + bright cyan light strips
     const bayTowers: [number, number, number][] = [[-9.5, 9.5, 3.2], [-3.8, 14, 3.6], [2.8, 12, 3.2], [9.2, 8.5, 3.4]];

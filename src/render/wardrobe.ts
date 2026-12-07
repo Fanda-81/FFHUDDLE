@@ -14,6 +14,7 @@ import {
   type Material,
   type Texture,
 } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 export type PlayerGender = 'male' | 'female';
 export type TopStyle = 'short_sleeve' | 'vest';
@@ -110,13 +111,13 @@ export const FACE_PRESETS = [
   { id: 'face_08', name: '脸型 08 · 深邃', textureUrl: '/assets/faces/face_08.png', toneTint: '#cca387' },
 ] as const;
 
-/** Flag-football soft-shell protective headgear (防撞头套) options. */
+/** Flag-football open-top protective headband (保护头带 / 防撞头套) options. */
 export const HEADGEAR_STYLES = [
-  { id: 'none', name: '无头套', shellColor: null as string | null, trimColor: '#160e26', strapColor: '#160e26' },
-  { id: 'soft_black', name: '防撞头套 · 暗黑', shellColor: '#1e1b29', trimColor: '#38bdf8', strapColor: '#111827' },
-  { id: 'soft_white', name: '防撞头套 · 雪白', shellColor: '#f1f5f9', trimColor: '#ef4444', strapColor: '#334155' },
-  { id: 'soft_red', name: '防撞头套 · 烈焰', shellColor: '#dc2626', trimColor: '#facc15', strapColor: '#1f2937' },
-  { id: 'soft_blue', name: '防撞头套 · 极光', shellColor: '#2563eb', trimColor: '#a5f3fc', strapColor: '#0f172a' },
+  { id: 'none', name: '无头套', shellColor: null as string | null, trimColor: '#eef1f5', strapColor: '#1a1e26' },
+  { id: 'halo_classic', name: '保护头带 · 经典黑白', shellColor: '#14171d', trimColor: '#eef1f5', strapColor: '#1d222b' },
+  { id: 'halo_stealth', name: '保护头带 · 暗黑极光', shellColor: '#14171d', trimColor: '#38bdf8', strapColor: '#0f172a' },
+  { id: 'halo_crimson', name: '保护头带 · 烈焰红黑', shellColor: '#16181f', trimColor: '#ef4444', strapColor: '#1f2937' },
+  { id: 'halo_navy', name: '保护头带 · 藏青雪白', shellColor: '#172554', trimColor: '#f8fafc', strapColor: '#0f172a' },
 ] as const;
 
 /** 6 styled cleat options + original baked model shoes (with reserved custom texture slots). */
@@ -951,9 +952,37 @@ export function buildRealisticSantaHat(variant: 'classic' | 'emerald', gender: P
   return group;
 }
 
+const cachedHeadgearPrototypes: Partial<Record<PlayerGender, Group>> = {};
+let headgearPreloadPromise: Promise<void> | null = null;
+
 /**
- * Builds a stylized flag-football soft-shell protective headgear (防撞头套)
- * mounted on the Head bone with padded foam panels, accent vent stripes, and chinstrap.
+ * Preloads the Blender-authored protective headband GLBs fitted separately
+ * to the male and female head meshes (origin = Head bone local origin).
+ */
+export function preloadSoftHeadgearAssets(): Promise<void> {
+  if (headgearPreloadPromise) return headgearPreloadPromise;
+  const loader = new GLTFLoader();
+  const entries: readonly [PlayerGender, string][] = [
+    ['male', '/assets/accessories/soft_headgear_male.glb'],
+    ['female', '/assets/accessories/soft_headgear_female.glb'],
+  ];
+  headgearPreloadPromise = Promise.all(
+    entries.map(async ([gender, url]) => {
+      try {
+        const gltf = await loader.loadAsync(url);
+        cachedHeadgearPrototypes[gender] = gltf.scene;
+      } catch {
+        // Fallback procedural headband will be used if GLB is missing
+      }
+    }),
+  ).then(() => undefined);
+  return headgearPreloadPromise;
+}
+
+/**
+ * Builds the flag-football open-top protective headband (保护头带) mounted on the Head bone.
+ * Uses the Blender-authored gender-fitted GLB when loaded, tinting Mat_Headband_Base,
+ * Mat_Headband_Pad, and Mat_Headband_Trim per selected style.
  */
 export function buildSoftHeadgear(styleIndex: number, gender: PlayerGender): Group | undefined {
   const style = HEADGEAR_STYLES[styleIndex];
@@ -961,52 +990,51 @@ export function buildSoftHeadgear(styleIndex: number, gender: PlayerGender): Gro
 
   const group = new Group();
   group.name = '__soft_headgear';
-  group.position.set(0, gender === 'female' ? 0.128 : 0.116, -0.014);
-  group.scale.setScalar(gender === 'female' ? 1.01 : 1.04);
 
-  const shellMat = new MeshStandardMaterial({ color: style.shellColor, roughness: 0.72, metalness: 0.08 });
-  const trimMat = new MeshStandardMaterial({ color: style.trimColor, roughness: 0.45, metalness: 0.2 });
-  const strapMat = new MeshStandardMaterial({ color: style.strapColor, roughness: 0.85 });
-  const inkMat = new MeshBasicMaterial({ color: 0x160e26, side: BackSide });
-
-  // Main padded crown shell (open front for face visibility)
-  const domeGeo = new SphereGeometry(0.128, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62);
-  const dome = new Mesh(domeGeo, shellMat);
-  dome.scale.set(0.98, 1.06, 1.12);
-  dome.rotation.x = -0.22;
-  dome.castShadow = true;
-  group.add(dome);
-
-  const domeOutline = new Mesh(domeGeo, inkMat);
-  domeOutline.scale.set(1.04, 1.11, 1.18);
-  domeOutline.rotation.x = -0.22;
-  group.add(domeOutline);
-
-  // Protective side ear-guard foam pads
-  const earGeo = new SphereGeometry(0.056, 10, 8);
-  for (const sx of [-1, 1]) {
-    const pad = new Mesh(earGeo, shellMat);
-    pad.position.set(sx * 0.114, -0.012, -0.008);
-    pad.scale.set(0.45, 1.12, 1.05);
-    group.add(pad);
-
-    const accent = new Mesh(new TorusGeometry(0.032, 0.007, 6, 14), trimMat);
-    accent.position.set(sx * 0.132, -0.012, -0.008);
-    accent.rotation.y = Math.PI / 2;
-    group.add(accent);
+  const proto = cachedHeadgearPrototypes[gender];
+  if (proto) {
+    const clone = proto.clone(true);
+    clone.traverse((obj) => {
+      if (!(obj instanceof Mesh)) return;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+      const tintMat = (src: Material): Material => {
+        const m = src.clone();
+        if (m instanceof MeshStandardMaterial) {
+          const n = (m.name || '').toLowerCase();
+          if (n.includes('pad')) {
+            m.color.set(style.trimColor);
+            m.roughness = 0.5;
+          } else if (n.includes('trim')) {
+            m.color.set(style.strapColor);
+            m.roughness = 0.72;
+          } else {
+            m.color.set(style.shellColor!);
+            m.roughness = 0.84;
+          }
+        }
+        return m;
+      };
+      obj.material = Array.isArray(obj.material) ? obj.material.map(tintMat) : tintMat(obj.material);
+    });
+    group.add(clone);
+    return group;
   }
 
-  // Top center racing stripe & front brow bumper
-  const brow = new Mesh(new TorusGeometry(0.116, 0.014, 8, 22, Math.PI * 0.92), trimMat);
-  brow.position.set(0, 0.018, 0.015);
-  brow.rotation.set(Math.PI / 2 - 0.18, 0, -Math.PI * 0.46);
-  group.add(brow);
-
-  // Chinstrap arc
-  const strap = new Mesh(new TorusGeometry(0.108, 0.0075, 6, 18, Math.PI * 0.96), strapMat);
-  strap.position.set(0, -0.045, 0.018);
-  strap.rotation.set(0.55, 0, Math.PI * 0.02);
-  group.add(strap);
+  // Lightweight open-top headband fallback before GLB finishes loading
+  group.position.set(0, gender === 'female' ? 0.132 : 0.118, -0.008);
+  group.rotation.x = -0.22;
+  const baseMat = new MeshStandardMaterial({ color: style.shellColor, roughness: 0.84, metalness: 0.02 });
+  const padMat = new MeshStandardMaterial({ color: style.trimColor, roughness: 0.5, metalness: 0.04 });
+  const ring = new Mesh(new TorusGeometry(0.104, 0.017, 10, 28), baseMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.scale.set(0.95, 1.12, 1.25);
+  ring.castShadow = true;
+  group.add(ring);
+  const frontPad = new Mesh(new TorusGeometry(0.108, 0.013, 8, 16, Math.PI * 0.42), padMat);
+  frontPad.rotation.set(Math.PI / 2, 0, Math.PI * 0.29);
+  frontPad.scale.set(0.96, 1.12, 1.12);
+  group.add(frontPad);
 
   return group;
 }

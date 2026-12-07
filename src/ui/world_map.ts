@@ -48,20 +48,23 @@ export class WorldMapOverlay {
     this.abort = new AbortController();
     const signal = this.abort.signal;
     const L = this.lang;
-    const current = getStadiumMeta(this.selectedId);
+    const current = getStadiumMeta('xmas');
+    this.selectedId = 'xmas';
 
-    // Stylized map vector silhouettes (Eurasia/East Asia, SE Asia, Australia/Oceania) + flight arcs
+    // All world-tour city nodes currently display as greyed-out locked ("未开放 / COMING SOON")
     const pinsHtml = CITY_STADIUMS.map((city) => {
-      const active = city.id === this.selectedId;
+      const locked = Boolean(city.locked);
+      const active = !locked && city.id === this.selectedId;
       const x = city.mapX ?? 500;
       const y = city.mapY ?? 250;
       return `
-        <button type="button" class="map-node ${active ? 'active' : ''}" data-stadium="${city.id}"
-          style="left:${(x / 10).toFixed(2)}%;top:${((y / 560) * 100).toFixed(2)}%;--node-accent:${city.accentHex}"
-          aria-pressed="${active}">
+        <button type="button" class="map-node ${locked ? 'locked' : ''} ${active ? 'active' : ''}" data-stadium="${city.id}"
+          style="left:${(x / 10).toFixed(2)}%;top:${((y / 560) * 100).toFixed(2)}%;--node-accent:${locked ? '#94a3b8' : city.accentHex}"
+          aria-pressed="${active}" ${locked ? 'disabled' : ''}>
           <span class="node-pulse"></span>
           <span class="node-dot"></span>
           <span class="node-label">${city.name[L]}</span>
+          ${locked ? `<span class="node-lock">${L === 'zh' ? '未开放' : 'LOCKED'}</span>` : ''}
         </button>`;
     }).join('');
 
@@ -115,9 +118,9 @@ export class WorldMapOverlay {
             <!-- New Zealand -->
             <path d="M 744 470 L 762 492 L 748 522 L 732 504 Z" fill="url(#wmLand)" stroke="#1b1230" stroke-width="2"/>
 
-            <!-- Dashed golden tour flight routes linking the 5 cities -->
+            <!-- Dashed muted tour flight routes (cities coming soon) -->
             <path d="M 432 146 Q 468 168 478 204 Q 470 218 462 224 Q 442 250 430 274 Q 555 340 642 462"
-              fill="none" stroke="#f2ff6e" stroke-width="2.5" stroke-dasharray="7 6" opacity="0.82"/>
+              fill="none" stroke="rgba(160, 174, 192, 0.42)" stroke-width="2.2" stroke-dasharray="7 6"/>
           </svg>
           <div class="worldmap-pins">${pinsHtml}</div>
         </div>

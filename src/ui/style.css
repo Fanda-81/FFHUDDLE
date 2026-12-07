@@ -1522,6 +1522,27 @@
   transform: translate(-50%, -50%) scale(1.14);
   z-index: 3;
 }
+.map-node.locked {
+  background: rgba(203, 213, 225, 0.78);
+  color: #475569;
+  border-color: #64748b;
+  box-shadow: 2px 3px 0 rgba(15, 23, 42, 0.35);
+  cursor: not-allowed;
+  opacity: 0.76;
+  filter: grayscale(1);
+}
+.map-node.locked:hover {
+  transform: translate(-50%, -50%);
+  filter: grayscale(1);
+}
+.node-lock {
+  font-size: 10px;
+  font-weight: 800;
+  color: #334155;
+  background: rgba(148, 163, 184, 0.35);
+  padding: 1px 5px;
+  border-radius: 999px;
+}
 .node-dot {
   width: 11px;
   height: 11px;

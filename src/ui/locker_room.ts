@@ -58,7 +58,7 @@ export class LockerRoomOverlay {
   private camera?: PerspectiveCamera;
   private previewActor?: ActorView;
   private previewGender?: PlayerGender;
-  private previewClip: MotionKind = 'reveal_1';
+  private previewClip: MotionKind = 'reveal_2';
   private asset?: ActorAsset;
   private looks: PlayerLook[] = [];
   private selectedSlot = 0;
