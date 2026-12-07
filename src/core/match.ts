@@ -1,3 +1,4 @@
+import type {MatchCue} from './match_recordings';
 import {SNAP_RECEIVE_SECONDS} from './ball_motion';
 import type { ClipSpec, MotionKind, PlayerIntent, Team, Vec2 } from '../contracts';
 import type { StickGesture } from '../controllers/stick_gestures';
@@ -162,6 +163,7 @@ export class MatchSimulation {
   customOffenseTactic?: EditableTactic;
   onStatEvent?: (event: StatEvent) => void;
   onAudioCue?: (effect: FieldEffect, playerIndex: number) => void;
+  onRecordedCue?: (cue:MatchCue,playerIndex?:number)=>void;
   private activePassId?: string;
   private activePassStartZ = 0;
   private activePassCatchZ = 0;
@@ -467,6 +469,7 @@ export class MatchSimulation {
   snap(): boolean {
     if (this.phase !== 'ready') return false;
     this.phase = 'live';
+    this.onRecordedCue?.('snap',this.quarterback);
     this.phaseClock = 0;
     this.snapElapsed = 0;
     this.message =
@@ -569,6 +572,7 @@ export class MatchSimulation {
     this.pendingPass = undefined;
     this.passed = true;
     this.phase = 'flight';
+    if(solved.high)this.onRecordedCue?.('lob',this.quarterback);
     this.flightAssignWait = 0;
 
     // Emit authoritative pass_attempt stat event
@@ -832,6 +836,7 @@ export class MatchSimulation {
   }
 
   private catchBall(id: number, interception = false): void {
+    this.onRecordedCue?.(Math.abs(this.players[id].position.z-this.los)>12*FIELD.yard?'deep_catch':'catch',id);
     const p = this.players[id],
       kind: MotionKind = !interception && this.flight?.target === id ? this.flight.catchKind : this.receptionKind(p, this.ball);
     this.syncReception(p, kind, 0);
@@ -1559,6 +1564,8 @@ export class MatchSimulation {
   private endPlay(reason: string, spot: number, advance = true, scored = false): void {
     if (this.resultApplied) return;
     this.resultApplied = true;
+    this.onRecordedCue?.(scored?(this.extra?'score':'whistle'):(reason==='传球未完成'||reason==='破坏传球')?'incomplete':'whistle');
+    if(reason==='拔旗'&&this.possession==='away')this.onRecordedCue?.('defense_stop');
     // Resolve any pending pass or commit final YAC / rushing yards to MatchStats
     if (this.activePassId && !this.activePassCompleted) {
       this.onStatEvent?.({ id: `${this.activePassId}:incomplete`, type: 'pass_incomplete', passId: this.activePassId });
@@ -1577,6 +1584,7 @@ export class MatchSimulation {
       }
     }
     const d = this.direction();
+    if(advance&&!scored&&(spot-this.firstDown)*d>=0)this.onRecordedCue?.('advance');
     this.flight = undefined;
     this.pendingPass = undefined;
     this.phase = 'dead';

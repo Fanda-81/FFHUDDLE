@@ -1,0 +1,185 @@
+{
+  "source": "Godot assets/audio/match, scripts/game_audio.gd",
+  "clips": [
+    {
+      "file": "advance.ogg",
+      "sha256": "d217f25452b985f2ed834ad3efe57c24cfb8ebf278516efda2eb2adf7bbdd850",
+      "duration": 1.578969
+    },
+    {
+      "file": "ambience_1.ogg",
+      "sha256": "5e999b72ff9777fb22ef3bb01642bfc3c5ea21cd3c49131018adc3db3fa48731",
+      "duration": 11.300031
+    },
+    {
+      "file": "ambience_2.ogg",
+      "sha256": "b2ab4793664c8411b7ede8dcf93a7f69e665d859d83e123a8a565144dc6e7d4a",
+      "duration": 11.200031
+    },
+    {
+      "file": "ambience_3.ogg",
+      "sha256": "76e1ffa1d27d2a4320d84dd0a5c6858760d38db97d8f32e1d5684fbf31d7b5b9",
+      "duration": 11.600031
+    },
+    {
+      "file": "ambience_4.ogg",
+      "sha256": "cf2943345a60ac6bbbc65b17e5dceb05903ede0907a9cf8d07647c413ec375ee",
+      "duration": 8.5
+    },
+    {
+      "file": "ambience_5.ogg",
+      "sha256": "06a14296668b2cb4978527a89febcc6e08ad20e5100fcce78daa8e44102e95ce",
+      "duration": 18.700031
+    },
+    {
+      "file": "ambience_6.ogg",
+      "sha256": "072484fae4b9f156a3d53f4b3665d729122eb313763fc725133f026c18bdd176",
+      "duration": 7.3
+    },
+    {
+      "file": "ambience_7.ogg",
+      "sha256": "f80a1c828c3661e7aca734de425e908b32d58df0d7580431628e04e0d8c1f726",
+      "duration": 7.3
+    },
+    {
+      "file": "catch_1.ogg",
+      "sha256": "ae2dc028bbf0ffa5ad3d31b4a3e34cb24d4fe9ed5c501591aa066869048cd967",
+      "duration": 1.0
+    },
+    {
+      "file": "catch_2.ogg",
+      "sha256": "101e98ccfa996998ec35c5d9de158d626775dbe27e6dba120dff8ecd3c614dde",
+      "duration": 2.0
+    },
+    {
+      "file": "deep_catch.ogg",
+      "sha256": "bd6f269f42e48aa6bfc46bd8d506f0d313eed70318d3280fe19a8c59178318da",
+      "duration": 2.438094
+    },
+    {
+      "file": "defense_ambience.ogg",
+      "sha256": "747d816445ea683956038367670c1a048e0563ef0a079a217458ef5190825ebf",
+      "duration": 11.100031
+    },
+    {
+      "file": "defense_chant_1.ogg",
+      "sha256": "f444e824460ba376ad58daa6eb2e73fd13b33556345ef2930cae8109b1ed39e2",
+      "duration": 4.0
+    },
+    {
+      "file": "defense_chant_2.ogg",
+      "sha256": "0e2ca15c28b9e4c0fd4a9c81e622a5951b696aeeba6f2adebfa09c5a8fb2cb30",
+      "duration": 4.0
+    },
+    {
+      "file": "defense_stop.ogg",
+      "sha256": "5b99f0f928c715ae480d685208b4444f7f3189e19118f60415e73a99f899abe1",
+      "duration": 4.0
+    },
+    {
+      "file": "flag.ogg",
+      "sha256": "05965f8e61de7fe13673a9b92606a521ee3d319a47161937577e558c9de706f9",
+      "duration": 0.650156
+    },
+    {
+      "file": "greeting.ogg",
+      "sha256": "af4183dde2d393015b98c331937f5593ffefc471a4440d583648e94d713ab5f5",
+      "duration": 1.044906
+    },
+    {
+      "file": "huddle_1.ogg",
+      "sha256": "1eb38f67611452e7ca7af3087dec5e794c821daeff9fc96bd4a4889ccf78df9e",
+      "duration": 1.578969
+    },
+    {
+      "file": "huddle_2.ogg",
+      "sha256": "385141557ac30083716d014ae0a2f09ec0154f9cf3d7ec517a98b21f47991274",
+      "duration": 1.787938
+    },
+    {
+      "file": "incomplete_1.ogg",
+      "sha256": "06ebc61fbbf6da6553e53c6906e532396ade6adf47f42a3c2b4b90f9f42048fa",
+      "duration": 3.510219
+    },
+    {
+      "file": "incomplete_2.ogg",
+      "sha256": "be4285ae557b81147fb4b3bbfd0d98d6c79758efa1d25d775bf79fb6ba4d0ed3",
+      "duration": 1.602188
+    },
+    {
+      "file": "lob_1.ogg",
+      "sha256": "2d20095e9840c3409c675a7f89f4179f8e0f0cb2e05c15212bee04ebab99a87d",
+      "duration": 1.602188
+    },
+    {
+      "file": "lob_2.ogg",
+      "sha256": "17fe18a42a815cbf821d22ec3bffcf6662357ce1d380665c3a5372a6e7144f2f",
+      "duration": 0.7895
+    },
+    {
+      "file": "penalty_1.ogg",
+      "sha256": "eb572b8977ebbe465b6ede886c26a8d9a7be46967855d90dd1bc57080de02074",
+      "duration": 0.812719
+    },
+    {
+      "file": "penalty_2.ogg",
+      "sha256": "17e10c4002467e9af463fece75ec0dacd1ef9fc5aa10ff8aaa5eeb9f1e3261b9",
+      "duration": 1.37
+    },
+    {
+      "file": "pregame.ogg",
+      "sha256": "96d49919baa499be8cbc51fc63e0a89ebec1c6b4e61a0f75b53ee61397f4a5bd",
+      "duration": 24.0
+    },
+    {
+      "file": "ready.ogg",
+      "sha256": "51b5274699f50fb15fe011c39b9bbe2a552f88039f0719fb5b83f57db168c2a9",
+      "duration": 1.671844
+    },
+    {
+      "file": "score.ogg",
+      "sha256": "68da619fc867f14f61a280670213c4a9af3d295e3d2fe3d398fc52f3030043d5",
+      "duration": 3.185156
+    },
+    {
+      "file": "snap_1.ogg",
+      "sha256": "3ffe3428c1d7af00c65de716d56f1cb0fe4d5598bb763f6816fda7368c7e4964",
+      "duration": 0.534063
+    },
+    {
+      "file": "snap_2.ogg",
+      "sha256": "994e99f3c5953263a2089529a9fed1bd61bc1cb5d9bc4ea116484a36310b68c2",
+      "duration": 0.487625
+    },
+    {
+      "file": "touchdown_1.ogg",
+      "sha256": "b21a2a2a13f5e271a9077005c08624e67f5e58c46bba52179ed196dc3447c340",
+      "duration": 4.0
+    },
+    {
+      "file": "touchdown_2.ogg",
+      "sha256": "ddfae3ded94b3016b5292ce49bb1826e42815f42e2231a1a6251ef24db82f6eb",
+      "duration": 4.0
+    },
+    {
+      "file": "try_defense.ogg",
+      "sha256": "897d535ce78e838dc773971f27282b44a6765e4bea716d1aedfc7c5bf2995c07",
+      "duration": 24.0
+    },
+    {
+      "file": "whistle_1.ogg",
+      "sha256": "19af0b9ae6085316880fb5698379925311dd8a00a32ea2288756aa0a257a23bf",
+      "duration": 0.812719
+    },
+    {
+      "file": "whistle_2.ogg",
+      "sha256": "05f4d593839f2c4aac3d128bf8ab31d016e37c3c22550b7d5829295d8c605123",
+      "duration": 2.252344
+    },
+    {
+      "file": "whistle_3.ogg",
+      "sha256": "062acfc780ef20520579ad03d5db9101249220c424cdcb0dba17447ff814cf32",
+      "duration": 1.207438
+    }
+  ]
+}

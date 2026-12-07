@@ -1,3 +1,5 @@
+import {RecordedMatchAudio} from '../ui/recorded_match_audio';
+import {matchAmbience} from '../core/match_recordings';
 import {
   ACESFilmicToneMapping,
   AmbientLight,
@@ -289,6 +291,9 @@ export class MatchGame {
   private accumulator = 0;
   private ready = false;
   private disposed = false;
+  private recordedAudio=new RecordedMatchAudio();
+  private audioPlaySerial=-1;
+  private audioOpening=true;
   private unsubscribeBallStyle = subscribeBallStyle(id=>{if(this.ball)setFootballStyle(this.ball,id);});
   private dpr = matchMedia('(pointer:coarse)').matches ? 1 : 1.5;
   private uiTime = 0;
@@ -303,6 +308,7 @@ export class MatchGame {
 
   constructor(container: HTMLElement) {
     const params = new URLSearchParams(location.search);
+    if(params.has('audioAudit'))this.recordedAudio.onPlayback=(name,channel,duration)=>console.debug('MATCH_AUDIO',name,channel,duration);
     const paramStadium = params.get('stadium') as StadiumId | null;
     if (
       paramStadium &&
@@ -488,10 +494,13 @@ export class MatchGame {
     if (params.get('dpr')) this.dpr = Math.max(0.75, Math.min(2, Number(params.get('dpr')) || 1));
 
     const signal = this.abort.signal;
+    window.addEventListener("pointerdown",()=>this.recordedAudio.unlock(),{signal});
+    window.addEventListener("keydown",()=>this.recordedAudio.unlock(),{signal});
     window.addEventListener('resize', () => this.resize(), { signal });
     document.addEventListener(
       'visibilitychange',
       () => {
+        if(document.hidden)this.recordedAudio.setPaused(true);
         this.input.reset();
         this.charging = undefined;
         this.accumulator = 0;
@@ -502,6 +511,7 @@ export class MatchGame {
     );
 
     this.hud.onPause = () => {
+      this.recordedAudio.setPaused(true);
       this.input.reset();
       this.charging = undefined;
       this.accumulator = 0;
@@ -540,6 +550,7 @@ export class MatchGame {
     };
     this.hud.onSfxVolume = (v) => {
       this.sfx.setSfxVolume(v);
+      this.recordedAudio.setVolume(v);
     };
     this.hud.onOutlineMode = (mode) => {
       const effective: OutlineMode = this.perfPolicy.tier === 'mobile-low' ? 'off' : mode;
@@ -780,9 +791,14 @@ export class MatchGame {
           // Ignore duplicate/post-finish events defensively
         }
       };
+      this.match.onRecordedCue=(cue,index)=>{
+        this.recordedAudio.cue(cue,index===undefined?undefined:this.actors[index]?.gender);
+      };
       this.match.onAudioCue = (effect, playerIndex) => {
         const gender = this.actors[playerIndex]?.gender ?? 'male';
-        this.sfx.trigger(effect, gender);
+        if(effect==='flag')this.recordedAudio.cue('velcro');
+        else if(effect==='touchdown')this.recordedAudio.cue('touchdown');
+        else this.sfx.trigger(effect, gender);
       };
       if (new URLSearchParams(location.search).get('side') === 'defense') this.match.restart('away');
       for (let i = 0; i < 10; i++) {
@@ -1016,6 +1032,18 @@ export class MatchGame {
     this.last = now;
     const m = this.match,
       active = this.ready && m && !this.hud.paused && !this.portrait && !document.hidden && !this.replayActive;
+
+    this.recordedAudio.setPaused(!active);
+    if(m&&active){
+      const opening=this.audioPlaySerial<0||m.playSerial<this.audioPlaySerial;
+      if(opening){this.audioOpening=true;this.recordedAudio.reset();}
+      const nextPlay=this.audioPlaySerial!==m.playSerial;
+      if(m.phase!=='ready')this.audioOpening=false;
+      this.recordedAudio.setAmbience(matchAmbience(m.phase,m.possession,m.extra,this.audioOpening));
+      if(nextPlay){this.audioPlaySerial=m.playSerial;this.recordedAudio.cue(opening?'huddle':'ready');
+        if(m.possession==='away')this.recordedAudio.cue('defense_chant');}
+      this.recordedAudio.step(dt);
+    }
 
     // Isolated Instant Replay Playback Loop (live AI, physics, stats, and scoring completely suspended!)
     if (this.replayActive && this.ready && m && !this.portrait && !document.hidden) {
@@ -1636,6 +1664,7 @@ export class MatchGame {
     this.capture.cancel();
     this.unsubNames?.();
     this.sfx.dispose();
+    this.recordedAudio.dispose();
     this.disposeFullscreen?.();
     this.droppedFlagsFX.dispose();
     this.input.dispose();
