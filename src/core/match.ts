@@ -786,10 +786,15 @@ export class MatchSimulation {
     const dx = carrier.position.x - p.position.x,
       dz = carrier.position.z - p.position.z,
       distance = Math.hypot(dx, dz),
-      radius = STARS[p.stars - 1].flagRadius + (a.dive ? 0.75 : 0),
+      isAwayRusher = p.team === 'away' && p.role === 'rusher',
+      radius = STARS[p.stars - 1].flagRadius + (a.dive ? 0.75 : 0) - (isAwayRusher ? 0.34 : 0),
       dot = distance > 0.01 ? (dx * a.direction.x + dz * a.direction.z) / distance : 1;
     const relVel = { x: carrier.velocity.x - p.velocity.x, z: carrier.velocity.z - p.velocity.z };
-    const hit = dot > -0.25 && (distance <= radius || sweptFlagContact({ x: dx, z: dz }, relVel, radius, 1 / 60, 0.1));
+    const minDot = isAwayRusher ? 0.35 : -0.25;
+    const hit =
+      dot > minDot &&
+      (distance <= radius || sweptFlagContact({ x: dx, z: dz }, relVel, radius, 1 / 60, 0.1)) &&
+      (!isAwayRusher || this.random() >= 0.32);
     if (hit) {
       const evaded = carrier.evadeUntil > this.totalTime && this.random() < (carrier.duck ? 0.92 : 0.78);
       if (!evaded) {
@@ -1243,14 +1248,17 @@ export class MatchSimulation {
         p.maxSpeed = SPEED.defender * 1.18 * SPEED.matchScale;
         target = { x: holder.position.x + holder.velocity.x * 0.22, z: holder.position.z + holder.velocity.z * 0.22 };
         if (Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z) < 2.65 && p.cooldown <= 0) this.attemptFlag(i, 'up', true);
-      } else if (isBlitzer && holder && this.playClock > 0.62) {
-        // Blitz / Pass Rush (calmer initial approach so safeties are not overly frequent)
+      } else if (isBlitzer && holder && this.playClock > (p.team === 'away' ? 0.85 : 0.62)) {
+        // Blitz / Pass Rush (opponent AI rusher is slower & less oppressive on human QB)
         p.role = 'rusher';
         out.faceTarget = holder.position;
         const dist = Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z);
-        p.maxSpeed = SPEED.defender * (0.64 + 0.34 * clamp((dist - 1) / 4.5, 0, 1)) * SPEED.matchScale;
+        p.maxSpeed =
+          p.team === 'away'
+            ? SPEED.defender * (0.48 + 0.24 * clamp((dist - 1) / 5.0, 0, 1)) * SPEED.matchScale
+            : SPEED.defender * (0.64 + 0.34 * clamp((dist - 1) / 4.5, 0, 1)) * SPEED.matchScale;
         target = holder.position;
-        if (dist < 2.05 && p.cooldown <= 0) this.attemptFlag(i, 'up', true);
+        if (dist < (p.team === 'away' ? 1.85 : 2.05) && p.cooldown <= 0) this.attemptFlag(i, 'up', true);
       } else {
         // Uncontrolled defenders still auto-pull if the ball holder runs right past them!
         if (holder && Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z) < 2.25 && p.cooldown <= 0) {

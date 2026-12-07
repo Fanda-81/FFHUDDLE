@@ -1645,16 +1645,16 @@ export function buildStreet(vibeSeed?: number): StreetScene {
         if (bulbs.instanceColor) bulbs.instanceColor.needsUpdate = true;
       }
     },
-    applyPerformancePolicy(policy: PerformancePolicy) {
-      const showDecor = policy.surroundings.decorations;
-      decorGroup.visible = showDecor;
-      globeAnimGroup.visible = showDecor;
-      particles.visible = policy.surroundings.particles;
+    applyPerformancePolicy(_policy: PerformancePolicy) {
+      // Keep ALL stadium bleachers, buildings, trees, snowmen & snow globes visible on iPad/mobile & desktop!
+      decorGroup.visible = true;
+      globeAnimGroup.visible = true;
+      particles.visible = true;
       decorGroup.traverse((o) => {
-        if (o instanceof Mesh) o.castShadow = policy.surroundings.castShadows;
+        if (o instanceof Mesh) o.castShadow = true;
       });
       globeAnimGroup.traverse((o) => {
-        if (o instanceof Mesh) o.castShadow = policy.surroundings.castShadows;
+        if (o instanceof Mesh) o.castShadow = true;
       });
     },
     update(time: number) {

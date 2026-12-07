@@ -300,7 +300,7 @@ export class MatchGame {
   private audioPlaySerial=-1;
   private audioOpening=true;
   private unsubscribeBallStyle = subscribeBallStyle(id=>{if(this.ball)setFootballStyle(this.ball,id);});
-  private dpr = matchMedia('(pointer:coarse)').matches ? 1 : 1.5;
+  private dpr = 2;
   private uiTime = 0;
   private portrait = false;
   private routes: RouteRibbon[] = [];
@@ -434,14 +434,11 @@ export class MatchGame {
     const sun = new DirectionalLight(0xffe6bc, 2.68);
     this.sunLight = sun;
     sun.position.set(-26, 29, 18);
-    const shadowSize = this.perfPolicy.surroundings.shadowMapSize;
-    sun.castShadow = shadowSize > 0;
-    const mapRes = shadowSize >= 2048 ? 1024 : shadowSize || 512;
-    sun.shadow.mapSize.set(mapRes, mapRes);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
     Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 54, bottom: -54 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.035;
-    if (this.perfPolicy.tier === 'mobile-low') this.outlineMode = 'off';
     this.hud.setOutlineMode(this.outlineMode);
     this.street.applyPerformancePolicy(this.perfPolicy);
     this.hud.setStreetVibe(this.street.vibeName);
@@ -779,15 +776,66 @@ export class MatchGame {
       this.input.reset();
     };
 
-    // FF Pass Charge: pressing a receiver badge starts Lob -> Bullet charge; releasing throws!
+    // FF Pass Charge: generous directional/zone tap matching (no need to hit exact badge!) while respecting joystick forbidden zone
+    const findPassTargetAt = (x: number, y: number): number | undefined => {
+      if (!this.match || this.match.possession !== 'home' || this.input.forbidden(x, y)) return undefined;
+      const eligible = this.markers.filter((m) => m.visible && m.eligible && !this.input.forbidden(m.x, m.y));
+      if (!eligible.length) return undefined;
+
+      // 1. Direct generous proximity match (< 72px)
+      let directBest: Marker | undefined;
+      let directDist = 72;
+      for (const m of eligible) {
+        const d = Math.hypot(x - m.x, y - m.y);
+        if (d < directDist) {
+          directDist = d;
+          directBest = m;
+        }
+      }
+      if (directBest) return directBest.id;
+
+      // 2. Directional cone from QB screen position + nearest-zone fallback
+      const qbActor = this.actors[this.match.quarterback];
+      let qbX = innerWidth * 0.5;
+      let qbY = innerHeight * 0.78;
+      if (qbActor) {
+        qbActor.headPosition(this.projected).project(this.camera);
+        if (this.projected.z >= 0 && this.projected.z <= 1) {
+          qbX = (this.projected.x * 0.5 + 0.5) * innerWidth;
+          qbY = (-this.projected.y * 0.5 + 0.5) * innerHeight;
+        }
+      }
+      const tx = x - qbX;
+      const ty = y - qbY;
+      const tLen = Math.hypot(tx, ty);
+      let bestId: number | undefined;
+      let bestScore = Infinity;
+      for (const m of eligible) {
+        const dist = Math.hypot(x - m.x, y - m.y);
+        let align = 0;
+        if (tLen > 24) {
+          const rx = m.x - qbX;
+          const ry = m.y - qbY;
+          const rLen = Math.hypot(rx, ry);
+          if (rLen > 12) align = (tx * rx + ty * ry) / (tLen * rLen);
+        }
+        if (dist <= 260 || align >= 0.72) {
+          const score = dist - align * 170;
+          if (score < bestScore) {
+            bestScore = score;
+            bestId = m.id;
+          }
+        }
+      }
+      return bestId;
+    };
+
     this.input.onPressStart = (x, y) => {
       if (!this.match || this.hud.paused || this.portrait) return;
-      for (const m of this.markers) {
-        if (m.visible && Math.hypot(x - m.x, y - m.y) < 28 && !this.input.forbidden(m.x, m.y)) {
-          if (this.match.possession === 'home' && m.eligible) {
-            this.charging = { id: m.id, startMs: performance.now() };
-          }
-          break;
+      if (this.match.possession === 'home') {
+        const targetId = findPassTargetAt(x, y);
+        if (targetId !== undefined) {
+          this.charging = { id: targetId, startMs: performance.now() };
         }
       }
     };
@@ -802,13 +850,26 @@ export class MatchGame {
         this.match.requestPass(chargeTarget.id, false, chargeFromHoldMs(holdMs));
         return;
       }
-      for (const m of this.markers)
-        if (m.visible && Math.hypot(x - m.x, y - m.y) < 25 && !this.input.forbidden(m.x, m.y)) {
-          if (this.match.possession === 'home') {
-            if (m.eligible) this.match.requestPass(m.id, false, chargeFromHoldMs(holdMs));
-          } else this.match.select(m.id);
-          break;
+      if (this.match.possession === 'home') {
+        const targetId = findPassTargetAt(x, y);
+        if (targetId !== undefined) {
+          this.match.requestPass(targetId, false, chargeFromHoldMs(holdMs));
         }
+        return;
+      }
+      // On defense, generous 56px tap radius to switch defenders
+      let bestDef: Marker | undefined;
+      let bestDist = 56;
+      for (const m of this.markers) {
+        if (m.visible && !this.input.forbidden(m.x, m.y)) {
+          const d = Math.hypot(x - m.x, y - m.y);
+          if (d < bestDist) {
+            bestDist = d;
+            bestDef = m;
+          }
+        }
+      }
+      if (bestDef) this.match.select(bestDef.id);
     };
     this.resize();
   }
