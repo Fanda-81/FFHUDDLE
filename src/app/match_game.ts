@@ -333,10 +333,10 @@ export class MatchGame {
     });
 
     this.scene.background = new Color('#9bd6fa');
-    this.scene.fog = new Fog('#cbe9fb', 108, 230);
-    this.scene.add(new HemisphereLight(0xf0f9ff, 0x6755a0, 1.35), new AmbientLight(0xd4c7f7, 0.3));
-    const sun = new DirectionalLight(0xfff4d8, 2.55);
-    sun.position.set(-22, 34, 16);
+    this.scene.fog = new Fog('#f5d7c4', 112, 235);
+    this.scene.add(new HemisphereLight(0xfff4e0, 0x6a4e90, 1.42), new AmbientLight(0xffe4cc, 0.34));
+    const sun = new DirectionalLight(0xffe6bc, 2.68);
+    sun.position.set(-26, 29, 18);
     const shadowSize = this.perfPolicy.surroundings.shadowMapSize;
     sun.castShadow = shadowSize > 0;
     const mapRes = shadowSize >= 2048 ? 1024 : shadowSize || 512;
@@ -345,6 +345,7 @@ export class MatchGame {
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.035;
     this.street.applyPerformancePolicy(this.perfPolicy);
+    this.hud.setStreetVibe(this.street.vibeName);
     this.scene.add(sun, this.street.root, this.pylons.root, this.passTrail.root, this.tdVfx.root, this.endzoneFX.root, this.foamSplash.root, this.droppedFlagsFX.root);
     this.street.root.scale.set(FIELD.halfWidth / 10, 1, FIELD.halfLength / 16.5);
     this.applyStadium(this.stadiumId);
@@ -1399,7 +1400,9 @@ export class MatchGame {
     saveSelectedStadium(id);
     const meta = getStadiumMeta(id);
     this.scene.background = new Color(meta.skyHex);
-    this.scene.fog = new Fog(meta.horizonHex, 108, 230);
+    const warmFog = new Color(meta.horizonHex).lerp(new Color('#ffdcc2'), 0.34);
+    this.scene.fog = new Fog(warmFog, 112, 235);
+    this.street.setAtmosphere(meta.skyHex, meta.horizonHex);
     this.hud.setStadium(id);
     this.locker.setStadium(id);
     this.hud.canvas.dataset.stadium = id;

@@ -263,6 +263,7 @@ export class MatchHud {
   private autoPlayActive = false;
   private lang: UiLang = loadUiLang();
   private stadiumId: StadiumId = 'xmas';
+  private streetVibeName = '暖金街区';
 
   constructor(private container: HTMLElement) {
     container.innerHTML = `<canvas id="world" tabindex="0" aria-label="FF-HUDDLE 街头腰旗橄榄球比赛"></canvas><canvas id="markers" aria-hidden="true"></canvas>
@@ -387,6 +388,11 @@ export class MatchHud {
     this.syncLangLabels();
   }
 
+  setStreetVibe(vibeName: string): void {
+    this.streetVibeName = vibeName;
+    this.syncLangLabels();
+  }
+
   setLang(lang: UiLang): void {
     this.lang = lang;
     saveUiLang(lang);
@@ -399,7 +405,9 @@ export class MatchHud {
     const label = this.container.querySelector('#brand-stadium-label');
     if (label) {
       label.textContent =
-        this.lang === 'zh' ? `${meta.name.zh} · 切换球场 ▾` : `${meta.name.en} · MAP ▾`;
+        this.lang === 'zh'
+          ? `${meta.name.zh} · ${this.streetVibeName} ▾`
+          : `${meta.name.en} · ${this.streetVibeName} ▾`;
     }
     const pb = this.container.querySelector('#playbook-btn-label');
     if (pb) pb.textContent = this.lang === 'zh' ? '战术簿' : 'PLAYBOOK';

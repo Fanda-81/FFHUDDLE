@@ -1272,7 +1272,17 @@ export class MatchSimulation {
       return;
     }
     if (this.phase === 'ready') {
-      // Wave 2: QB lateral warm-up pacing pre-snap (no longer frozen statue!)
+      // Guarantee offense always faces defense and defense always faces offense pre-snap!
+      const d = this.direction();
+      const offYaw = d < 0 ? Math.PI : 0;
+      const defYaw = d < 0 ? 0 : Math.PI;
+      for (let i = 0; i < 10; i++) {
+        const p = this.players[i];
+        const isOff = i >= this.offenseBase && i < this.offenseBase + 5;
+        p.yaw = isOff ? offYaw : defYaw;
+        p.lastIntentYaw = p.yaw;
+      }
+      // Wave 2: QB lateral warm-up pacing pre-snap (stays facing defense!)
       const qb = this.players[this.quarterback];
       if (qb) {
         const paceTarget = this.qbHomeX + Math.sin(this.phaseClock * 2.15) * 0.44;

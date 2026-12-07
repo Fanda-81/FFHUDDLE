@@ -1,4 +1,5 @@
 import {
+  BackSide,
   BoxGeometry,
   BufferGeometry,
   CanvasTexture,
@@ -17,6 +18,7 @@ import {
   Points,
   PointsMaterial,
   RepeatWrapping,
+  ShaderMaterial,
   SphereGeometry,
   SRGBColorSpace,
   TorusGeometry,
@@ -27,9 +29,153 @@ import { batchStaticMeshes } from './static_batch';
 
 export interface StreetScene {
   root: Group;
+  vibeName: string;
   update(time: number): void;
   setFlipped(flipped: boolean): void;
+  setAtmosphere(skyHex: string, horizonHex: string): void;
   applyPerformancePolicy(policy: PerformancePolicy): void;
+}
+
+interface StreetVibe {
+  id: string;
+  name: string;
+  primary: string;
+  secondary: string;
+  accent: string;
+  glow: number;
+  tags: [string, string];
+}
+
+const STREET_VIBES: readonly StreetVibe[] = [
+  {
+    id: 'golden_block',
+    name: '暖金街区',
+    primary: '#f59e0b',
+    secondary: '#2563eb',
+    accent: '#fef08a',
+    glow: 0xffc86b,
+    tags: ['GOLDEN', 'BLOCK 5V5'],
+  },
+  {
+    id: 'neon_shibuya',
+    name: '霓虹涩谷',
+    primary: '#ec4899',
+    secondary: '#06b6d4',
+    accent: '#c4ff4d',
+    glow: 0xff8ad4,
+    tags: ['NEON', 'STREET POP'],
+  },
+  {
+    id: 'cozy_lodge',
+    name: '冬日暖炉',
+    primary: '#e11d48',
+    secondary: '#15803d',
+    accent: '#fde047',
+    glow: 0xffb36b,
+    tags: ['COZY', 'XMAS JAM'],
+  },
+  {
+    id: 'sunset_venice',
+    name: '落日滑板场',
+    primary: '#f97316',
+    secondary: '#7c3aed',
+    accent: '#38bdf8',
+    glow: 0xff9e68,
+    tags: ['SUNSET', 'HUDDLE'],
+  },
+];
+
+/** Generates a vibrant randomized spray-paint street-art graffiti mural texture. */
+function makeGraffitiMuralTexture(vibe: StreetVibe, seed: number): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  let s = seed | 1;
+  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+  // Warm urban concrete wall base
+  ctx.fillStyle = '#241b35';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Diagonal spray-paint color blocks
+  ctx.fillStyle = vibe.secondary;
+  ctx.beginPath();
+  ctx.moveTo(0, 256);
+  ctx.lineTo(180 + rnd() * 60, 0);
+  ctx.lineTo(360 + rnd() * 60, 0);
+  ctx.lineTo(240, 256);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = vibe.primary;
+  ctx.beginPath();
+  ctx.moveTo(310, 256);
+  ctx.lineTo(420, 0);
+  ctx.lineTo(512, 0);
+  ctx.lineTo(512, 256);
+  ctx.closePath();
+  ctx.fill();
+
+  // Halftone spray-paint mist dots
+  for (let i = 0; i < 160; i++) {
+    ctx.fillStyle = i % 3 === 0 ? vibe.accent : i % 3 === 1 ? '#ffffff' : vibe.primary;
+    ctx.globalAlpha = 0.22 + rnd() * 0.45;
+    ctx.beginPath();
+    ctx.arc(rnd() * 512, rnd() * 256, 2 + rnd() * 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Street lightning bolt & star stickers
+  ctx.save();
+  ctx.translate(78, 74);
+  ctx.rotate(-0.18 + rnd() * 0.2);
+  ctx.fillStyle = vibe.accent;
+  ctx.strokeStyle = '#120b22';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(10, -42);
+  ctx.lineTo(-22, 6);
+  ctx.lineTo(2, 6);
+  ctx.lineTo(-14, 48);
+  ctx.lineTo(28, -4);
+  ctx.lineTo(4, -4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Bold wildstyle graffiti tag
+  ctx.save();
+  ctx.translate(268, 128);
+  ctx.rotate(-0.07 + rnd() * 0.14);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.font = 'italic 900 76px "Arial Black", Impact, sans-serif';
+  ctx.lineWidth = 16;
+  ctx.strokeStyle = '#120b22';
+  ctx.strokeText(vibe.tags[0], 0, -18);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(vibe.tags[0], 0, -18);
+
+  ctx.font = 'italic 900 42px "Arial Black", Impact, sans-serif';
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = '#120b22';
+  ctx.strokeText(vibe.tags[1], 14, 44);
+  ctx.fillStyle = vibe.accent;
+  ctx.fillText(vibe.tags[1], 14, 44);
+  ctx.restore();
+
+  // Crisp comic border frame
+  ctx.strokeStyle = '#120b22';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(6, 6, 500, 244);
+
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
 }
 
 /**
@@ -62,8 +208,8 @@ function createCelMaterial(
         float baseLuma = max(0.08, dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)));
         float directLuma = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)) / baseLuma;
         float celBand = smoothstep(0.06, 0.14, directLuma) * 0.68 + smoothstep(0.46, 0.58, directLuma) * 0.32;
-        vec3 shadowCol = diffuseColor.rgb * vec3(0.58, 0.54, 0.88) + vec3(0.045, 0.032, 0.115);
-        vec3 sunlitCol = diffuseColor.rgb * vec3(1.07, 1.03, 0.97) + reflectedLight.directSpecular * 0.35;
+        vec3 shadowCol = diffuseColor.rgb * vec3(0.62, 0.56, 0.85) + vec3(0.055, 0.036, 0.095);
+        vec3 sunlitCol = diffuseColor.rgb * vec3(1.10, 1.04, 0.94) + reflectedLight.directSpecular * 0.42;
         outgoingLight = mix(shadowCol, sunlitCol, celBand) + totalEmissiveRadiance;
       }
       #include <opaque_fragment>
@@ -617,8 +763,54 @@ function makePosterTexture(titleTag: string): CanvasTexture {
   return tex;
 }
 
-export function buildStreet(): StreetScene {
+export function buildStreet(vibeSeed?: number): StreetScene {
   const root = new Group();
+  const seedNum = vibeSeed ?? (typeof window !== 'undefined' ? Math.floor(Math.random() * 100000) : 2026);
+  const vibe = STREET_VIBES[Math.abs(seedNum) % STREET_VIBES.length];
+  let vibeRandState = (seedNum * 1664525 + 1013904223) >>> 0;
+  const vibeRand = () => ((vibeRandState = (vibeRandState * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+  // Cozy Golden-Hour Gradient Sky Dome (1 draw call, zero shadow overhead, adapts to stadium theme!)
+  const skyUniforms = {
+    topColor: { value: new Color('#3b5bdb') },
+    midColor: { value: new Color('#9bd6fa') },
+    horizonColor: { value: new Color('#ffd6a5') },
+    sunColor: { value: new Color('#fff3c4') },
+  };
+  const skyDome = new Mesh(
+    new SphereGeometry(175, 24, 14),
+    new ShaderMaterial({
+      uniforms: skyUniforms,
+      side: BackSide,
+      depthWrite: false,
+      fog: false,
+      vertexShader: `
+        varying vec3 vWorldDir;
+        void main() {
+          vWorldDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 midColor;
+        uniform vec3 horizonColor;
+        uniform vec3 sunColor;
+        varying vec3 vWorldDir;
+        void main() {
+          float h = clamp(vWorldDir.y, 0.0, 1.0);
+          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.28, h));
+          col = mix(col, topColor, smoothstep(0.24, 0.85, h));
+          vec3 sunDir = normalize(vec3(-0.42, 0.24, -0.88));
+          float sunDot = max(0.0, dot(vWorldDir, sunDir));
+          col += sunColor * (pow(sunDot, 22.0) * 0.45 + pow(sunDot, 5.0) * 0.14);
+          gl_FragColor = vec4(col, 1.0);
+          #include <colorspace_fragment>
+        }
+      `,
+    }),
+  );
+  root.add(skyDome);
 
   // Shared cel-shaded material palette (statically batched into minimal draw calls)
   const plazaTex = makePlazaTexture();
@@ -1107,20 +1299,107 @@ export function buildStreet(): StreetScene {
   addPosterTotem(-10.8, -19.6, leftPosterTex, 0.22);
   addPosterTotem(10.8, -19.6, rightPosterTex, -0.22);
 
-  // 9. Warm Festive String Lights Across North Plaza
-  const bulbs = new InstancedMesh(new SphereGeometry(0.14, 7, 5), new MeshBasicMaterial({ color: 0xfff3a8 }), 64);
+  // 9. Cozy Warm Edison String Lights Across North Plaza & Both Sidelines (1 InstancedMesh draw call!)
+  const bulbMat = new MeshBasicMaterial({ color: 0xffe9a6 });
+  const bulbs = new InstancedMesh(new SphereGeometry(0.15, 7, 5), bulbMat, 128);
   const temp = new Object3D();
+  let bulbIdx = 0;
   for (let i = 0; i < 64; i++) {
     const t = i / 63;
     const x = -18 + t * 36;
     const sag = Math.sin(t * Math.PI * 2) * 0.55;
     temp.position.set(x, 6.2 - Math.abs(sag), -18.2);
+    temp.scale.setScalar(1.0 + (i % 3 === 0 ? 0.22 : 0));
     temp.updateMatrix();
-    bulbs.setMatrixAt(i, temp.matrix);
+    bulbs.setMatrixAt(bulbIdx++, temp.matrix);
   }
-  root.add(bulbs);
+  // East & West sideline warm glowing overhead festoon canopies!
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 32; i++) {
+      const t = i / 31;
+      const z = -10.2 + t * 19.8;
+      const sag = Math.sin(t * Math.PI * 3) * 0.42;
+      temp.position.set(side * 16.9, 4.35 - Math.abs(sag), z);
+      temp.scale.setScalar(0.95 + (i % 2) * 0.18);
+      temp.updateMatrix();
+      bulbs.setMatrixAt(bulbIdx++, temp.matrix);
+    }
+  }
+  decorGroup.add(bulbs);
   for (const px of [-18, 0, 18]) {
     box(px, 3.1, -18.2, 0.16, 6.2, 0.16, ink, true, false);
+  }
+
+  // 9B. Randomized Street-Art Murals, Cozy Fire-Pit Warmers, Retro Boombox & Pennant Garlands (batched in decorGroup!)
+  const vibePrimaryMat = createCelMaterial(new Color(vibe.primary).getHex());
+  const vibeSecondaryMat = createCelMaterial(new Color(vibe.secondary).getHex());
+  const vibeAccentMat = createCelMaterial(new Color(vibe.accent).getHex(), { emissive: vibe.glow, emissiveIntensity: 0.22 });
+  const muralTexL = makeGraffitiMuralTexture(vibe, seedNum + 17);
+  const muralTexR = makeGraffitiMuralTexture(vibe, seedNum + 91);
+
+  for (const side of [-1, 1]) {
+    // Courtside Street-Art Graffiti Mural Boards behind bleachers
+    const muralFrame = new Mesh(new BoxGeometry(0.32, 3.3, 6.8), ink);
+    muralFrame.position.set(side * 19.1, 1.85, -13.6);
+    muralFrame.castShadow = true;
+    decorGroup.add(muralFrame);
+    const muralFace = new Mesh(
+      new PlaneGeometry(6.3, 2.9),
+      new MeshBasicMaterial({ map: side < 0 ? muralTexL : muralTexR, side: DoubleSide }),
+    );
+    muralFace.position.set(side * 18.9, 1.85, -13.6);
+    muralFace.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+    decorGroup.add(muralFace);
+
+    // Cozy Glowing Winter Street Fire-Pit Braziers at bleacher corners!
+    for (const fz of [-14.2, 13.4]) {
+      const bowl = new Mesh(new CylinderGeometry(0.68, 0.42, 0.55, 10), ink);
+      bowl.position.set(side * 13.8, 0.32, fz);
+      bowl.castShadow = true;
+      decorGroup.add(bowl);
+      const ember = new Mesh(
+        new SphereGeometry(0.46, 8, 6),
+        new MeshBasicMaterial({ color: 0xff9f38 }),
+      );
+      ember.position.set(side * 13.8, 0.56, fz);
+      ember.scale.set(1.0, 0.55, 1.0);
+      decorGroup.add(ember);
+    }
+
+    // Festive Randomized Street Pennants along sideline light cables (alternating vibe colors)
+    for (let p = 0; p < 10; p++) {
+      const pz = -9.4 + p * 2.02;
+      const flag = new Mesh(
+        new ConeGeometry(0.24, 0.52, 3),
+        p % 3 === 0 ? vibePrimaryMat : p % 3 === 1 ? vibeSecondaryMat : vibeAccentMat,
+      );
+      flag.position.set(side * 16.9, 3.92, pz);
+      flag.rotation.x = Math.PI;
+      decorGroup.add(flag);
+    }
+  }
+
+  // Trendy Retro Street Boombox Stack + Leaning Skateboard Decks (randomized side!)
+  const boomSide = vibeRand() > 0.5 ? 1 : -1;
+  const bx = boomSide * 14.3;
+  const bz = -16.8 + (vibeRand() - 0.5) * 1.4;
+  box(bx, 0.65, bz, 2.1, 1.15, 0.85, ink, true, true);
+  box(bx, 0.65, bz + 0.04, 1.9, 0.95, 0.82, vibeSecondaryMat, false, true);
+  for (const wx of [-0.55, 0.55]) {
+    const woofer = new Mesh(new CylinderGeometry(0.34, 0.34, 0.14, 14), vibeAccentMat);
+    woofer.rotation.x = Math.PI / 2;
+    woofer.position.set(bx + wx, 0.65, bz + 0.44);
+    decorGroup.add(woofer);
+  }
+  // Leaning colorful street skateboards next to bleachers
+  for (let sk = 0; sk < 3; sk++) {
+    const deck = new Mesh(
+      new BoxGeometry(0.26, 0.92, 0.06),
+      sk % 2 === 0 ? vibePrimaryMat : vibeAccentMat,
+    );
+    deck.position.set(-boomSide * 13.1, 0.48, -11.4 + sk * 0.72);
+    deck.rotation.set(0.18, boomSide * 0.4, (sk - 1) * 0.14);
+    decorGroup.add(deck);
   }
 
   // Batch surroundings geometry independently so mobile tiers can cull surroundings while preserving core field!
@@ -1270,11 +1549,20 @@ export function buildStreet(): StreetScene {
 
   return {
     root,
+    vibeName: vibe.name,
     setFlipped(flipped: boolean) {
       if (flipped === fieldFlipped) return;
       fieldFlipped = flipped;
       fieldMat.map = flipped ? fieldTexFlipped : fieldTexNormal;
       fieldMat.needsUpdate = true;
+    },
+    setAtmosphere(skyHex: string, horizonHex: string) {
+      const top = new Color(skyHex).multiplyScalar(0.72);
+      const mid = new Color(skyHex).lerp(new Color('#ffb88c'), 0.22);
+      const hor = new Color(horizonHex).lerp(new Color('#ffd9a8'), 0.42);
+      skyUniforms.topColor.value.copy(top);
+      skyUniforms.midColor.value.copy(mid);
+      skyUniforms.horizonColor.value.copy(hor);
     },
     applyPerformancePolicy(policy: PerformancePolicy) {
       const showDecor = policy.surroundings.decorations;
@@ -1290,6 +1578,8 @@ export function buildStreet(): StreetScene {
     },
     update(time: number) {
       tapeTex.offset.x = time * 0.065;
+      // Subtle warm Edison fairy-bulb breathing twinkle
+      bulbMat.color.setHSL(0.11, 0.85, 0.78 + Math.sin(time * 2.6) * 0.06);
       if (globeAnimGroup.visible) {
         snowGlobeRotor.rotation.y = time * 0.52;
         innerSnow.rotation.y = -time * 0.85;

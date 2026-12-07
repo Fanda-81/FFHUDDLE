@@ -858,7 +858,7 @@ export class ActorView {
     this.cloth.prepare();
     this.model.position.set(0, 0, 0);
     this.root.position.set(0, 0, 0);
-    this.root.rotation.y = 0;
+    this.root.rotation.set(0, 0, 0);
     this.mixer.update(dt);
     this.root.updateMatrixWorld(true);
     let lowest = Infinity;
@@ -869,7 +869,7 @@ export class ActorView {
         lowest = Math.min(lowest, this.supportPoint.y);
       }
     this.model.position.y = Number.isFinite(lowest) ? Math.max(0, -lowest) : 0;
-    this.root.rotation.y = yaw;
+    this.root.rotation.set(0, yaw, 0);
     this.root.updateMatrixWorld(true);
     this.cloth.step(dt);
     this.flags.step(dt);
@@ -938,7 +938,7 @@ export class ActorView {
     this.cloth.prepare();
     this.model.position.set(0, 0, 0);
     this.root.position.set(0, 0, 0);
-    this.root.rotation.y = 0;
+    this.root.rotation.set(0, 0, 0);
     this.mixer.update(dt);
     this.applyProceduralRig(p, dt);
     this.root.updateMatrixWorld(true);
@@ -954,7 +954,7 @@ export class ActorView {
       }
     this.model.position.y = Number.isFinite(lowest) ? Math.max(0, 0.048 - lowest) : 0;
     this.root.position.set(x, 0, z);
-    this.root.rotation.y = yaw;
+    this.root.rotation.set(0, yaw, 0);
     this.root.updateMatrixWorld(true);
     this.cloth.step(dt);
     this.flags.step(dt);
