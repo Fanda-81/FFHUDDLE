@@ -1,0 +1,656 @@
+{
+  "date": "2026-12-07",
+  "policy": "one_shared_action_set_for_all_genders",
+  "runtimeUniqueNames": 30,
+  "loadedModelClipInstances": 59,
+  "timelineSamples": 10167,
+  "overlaysTested": 4,
+  "statusCounts": {
+    "basic_pose_usable": 13,
+    "needs_correction": 13,
+    "shared_library_failed": 4
+  },
+  "review": [
+    {
+      "clip": "back_turn",
+      "status": "basic_pose_usable",
+      "finding": "后撤转追可用；身体拥有yaw。",
+      "evidence": "back_turn.png"
+    },
+    {
+      "clip": "backpedal",
+      "status": "needs_correction",
+      "finding": "持续脚底离地约0.17–0.20m，需修接地/根位移。",
+      "evidence": "backpedal.png"
+    },
+    {
+      "clip": "catch",
+      "status": "needs_correction",
+      "finding": "0.133s触球时手锚点约1.85–1.89m，与胸口球路1.22m不匹配；奔跑分层伸手幅度需修。",
+      "evidence": "catch.png"
+    },
+    {
+      "clip": "cb_stance",
+      "status": "needs_correction",
+      "finding": "脚底约0.075–0.087m，高于普通约0.048m基准，需统一接地。",
+      "evidence": "cb_stance.png"
+    },
+    {
+      "clip": "celebrate",
+      "status": "basic_pose_usable",
+      "finding": "17.53秒庆祝可播放，不是泡沫池入池动作。",
+      "evidence": "celebrate.png"
+    },
+    {
+      "clip": "cut_left",
+      "status": "basic_pose_usable",
+      "finding": "变向可用；事件仍为估算。",
+      "evidence": "cut_left.png"
+    },
+    {
+      "clip": "cut_right",
+      "status": "basic_pose_usable",
+      "finding": "变向可用；事件仍为估算。",
+      "evidence": "cut_right.png"
+    },
+    {
+      "clip": "dive",
+      "status": "needs_correction",
+      "finding": "全身悬空约0.29–0.49m；源0.633s触旗，规则0.38s；收尾坐/仰姿不能硬接俯撑起身。",
+      "evidence": "dive.png"
+    },
+    {
+      "clip": "duck",
+      "status": "basic_pose_usable",
+      "finding": "屈膝/步伐可见，保留作者举球意图。",
+      "evidence": "duck.png"
+    },
+    {
+      "clip": "flag",
+      "status": "needs_correction",
+      "finding": "全身播放悬空约0.35–0.40m；规则0.30s触旗，源1.00s/1.95x约0.513s；奔跑层伸手不足。",
+      "evidence": "flag.png"
+    },
+    {
+      "clip": "hop_right",
+      "status": "basic_pose_usable",
+      "finding": "右跳步可用。",
+      "evidence": "hop_right.png"
+    },
+    {
+      "clip": "idle",
+      "status": "basic_pose_usable",
+      "finding": "站姿可播放；不是QB持球观察。",
+      "evidence": "idle.png"
+    },
+    {
+      "clip": "jog",
+      "status": "basic_pose_usable",
+      "finding": "慢跑姿态可用；步频还需实际位移核对。",
+      "evidence": "jog.png"
+    },
+    {
+      "clip": "juke",
+      "status": "basic_pose_usable",
+      "finding": "跳步可用，非360旋转。",
+      "evidence": "juke.png"
+    },
+    {
+      "clip": "jump_catch",
+      "status": "needs_correction",
+      "finding": "高举手存在，但双脚最低点近乎固定约0.048–0.053m；需恢复真实起跳/腾空/落地轨迹。",
+      "evidence": "jump_catch.png"
+    },
+    {
+      "clip": "lob_pass",
+      "status": "needs_correction",
+      "finding": "高抛可播放；估算0.752s源事件与规则0.44s/1.9x未统一；核对踏步位移。",
+      "evidence": "lob_pass.png"
+    },
+    {
+      "clip": "low_catch",
+      "status": "needs_correction",
+      "finding": "估算触球0.587s手锚点约1.26–1.30m，与低球0.62m不匹配；全身播放约0.25m悬空；奔跑层未包含完整下蹲。",
+      "evidence": "low_catch.png"
+    },
+    {
+      "clip": "one_hand",
+      "status": "needs_correction",
+      "finding": "全身版高举存在，奔跑层举手明显不足；事件是55%估算，且当前选择可能用于胸球。",
+      "evidence": "one_hand.png"
+    },
+    {
+      "clip": "pass",
+      "status": "needs_correction",
+      "finding": "源1.033s出手与规则0.72s/固定1.9x不一致；动画约0.614s结束而规则尚未放球。",
+      "evidence": "pass.png"
+    },
+    {
+      "clip": "quick_pass",
+      "status": "needs_correction",
+      "finding": "侧抛可播放；估算0.825s源事件与规则0.4s/1.9x未统一。",
+      "evidence": "quick_pass.png"
+    },
+    {
+      "clip": "recover",
+      "status": "needs_correction",
+      "finding": "单段能起身，但起始为俯撑/跪撑，不能覆盖dive末尾坐/仰姿或所有方向摔倒。",
+      "evidence": "recover.png"
+    },
+    {
+      "clip": "reveal_1",
+      "status": "shared_library_failed",
+      "finding": "同名不同来源/时长：男7.467s、女4.433s。",
+      "evidence": "reveal_1.png"
+    },
+    {
+      "clip": "reveal_2",
+      "status": "shared_library_failed",
+      "finding": "同名不同来源/时长：男8.867s、女4.467s。",
+      "evidence": "reveal_2.png"
+    },
+    {
+      "clip": "reveal_3",
+      "status": "shared_library_failed",
+      "finding": "同名不同来源/时长：男5.833s、女6.333s。",
+      "evidence": "reveal_3.png"
+    },
+    {
+      "clip": "run",
+      "status": "basic_pose_usable",
+      "finding": "跑步姿态可用；不能代替持球跑。",
+      "evidence": "run.png"
+    },
+    {
+      "clip": "snap",
+      "status": "needs_correction",
+      "finding": "脚底约0.145–0.185m；还需与QB接开球/出手事件配对。",
+      "evidence": "snap.png"
+    },
+    {
+      "clip": "spin_left",
+      "status": "basic_pose_usable",
+      "finding": "转髋可用，非360旋转。",
+      "evidence": "spin_left.png"
+    },
+    {
+      "clip": "spin_right",
+      "status": "basic_pose_usable",
+      "finding": "转髋可用，非360旋转。",
+      "evidence": "spin_right.png"
+    },
+    {
+      "clip": "wr_stance",
+      "status": "basic_pose_usable",
+      "finding": "姿态可用；另一侧原动作未导入。",
+      "evidence": "wr_stance.png"
+    },
+    {
+      "clip": "reveal_4",
+      "status": "shared_library_failed",
+      "finding": "仅女模型5.0s，男模型缺失；不在统一manifest。",
+      "evidence": "reveal_4.png"
+    }
+  ],
+  "existingToIntegrate": [
+    {
+      "sourceId": "FB_08d1874c40",
+      "label": "接球控制脚步倒地（1帧接球）",
+      "role": "catch",
+      "sourceSha256": "7b55c5cabee4b17454c2142513b2cfa55b92ce264730b2afb80e0caf2eeda021",
+      "selectedTake": 24,
+      "length": 1.66666666666667,
+      "rootPolicy": "travel",
+      "eventFrame": 1,
+      "eventEstimated": false,
+      "godotResource": "res://assets/models/anims/football_set/FB_08d1874c40.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_1fc97f6a3c",
+      "label": "接低球2",
+      "role": "catch",
+      "sourceSha256": "bb50b40b3ac6c03515e8802657e4fb8fa4d17d20e6420fdc8f59db05528427f5",
+      "selectedTake": 21,
+      "length": 1.46666666664502,
+      "rootPolicy": "travel",
+      "eventFrame": 0,
+      "eventEstimated": true,
+      "godotResource": "res://assets/models/anims/football_set/FB_1fc97f6a3c.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_30dd9eb407",
+      "label": "后撤步转身追击2",
+      "role": "backpedal",
+      "sourceSha256": "ef233d2767ce60d4bf5cb766751e8255627b785d06dfaaa20efaed56933ac3c3",
+      "selectedTake": 18,
+      "length": 1.86666666666667,
+      "rootPolicy": "travel",
+      "eventFrame": 0,
+      "eventEstimated": true,
+      "godotResource": "res://assets/models/anims/football_set/FB_30dd9eb407.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_523efcb621",
+      "label": "向右传中球（25帧出手）",
+      "role": "pass",
+      "sourceSha256": "cd0b90d0dbdd6f81d4bf789414b87402de843680ba6dd31779fe93dc50971878",
+      "selectedTake": 31,
+      "length": 1.13333333333333,
+      "rootPolicy": "travel",
+      "eventFrame": 25,
+      "eventEstimated": false,
+      "godotResource": "res://assets/models/anims/football_set/FB_523efcb621.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_65b60a9a88",
+      "label": "外接手开球前姿势 QB在左",
+      "role": "stance",
+      "sourceSha256": "22bc325ed3151d1910c6660881b42a8bf637c173784ff9efe809142eefff6cac",
+      "selectedTake": 28,
+      "length": 1.33333333333333,
+      "rootPolicy": "stationary",
+      "eventFrame": 0,
+      "eventEstimated": true,
+      "godotResource": "res://assets/models/anims/football_set/FB_65b60a9a88.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_780c48fb34",
+      "label": "QB呼叫motion",
+      "role": "stance",
+      "sourceSha256": "416ed0c3373f420838a1cb7863225f555edf2f919eac4c401f7eaa7c81f2ec2b",
+      "selectedTake": 19,
+      "length": 2.33333333333333,
+      "rootPolicy": "stationary",
+      "eventFrame": 0,
+      "eventEstimated": true,
+      "godotResource": "res://assets/models/anims/football_set/FB_780c48fb34.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_858c245eec",
+      "label": "接高球（39帧接球）",
+      "role": "catch",
+      "sourceSha256": "4757e3208519dc576fc92570c8c936dc0b72311a8a424d04c6fdc2b2901edf51",
+      "selectedTake": 31,
+      "length": 2.03333333333333,
+      "rootPolicy": "travel",
+      "eventFrame": 39,
+      "eventEstimated": false,
+      "godotResource": "res://assets/models/anims/football_set/FB_858c245eec.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_8b9b03dfa0",
+      "label": "鸭子步2",
+      "role": "evade",
+      "sourceSha256": "1f9ae1711186f59564642881b1808c1eb8af77f32f0f6a26bd97321bf05332c2",
+      "selectedTake": 1,
+      "length": 1.96666666666667,
+      "rootPolicy": "travel",
+      "eventFrame": 0,
+      "eventEstimated": true,
+      "godotResource": "res://assets/models/anims/football_set/FB_8b9b03dfa0.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_8d395916ea",
+      "label": "向左90度变向接球（最后一帧接球）",
+      "role": "catch",
+      "sourceSha256": "3e7750219181b969a054c9599afd98b2b4fbbffdb284d49172dd26728d753b51",
+      "selectedTake": 5,
+      "length": 1.76666666666667,
+      "rootPolicy": "travel",
+      "eventFrame": 54,
+      "eventEstimated": false,
+      "godotResource": "res://assets/models/anims/football_set/FB_8d395916ea.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_8ec8bae549",
+      "label": "边线接球控制",
+      "role": "catch",
+      "sourceSha256": "e5bd689a3caaa8463e41ef03604ce66fa8e5b6ba41312d0740caace029a04bec",
+      "selectedTake": 10,
+      "length": 1.76666666666667,
+      "rootPolicy": "travel",
+      "eventFrame": 0,
+      "eventEstimated": true,
+      "godotResource": "res://assets/models/anims/football_set/FB_8ec8bae549.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_924e0b904c",
+      "label": "QB3步后撤2",
+      "role": "backpedal",
+      "sourceSha256": "4ec294bc99b11d59105e9b08724ca2086f786b9aca6449062324d9699013df5e",
+      "selectedTake": 8,
+      "length": 1.63333333333333,
+      "rootPolicy": "travel",
+      "eventFrame": 0,
+      "eventEstimated": true,
+      "godotResource": "res://assets/models/anims/football_set/FB_924e0b904c.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_9915edcb18",
+      "label": "向右90度变向接球（最后一帧接球）",
+      "role": "catch",
+      "sourceSha256": "9f29c1a3d93d0170358730a4b42c610249374f02de75b89e413a91d8e0e593e5",
+      "selectedTake": 4,
+      "length": 1.66666666666667,
+      "rootPolicy": "travel",
+      "eventFrame": 51,
+      "eventEstimated": false,
+      "godotResource": "res://assets/models/anims/football_set/FB_9915edcb18.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_a0f568e6b4",
+      "label": "空位接高球（21帧接球）",
+      "role": "catch",
+      "sourceSha256": "02dd18639ae415cd465de388de7c6bfeb4b491bdf847a5edd0c5c4b104f3a3eb",
+      "selectedTake": 22,
+      "length": 1.86666666666667,
+      "rootPolicy": "travel",
+      "eventFrame": 21,
+      "eventEstimated": false,
+      "godotResource": "res://assets/models/anims/football_set/FB_a0f568e6b4.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_ccd85c47bb",
+      "label": "传高球2",
+      "role": "pass",
+      "sourceSha256": "4c44987f5c4aab4f713c2f9e7532e84faefb3902dcaf59440c4408958e55ece7",
+      "selectedTake": 12,
+      "length": 1.33333333333333,
+      "rootPolicy": "travel",
+      "eventFrame": 0,
+      "eventEstimated": true,
+      "godotResource": "res://assets/models/anims/football_set/FB_ccd85c47bb.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_d50c33de3e",
+      "label": "QB拍手开球（25帧接球）",
+      "role": "catch",
+      "sourceSha256": "ba2edfa3e472ff8d74e171b5f2d1462f57a87993876ffdcf3578918f682a391e",
+      "selectedTake": 26,
+      "length": 2.43333333331168,
+      "rootPolicy": "travel",
+      "eventFrame": 25,
+      "eventEstimated": false,
+      "godotResource": "res://assets/models/anims/football_set/FB_d50c33de3e.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_e30bf01403",
+      "label": "开球前QB指出冲传",
+      "role": "stance",
+      "sourceSha256": "da2dce4e3667f2ad8fe6d873fe441cede444bbcb5285b46b5dfcc2d4f8f2f27a",
+      "selectedTake": 35,
+      "length": 3.26666666666667,
+      "rootPolicy": "stationary",
+      "eventFrame": 0,
+      "eventEstimated": true,
+      "godotResource": "res://assets/models/anims/football_set/FB_e30bf01403.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "FB_f5620f4b24",
+      "label": "向左传中球（16帧出手）",
+      "role": "pass",
+      "sourceSha256": "5c593a715a24dea06b7046ee1f0650170cfe6544568b8eb05bd24cb728fef170",
+      "selectedTake": 32,
+      "length": 0.766666666666667,
+      "rootPolicy": "travel",
+      "eventFrame": 16,
+      "eventEstimated": false,
+      "godotResource": "res://assets/models/anims/football_set/FB_f5620f4b24.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "status": "needs_shared_export",
+      "category": "football_source"
+    },
+    {
+      "sourceId": "BlueHuddle2",
+      "godotResource": "res://assets/models/anims/BlueHuddle2.glb",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "BlueHuddle3",
+      "godotResource": "res://assets/models/anims/BlueHuddle3.glb",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "BlueRB",
+      "godotResource": "res://assets/models/anims/BlueRB.glb",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "BlueRB2",
+      "godotResource": "res://assets/models/anims/BlueRB2.glb",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "BlueCarry",
+      "godotResource": "res://assets/models/anims/BlueCarry.glb",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "BlueBlitz",
+      "godotResource": "res://assets/models/anims/BlueBlitz.glb",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "BlueFake",
+      "godotResource": "res://assets/models/anims/BlueFake.glb",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "BlueJumpMiss",
+      "godotResource": "res://assets/models/anims/BlueJumpMiss.glb",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "FlatDiveLeft",
+      "godotResource": "res://assets/models/anims/FlatDiveLeft.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "FlatDiveRight",
+      "godotResource": "res://assets/models/anims/FlatDiveRight.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "Celebration02",
+      "godotResource": "res://assets/models/anims/Celebration02.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "Celebration03",
+      "godotResource": "res://assets/models/anims/Celebration03.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "Celebration04",
+      "godotResource": "res://assets/models/anims/Celebration04.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "Celebration05",
+      "godotResource": "res://assets/models/anims/Celebration05.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "Celebration06",
+      "godotResource": "res://assets/models/anims/Celebration06.scn",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    },
+    {
+      "sourceId": "sitting_idle",
+      "godotResource": "res://assets/models/anims/SittingIdle.fbx",
+      "resourcePresent": true,
+      "webClip": null,
+      "category": "other_lab_source"
+    }
+  ],
+  "newOrReplacementSets": [
+    {
+      "priority": "P0",
+      "set": "四向摔倒与落地反应",
+      "clips": "fall_front / fall_back / fall_left / fall_right",
+      "requirements": "用户后续新素材；原左右飞身和接球倒地已有，不要重复制作。"
+    },
+    {
+      "priority": "P0",
+      "set": "按落地姿态起身",
+      "clips": "recover_prone / recover_supine / recover_left / recover_right / recover_crawl_kneel",
+      "requirements": "俯卧撑起、仰卧翻侧、左右侧卧、短爬行/单膝；真实落点起身，完整播完才解锁。"
+    },
+    {
+      "priority": "P0",
+      "set": "接稳球后收球跑出",
+      "clips": "catch_secure_tuck / catch_to_carry_run",
+      "requirements": "普通/低/高接后的收球夹持；不能让球瞬移到固定世界点。"
+    },
+    {
+      "priority": "P0",
+      "set": "交递配对",
+      "clips": "handoff_give / handoff_receive",
+      "requirements": "双方匹配交球帧和手位；现有RB逻辑不等于有动作。"
+    },
+    {
+      "priority": "P0",
+      "set": "泡沫池庆祝",
+      "clips": "foam_jump_windup / foam_jump_air / foam_enter_react",
+      "requirements": "可提供连续片段，标离地/入池帧；世界位移只驱动一次。"
+    },
+    {
+      "priority": "P1",
+      "set": "抄截收球转身回攻",
+      "clips": "intercept_secure_turn",
+      "requirements": "不同于普通接球，有控球时刻和转身出口。"
+    },
+    {
+      "priority": "P1",
+      "set": "被拔旗者反应",
+      "clips": "deflag_decelerate",
+      "requirements": "持球人减速反应，不是拔旗攻击，也不应每次强制摔倒。"
+    },
+    {
+      "priority": "P1",
+      "set": "爆发启动与直线急停",
+      "clips": "start_no_ball / start_carry / brake_stop",
+      "requirements": "首步蹬地和压髋制动，步频与实际位移一致。"
+    },
+    {
+      "priority": "P1",
+      "set": "45度切入与蹬地出口",
+      "clips": "cut_45_left / cut_45_right / plant_accelerate",
+      "requirements": "已有90度动作先接入，补中间角度与再加速。"
+    },
+    {
+      "priority": "P1",
+      "set": "QB持球观察与侧移",
+      "clips": "qb_hold_scan / qb_shuffle_left / qb_shuffle_right",
+      "requirements": "已有后撤/拍手/指挥先接入，不能代替持球观察。"
+    },
+    {
+      "priority": "P2",
+      "set": "漏接与其他持球动作",
+      "clips": "catch_drop_react / qb_slide / extend_ball / place_ball",
+      "requirements": "按玩法开放；已有BlueJumpMiss先接入。"
+    },
+    {
+      "priority": "P2",
+      "set": "完整360过人",
+      "clips": "spin_360",
+      "requirements": "若开放完整圆周手势再提供；当前spin是转髋。"
+    }
+  ],
+  "scope": "Production ActorView, actual GLB/skin, continuous 60Hz checks and human review of front/side start/contact/end images. Not a claim every frame was manually watched; not live collision or mobile acceptance."
+}
