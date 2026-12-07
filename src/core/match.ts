@@ -19,6 +19,7 @@ import {
   type RouteCut,
 } from './playbook';
 import { computeReceiverOpenness, solvePassTrajectory, sweptFlagContact } from './passing';
+import { canReceiveBall, prepareReceptionClock, receivingLateral, receptionContact, rollCatchHeight, selectReception } from '../logic/receiving';
 import {
   canForwardPass,
   constrainQbRun,
@@ -107,6 +108,7 @@ export interface MatchPlayer extends PlayerState {
   duckClock: number;
   recovery: number;
   recoveryChaseUntil: number;
+  receiving?: { serial: number; contact: number; rate: number };
   attempt?: Attempt;
 }
 
@@ -352,6 +354,7 @@ export class MatchSimulation {
       p.duck = false;
       p.duckClock = 0;
       p.recovery = 0;
+      p.receiving = undefined;
       p.recoveryChase = false;
       p.recoveryChaseUntil = -1;
       p.defenseBackpedal = false;
@@ -544,16 +547,17 @@ export class MatchSimulation {
       x: clamp(planned.target.x, -FIELD.halfWidth + 0.4, FIELD.halfWidth - 0.4),
       z: clamp(planned.target.z, -FIELD.halfLength + 0.5, FIELD.halfLength - 0.5),
     };
+    const catchHeight = rollCatchHeight(solved.high, () => this.random());
     this.flight = {
       from: { x: start.x, y: 1.48, z: start.z },
-      to: { x: finalTarget.x, y: solved.high ? 1.55 : 1.22, z: finalTarget.z },
+      to: { x: finalTarget.x, y: catchHeight, z: finalTarget.z },
       elapsed: 0,
       duration: solved.duration,
       arcHeight: solved.arcHeight,
       high: solved.high,
       charge: solved.charge,
       target: pending.target,
-      catchKind: this.catchKind(r, solved.high, solved.charge >= 0.55),
+      catchKind: this.receptionKind(r, { x: finalTarget.x, y: catchHeight, z: finalTarget.z }),
       anticipated: false,
       tested: new Set(),
     };
@@ -793,18 +797,40 @@ export class MatchSimulation {
     }
   }
 
-  private catchKind(p: MatchPlayer, high = false, bullet = false): MotionKind {
-    const tier = STARS[p.stars - 1],
-      roll = this.random();
-    if (high && roll < 0.45 + tier.fancy) return 'jump_catch';
-    if (bullet && this.specs.has('low_catch') && roll < 0.45) return 'low_catch';
-    return roll < tier.fancy ? 'jump_catch' : roll < tier.fancy + tier.oneHand ? 'one_hand' : 'catch';
+  private receptionKind(p: MatchPlayer, ball: { x: number; y: number; z: number }): MotionKind {
+    return selectReception({
+      height: ball.y,
+      lateral: receivingLateral(p.position, p.yaw, ball),
+      edgeDistance: FIELD.halfWidth - Math.abs(ball.x),
+    }, this.specs).kind;
+  }
+
+  private syncReception(p: MatchPlayer, kind: MotionKind, remaining: number): void {
+    const contact = receptionContact(this.specs.get(kind)!);
+    if (p.visual?.kind !== kind || !p.receiving || p.receiving.serial !== p.visual.serial) {
+      this.visual(p, kind);
+      if (!p.visual) return;
+      const clock = prepareReceptionClock({ kind, contactSeconds: contact.seconds, estimated: contact.estimated }, remaining);
+      p.receiving = { serial: p.visual.serial, contact: contact.seconds, rate: clock.rate };
+    }
+    if (p.visual && p.receiving) {
+      p.visual.elapsed = Math.max(0, contact.seconds - Math.max(0, remaining) * p.receiving.rate);
+      p.visual.rate = remaining > 0 ? p.receiving.rate : 1;
+    }
+  }
+
+  private receiveReach(p: MatchPlayer, kind: MotionKind): boolean {
+    return canReceiveBall({
+      player: p.position, ball: this.ball, kind,
+      available: p.recovery <= 0 && !p.action && !p.attempt,
+      halfWidth: FIELD.halfWidth, halfLength: FIELD.halfLength,
+    });
   }
 
   private catchBall(id: number, interception = false): void {
     const p = this.players[id],
-      kind: MotionKind = !interception && this.flight?.target === id ? this.flight.catchKind : this.catchKind(p, this.flight?.high);
-    if (p.visual?.kind !== kind) this.visual(p, kind);
+      kind: MotionKind = !interception && this.flight?.target === id ? this.flight.catchKind : this.receptionKind(p, this.ball);
+    this.syncReception(p, kind, 0);
     this.flight = undefined;
     this.owner = id;
     this.carrierFlags = createFlagState(p.id);
@@ -889,12 +915,14 @@ export class MatchSimulation {
       this.updateFlightDefenseAssignments();
     }
 
-    const event = this.specs.get(f.catchKind)?.event_seconds ?? 0.15;
-    if (!f.anticipated && f.duration - f.elapsed <= event + 0.04) {
+    const receiver = this.players[f.target];
+    const remaining = Math.max(0, f.duration - f.elapsed);
+    const event = receptionContact(this.specs.get(f.catchKind)!).seconds;
+    const prepareWindow = Math.min(0.58, Math.max(0.18, event / 0.75));
+    if (!receiver.action && receiver.recovery <= 0 && remaining <= prepareWindow) {
       f.anticipated = true;
-      const p = this.players[f.target];
-      this.visual(p, f.catchKind);
-      if (p.visual) p.visual.elapsed = Math.max(0, event - (f.duration - f.elapsed));
+      this.syncReception(receiver, f.catchKind, remaining);
+      receiver.lookTarget = { x: f.from.x, z: f.from.z };
     }
     const t = clamp(f.elapsed / f.duration, 0, 1);
     this.ball.x = f.from.x + (f.to.x - f.from.x) * t;
@@ -907,21 +935,23 @@ export class MatchSimulation {
       for (let i = this.defenseBase; i < this.defenseBase + 5; i++) {
         const p = this.players[i],
           distance = Math.hypot(p.position.x - this.ball.x, p.position.z - this.ball.z);
-        if (distance > 1.22 || f.tested.has(i)) continue;
+        if (distance > 1.35 || f.tested.has(i)) continue;
+        const contestKind = this.receptionKind(p, this.ball);
+        if (!this.receiveReach(p, contestKind)) continue;
         f.tested.add(i);
         const tier = STARS[p.stars - 1],
           rush = p.slot === 0,
           intercept = rush ? [0, 0, 0.006][p.stars - 1] : tier.intercept,
           breakup = rush ? [0.015, 0.12, 0.27][p.stars - 1] : tier.breakup,
           roll = this.random();
-        if (f.high && this.ball.y > 1.65) this.visual(p, 'jump_catch');
+        if (this.ball.y > 1.65) this.syncReception(p, contestKind, 0);
         if (roll < intercept) {
           this.catchBall(i, true);
           if (rush) this.message = '破坏传球后接回 · 回攻';
           return;
         }
         if (roll < intercept + breakup) {
-          this.visual(p, 'jump_catch');
+          this.syncReception(p, contestKind, 0);
           this.endPlay('破坏传球', this.los, false);
           return;
         }
@@ -929,7 +959,7 @@ export class MatchSimulation {
     }
     if (t >= 1) {
       const p = this.players[f.target];
-      if (Math.hypot(p.position.x - this.ball.x, p.position.z - this.ball.z) < 2.25) this.catchBall(f.target);
+      if (this.receiveReach(p, f.catchKind)) this.catchBall(f.target);
       else this.endPlay('传球未完成', this.los, false);
     }
   }
@@ -1264,7 +1294,7 @@ export class MatchSimulation {
         }
         if (p.visual) {
           const rate = p.visual.kind === 'recover' ? 1.0 : 1.15;
-          p.visual.elapsed += dt * rate;
+          p.visual.elapsed += dt * (p.visual.rate ?? rate);
           if (p.visual.elapsed >= (this.specs.get(p.visual.kind)?.length ?? 1)) p.visual = undefined;
         }
       }
@@ -1426,7 +1456,7 @@ export class MatchSimulation {
                   : k === 'recover'
                     ? 1.0
                     : 1.35;
-        p.visual.elapsed += dt * rate;
+        p.visual.elapsed += dt * (p.visual.rate ?? rate);
         const length = this.specs.get(k)?.length ?? 1;
         if (p.duck && k === 'duck') p.visual.elapsed = Math.min(p.visual.elapsed, length * 0.53);
         else if (p.visual.elapsed >= length) p.visual = undefined;
@@ -1511,7 +1541,7 @@ export class MatchSimulation {
     p.cooldown = tier.cooldown;
     p.evadeUntil = this.totalTime + 0.85;
     p.action = { kind: 'spin_left', elapsed: 0, startYaw: p.yaw, origin: { ...p.position }, serial: ++p.actionSerial };
-    this.visual(p, 'jump_catch');
+    p.visual = undefined;
     this.lastAction = '三星专属花式';
     this.message = '三星专属花式！';
     return true;
