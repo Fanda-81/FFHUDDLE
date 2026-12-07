@@ -18,8 +18,9 @@ import {
   RingGeometry,
   ShaderMaterial,
   SkinnedMesh,
+  SRGBColorSpace,
+  Texture,
   Vector3,
-  type Texture,
 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -38,7 +39,6 @@ import {
   createPantsNumberTexture,
   disposeAttachmentGroup,
   disposeTextureSafe,
-  FACE_PRESETS,
   GLOVE_STYLES,
   HAIR_COLORS,
   hairStylesForGender,
@@ -46,6 +46,7 @@ import {
   loadOriginalUniformImages,
   preloadSoftHeadgearAssets,
   OUTFIT_PRESETS,
+  rosterFacesForGender,
   SHOE_STYLES,
   type OriginalUniformImages,
   type PlayerGender,
@@ -629,7 +630,8 @@ export class ActorView {
     const hairOptions = hairStylesForGender(this.gender);
     const hairOpt = hairOptions[look.hairStyle % hairOptions.length] ?? hairOptions[0];
     const hairColor = HAIR_COLORS[look.hairColor % HAIR_COLORS.length] ?? HAIR_COLORS[0];
-    const faceOpt = FACE_PRESETS[(look.face ?? 0) % FACE_PRESETS.length] ?? FACE_PRESETS[0];
+    const faceOptions = rosterFacesForGender(this.gender);
+    const faceOpt = faceOptions[(look.face ?? 0) % faceOptions.length] ?? faceOptions[0];
     const headgearIdx = (look.headgear ?? 0) % HEADGEAR_STYLES.length;
     const shoeOpt = SHOE_STYLES[look.shoeStyle % SHOE_STYLES.length] ?? SHOE_STYLES[0];
     const gloveOpt = GLOVE_STYLES[look.gloveStyle % GLOVE_STYLES.length] ?? GLOVE_STYLES[0];
@@ -669,6 +671,15 @@ export class ActorView {
     const shoeTex=shoeRow!==undefined&&this.asset.uniformImages?.equipmentShoes?atlasTexture(this.asset.uniformImages.equipmentShoes,shoeRow,4):undefined;
     const gloveTex=gloveRow!==undefined&&this.asset.uniformImages?.equipmentGloves?atlasTexture(this.asset.uniformImages.equipmentGloves,gloveRow,5):undefined;
     if(shoeTex)this.dynamicTextures.push(shoeTex);if(gloveTex)this.dynamicTextures.push(gloveTex);
+    const faceImg = faceOpt.textureUrl ? this.asset.uniformImages?.rosterFaces?.[faceOpt.id] : undefined;
+    let faceTex: Texture | undefined;
+    if (faceImg) {
+      faceTex = new Texture(faceImg);
+      faceTex.flipY = false;
+      faceTex.colorSpace = SRGBColorSpace;
+      faceTex.needsUpdate = true;
+      this.dynamicTextures.push(faceTex);
+    }
 
     // 4. Apply materials across wardrobe parts without mutating face skin or losing original baked textures
     const visited = new Set<Material>();
@@ -695,7 +706,10 @@ export class ActorView {
           m.color.set(m.map?0xffffff:outfit.pants);
           m.needsUpdate = true;
         } else if (n.name === 'WD_Head' || canonicalWardrobePart(n) === 'WD_Head') {
-          if (orig) {
+          if (faceTex) {
+            m.map = faceTex;
+            m.color.set(0xffffff);
+          } else if (orig) {
             m.map = orig.map;
             m.color.set(faceOpt.toneTint);
           }
@@ -831,7 +845,15 @@ export class ActorView {
   /** Layer 2 Procedural Rig Polish (44047200 §5.3 + FF receiver_head_look.gd) */
   private applyProceduralRig(p: PlayerState, dt: number): void {
     const blend = 1 - Math.exp(-dt * PROCEDURAL_RIG.smoothRate);
-    const activeLocomotion = !p.action && p.speed > 0.4;
+    // Never twist/bank upper-body spine while playing authored QB/pass/action visuals!
+    const isQbOrPassVisual =
+      Boolean(p.visual) &&
+      (p.visual!.kind.startsWith('qb_') || p.visual!.kind.includes('pass'));
+    if (isQbOrPassVisual) {
+      this.smoothBank = 0;
+      this.smoothPitch = 0;
+    }
+    const activeLocomotion = !p.action && !p.visual && p.speed > 0.4;
 
     const targetBank = activeLocomotion
       ? clamp(-p.yawRate * p.speed * PROCEDURAL_RIG.bankGain, -PROCEDURAL_RIG.maxBankRad, PROCEDURAL_RIG.maxBankRad)

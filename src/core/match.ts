@@ -56,11 +56,11 @@ const SPEED = {
   carrier: 5.75,
 } as const;
 
-/** Probabilities & flag radii tuned for crisp, responsive flag-pull efficiency. */
+/** Probabilities & flag radii tuned for crisp, responsive flag-pull efficiency & clear skill cooldowns. */
 export const STARS = [
-  { cooldown: 1.45, dive: 0, flagRadius: 1.28, oneHand: 0, fancy: 0, intercept: 0.04, breakup: 0.16 },
-  { cooldown: 1.15, dive: 0.35, flagRadius: 1.5, oneHand: 0.14, fancy: 0, intercept: 0.1, breakup: 0.3 },
-  { cooldown: 0.78, dive: 0.72, flagRadius: 1.72, oneHand: 0.36, fancy: 0.16, intercept: 0.18, breakup: 0.42 },
+  { cooldown: 1.55, dive: 0, flagRadius: 1.32, oneHand: 0, fancy: 0, intercept: 0.04, breakup: 0.16 },
+  { cooldown: 1.25, dive: 0.35, flagRadius: 1.56, oneHand: 0.14, fancy: 0, intercept: 0.1, breakup: 0.3 },
+  { cooldown: 0.95, dive: 0.72, flagRadius: 1.85, oneHand: 0.36, fancy: 0.16, intercept: 0.18, breakup: 0.42 },
 ] as const;
 
 /** Map defense player slot indices [0..4] to FF roles so index 0 is central LB/rusher (human default on defense). */
@@ -295,7 +295,7 @@ export class MatchSimulation {
     this.rbLaneUntil = 0;
     this.rbFeintWait = 0;
     this.playSerial++;
-    this.aiPassAt = 1.65 + this.random() * 1.25;
+    this.aiPassAt = 1.05 + this.random() * 0.75;
     this.lineupController.switchPossession(this.possession);
     this.carrierFlags = createFlagState(String(off));
     this.droppedFlags = [];
@@ -522,16 +522,18 @@ export class MatchSimulation {
     const relativeAngle=Math.atan2(Math.sin(targetYaw-qb.yaw),Math.cos(targetYaw-qb.yaw));
     qb.action = undefined;
     const c = clamp(charge, 0, 1);
-    const selected=chooseQbPass(Math.hypot(target.position.x-qb.position.x,target.position.z-qb.position.z)/FIELD.yard,c,relativeAngle,this.random());
+    const rawSelected=chooseQbPass(Math.hypot(target.position.x-qb.position.x,target.position.z-qb.position.z)/FIELD.yard,c,relativeAngle,this.random());
+    // Avoid 90-degree sideways body snap before throw when target is mostly downfield
+    const selected:MotionKind=(rawSelected==='pass_left'||rawSelected==='pass_right')&&Math.abs(relativeAngle)<0.95?(c<0.5?'lob_pass':'quick_pass'):rawSelected;
     const throwClip:MotionKind=this.specs.has(selected)?selected:(c<.5?'lob_pass':'pass');
     qb.yaw=targetYaw-(this.specs.get(throwClip)?.release_yaw??0);
+    qb.yawRate=0;
     this.visual(qb, throwClip);
-    if(qb.visual)qb.visual.rate=2.2;
-    // Snappy QB release: 0.40s bullet, 0.44s quick-tap lob, 0.72s medium pass (faster than raw 1.033s clip)
+    if(qb.visual)qb.visual.rate=2.4;
     this.pendingPass = {
       target: id,
       elapsed: 0,
-      release: Math.max(.05,(this.specs.get(throwClip)?.event_seconds??.45))/2.2,
+      release: Math.max(.16,(this.specs.get(throwClip)?.event_seconds??.45)/2.4),
       charge: c,
     };
     this.message = c >= 0.6 ? '平快传球' : c <= 0.2 ? '吊高传球' : '传球';
@@ -626,7 +628,7 @@ export class MatchSimulation {
     }
     const paired = ['left_left', 'right_right', 'left_right', 'right_left'].includes(g),
       chain = paired && p.gestureWindowUntil > this.totalTime;
-    if ((p.cooldown > 0 && !chain) || this.pendingPass) return;
+    if ((p.cooldown > 0 && !chain) || (p.action && !chain) || this.pendingPass) return;
     if (paired) p.gestureWindowUntil = 0;
     else if (g === 'left' || g === 'right') p.gestureWindowUntil = this.totalTime + 0.38;
     const tier = STARS[p.stars - 1];
@@ -705,14 +707,21 @@ export class MatchSimulation {
     }
   }
 
-  private attemptFlag(id: number, g: StickGesture = 'up'): void {
+  private attemptFlag(id: number, g: StickGesture = 'up', ai = false): void {
     const p = this.players[id];
     if (p.cooldown > 0 || p.recovery > 0 || p.attempt || p.staggerTimer > 0) return;
     const tier = STARS[p.stars - 1],
       dive = this.random() < tier.dive,
       screen = this.direction('home') < 0 ? 1 : -1;
     let direction = { x: Math.sin(p.yaw), z: Math.cos(p.yaw) };
-    if (p.role !== 'rusher')
+    const carrier = this.owner !== null ? this.players[this.owner] : undefined;
+    if (ai && carrier && carrier.team !== p.team) {
+      // AI defenders aim directly at the carrier's predicted hip position
+      const leadX = carrier.position.x + carrier.velocity.x * 0.14 - p.position.x;
+      const leadZ = carrier.position.z + carrier.velocity.z * 0.14 - p.position.z;
+      const len = Math.hypot(leadX, leadZ);
+      if (len > 0.01) direction = { x: leadX / len, z: leadZ / len };
+    } else if (p.role !== 'rusher') {
       direction = g.startsWith('left')
         ? { x: -screen, z: 0 }
         : g.startsWith('right')
@@ -720,14 +729,24 @@ export class MatchSimulation {
           : g === 'down'
             ? { x: 0, z: screen }
             : { x: 0, z: -screen };
+      // Directional aim-assist: if human swipes generally toward nearby carrier, align cleanly toward carrier!
+      if (carrier && carrier.team !== p.team) {
+        const dx = carrier.position.x + carrier.velocity.x * 0.1 - p.position.x;
+        const dz = carrier.position.z + carrier.velocity.z * 0.1 - p.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.01 && dist <= 3.3 && (dx * direction.x + dz * direction.z) / dist > 0.25) {
+          direction = { x: dx / dist, z: dz / dist };
+        }
+      }
+    }
     p.yaw = Math.atan2(direction.x, direction.z);
     p.cooldown = tier.cooldown;
     if (dive) {
       p.action = { kind: 'dive', elapsed: 0, startYaw: p.yaw, origin: { ...p.position }, serial: ++p.actionSerial };
       p.visual = undefined;
     } else this.visual(p, 'flag');
-    // Snappy flag-pull contact timing for high pull efficiency (0.30s reach / 0.38s dive)
-    const contact = dive ? 0.38 : 0.3;
+    // Snappy, accurate flag-pull contact timing (0.20s reach / 0.28s dive)
+    const contact = dive ? 0.28 : 0.2;
     p.attempt = { player: id, elapsed: 0, contact, done: false, dive, direction };
   }
 
@@ -1078,12 +1097,43 @@ export class MatchSimulation {
     if (attack) {
       if (this.owner === i) {
         if (i === this.quarterback && !this.passed) {
-          // QB pocket scan & smart openness-based read
-          target = { x: Math.sin(this.playClock * 1.4) * 1.1, z: this.los - d * 2.75 };
+          // AI QB: pocket evasion away from incoming rusher + fast openness/pressure pass read + safe out-of-endzone clamp
+          let nearestDef: MatchPlayer | undefined;
+          let nearestDist = Infinity;
+          for (let k = this.defenseBase; k < this.defenseBase + 5; k++) {
+            const def = this.players[k];
+            const dist = Math.hypot(def.position.x - p.position.x, def.position.z - p.position.z);
+            if (dist < nearestDist) {
+              nearestDist = dist;
+              nearestDef = def;
+            }
+          }
+          const safePocketZ = clamp(this.los - d * 2.2, -FIELD.goal + 1.35, FIELD.goal - 1.35);
+          if (nearestDef && nearestDist < 5.4) {
+            // Evade laterally away from rusher while staying behind LOS and well outside own end zone!
+            const awayX = p.position.x >= nearestDef.position.x ? 1 : -1;
+            const evadeX = clamp(p.position.x + awayX * 3.4, -FIELD.halfWidth + 1.4, FIELD.halfWidth - 1.4);
+            const stepUpZ = clamp(this.los - d * 1.35, -FIELD.goal + 1.5, FIELD.goal - 1.5);
+            target = { x: evadeX, z: stepUpZ };
+            // Auto-dodge flag pull if rusher closes inside 2.65m
+            if (p.recovery <= 0 && nearestDist < 2.65 && p.cooldown <= 0 && !p.action && !this.pendingPass) {
+              const kind: MotionKind = awayX < 0 ? 'juke' : 'hop_right';
+              p.action = { kind, elapsed: 0, startYaw: p.yaw, origin: { ...p.position }, serial: ++p.actionSerial };
+              p.cooldown = STARS[p.stars - 1].cooldown;
+              p.evadeUntil = this.totalTime + 0.7;
+            }
+          } else {
+            target = { x: Math.sin(this.playClock * 1.4) * 1.2, z: safePocketZ };
+          }
           if (this.rbTask === 'approach') {
             // Wait up to 1.4s for RB handoff before passing
-            if (this.playClock > 1.8 && !this.pendingPass) this.rbTask = 'cancelled';
-          } else if (this.playClock > this.aiPassAt && !this.pendingPass) {
+            if (this.playClock > 1.5 && !this.pendingPass) this.rbTask = 'cancelled';
+          } else if (
+            p.recovery <= 0 &&
+            !this.pendingPass &&
+            this.snapElapsed >= SNAP_RECEIVE_SECONDS + 0.18 &&
+            (this.playClock > this.aiPassAt || nearestDist < 3.9)
+          ) {
             let best = this.offenseBase + 2,
               bestScore = -Infinity;
             for (let j = this.offenseBase + 1; j < this.offenseBase + 5; j++) {
@@ -1094,7 +1144,7 @@ export class MatchSimulation {
               }
             }
             const dist = Math.hypot(this.players[best].position.x - p.position.x, this.players[best].position.z - p.position.z);
-            const aiCharge = dist > 16 ? 0.15 : 0.72; // Lob deep, bullet short!
+            const aiCharge = dist > 16 ? 0.15 : 0.78; // Lob deep, crisp bullet short!
             this.requestPass(best, true, aiCharge);
           }
         } else if (i === this.rbIndex && this.rbTask === 'carrying') {
@@ -1160,27 +1210,41 @@ export class MatchSimulation {
       // === FF 0.3.4 / 0.3.5 DEFENSE AI ===
       const defSlot = DEF_SLOT_BY_INDEX[p.slot];
       const assignment = this.activeDefensePlan.assignments[defSlot];
-      const isBlitzer = this.activeDefensePlan.blitzers.includes(defSlot) || (p.slot === 0 && !assignment?.deep);
       const holder = this.owner === null ? undefined : this.players[this.owner];
+      // If user controls LB and stays in coverage instead of rushing, let an uncontrolled underneath teammate auto-blitz!
+      const lbIdx = this.defenseBase;
+      const lbNotRushing =
+        !this.autoPlay &&
+        this.possession === 'away' &&
+        this.controlled === lbIdx &&
+        this.playClock > 1.15 &&
+        holder !== undefined &&
+        Math.hypot(this.players[lbIdx].position.x - holder.position.x, this.players[lbIdx].position.z - holder.position.z) > 4.2;
+      const fallbackBlitzer = lbNotRushing && p.slot === 1 && !assignment?.deep;
+      const isBlitzer = this.activeDefensePlan.blitzers.includes(defSlot) || (p.slot === 0 && !assignment?.deep) || fallbackBlitzer;
       p.maxSpeed = SPEED.defender * SPEED.matchScale;
 
       if (this.phase === 'flight' && this.flight) {
         p.lookTarget = { x: this.ball.x, z: this.ball.z };
         target = this.flightGoals.get(i) ?? { x: this.flight.to.x, z: this.flight.to.z };
       } else if (holder && (this.passed || this.handoffDone || holder.slot !== 0)) {
-        // Ball carrier in open field / run play -> aggressive pursuit + higher-efficiency flag pull
+        // Ball carrier in open field / run play -> aggressive pursuit + accurate AI flag pull
         p.role = 'runner';
         target = { x: holder.position.x + holder.velocity.x * 0.16, z: holder.position.z + holder.velocity.z * 0.16 };
-        if (Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z) < 2.45 && p.cooldown <= 0) this.attemptFlag(i);
-      } else if (isBlitzer && holder && this.playClock > 0.35) {
-        // Blitz / Pass Rush
+        if (Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z) < 2.45 && p.cooldown <= 0) this.attemptFlag(i, 'up', true);
+      } else if (isBlitzer && holder && this.playClock > 0.62) {
+        // Blitz / Pass Rush (calmer initial approach so safeties are not overly frequent)
         p.role = 'rusher';
         out.faceTarget = holder.position;
         const dist = Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z);
-        p.maxSpeed = SPEED.defender * (0.72 + 0.42 * clamp((dist - 1) / 4, 0, 1)) * SPEED.matchScale;
+        p.maxSpeed = SPEED.defender * (0.64 + 0.34 * clamp((dist - 1) / 4.5, 0, 1)) * SPEED.matchScale;
         target = holder.position;
-        if (dist < 2.35 && p.cooldown <= 0) this.attemptFlag(i);
+        if (dist < 2.05 && p.cooldown <= 0) this.attemptFlag(i, 'up', true);
       } else {
+        // Uncontrolled defenders still auto-pull if the ball holder runs right past them!
+        if (holder && Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z) < 2.25 && p.cooldown <= 0) {
+          this.attemptFlag(i, 'up', true);
+        }
         // Coverage: Deep Safety / Zone / Man + 5-yard Close Press
         p.role = 'runner';
         let markIdx = this.offenseBase + OFFENSE_SLOTS.indexOf(assignment?.target ?? 'X');
@@ -1458,10 +1522,10 @@ export class MatchSimulation {
         }
       }
       const prevZ = p.position.z;
-      const actionStepDt = p.action && p.action.kind !== 'dive' ? dt * 1.28 : dt;
+      const actionStepDt = p.action && p.action.kind !== 'dive' ? dt * 1.65 : dt;
       stepPlayer(p, input, actionStepDt, this.specs);
       if(i===this.quarterback&&this.specs.has('qb_snap')&&this.snapElapsed<SNAP_RECEIVE_SECONDS){p.position.z=this.qbSnapZ;p.velocity.x=p.velocity.z=0;}
-      if(dropping){const t=dropTime/.8;p.position.z=this.qbSnapZ-2.4*(1-(1-t)*(1-t))*this.direction();p.yaw=this.direction()<0?Math.PI:0;}
+      if(dropping){const t=dropTime/.8;p.position.z=clamp(this.qbSnapZ-1.45*(1-(1-t)*(1-t))*this.direction(),-FIELD.goal+1.15,FIELD.goal-1.15);p.yaw=this.direction()<0?Math.PI:0;}
 
       // Codex Wave 1 IFAF QB LOS lock: prevent QB from running across LOS before a legal exchange
       const dir = this.direction() as 1 | -1;
@@ -1484,16 +1548,16 @@ export class MatchSimulation {
         const k = p.visual.kind;
         const rate =
           k === 'pass' || k === 'quick_pass' || k === 'lob_pass'
-            ? 1.9
+            ? 2.2
             : k === 'flag'
-              ? 1.95
+              ? 2.25
               : k === 'back_turn'
-                ? 1.55
+                ? 1.65
                 : k === 'duck'
-                  ? 1.45
+                  ? 1.75
                   : k === 'recover'
                     ? 1.0
-                    : 1.35;
+                    : 1.45;
         p.visual.elapsed += dt * (p.visual.rate ?? rate);
         const length = this.specs.get(k)?.length ?? 1;
         if (p.duck && k === 'duck') p.visual.elapsed = Math.min(p.visual.elapsed, length * 0.53);

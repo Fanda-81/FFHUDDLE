@@ -98,18 +98,42 @@ export const BOTTOM_STYLES: readonly { id: BottomStyle; label: string }[] = [
   { id: 'shorts_ankle', label: '短裤 + 超短袜' },
 ];
 
-/** 9 face texture slots: 0 = baked model reference face, 1..8 = reserved external face PNGs. */
-export const FACE_PRESETS = [
-  { id: 'orig_face', name: '原版脸型', textureUrl: null as string | null, toneTint: '#ffffff' },
-  { id: 'face_01', name: '脸型 01 · 阳光', textureUrl: '/assets/faces/face_01.png', toneTint: '#fff5ec' },
-  { id: 'face_02', name: '脸型 02 · 冷峻', textureUrl: '/assets/faces/face_02.png', toneTint: '#f7ece6' },
-  { id: 'face_03', name: '脸型 03 · 街头', textureUrl: '/assets/faces/face_03.png', toneTint: '#f1dfd0' },
-  { id: 'face_04', name: '脸型 04 · 小麦', textureUrl: '/assets/faces/face_04.png', toneTint: '#e8ceb9' },
-  { id: 'face_05', name: '脸型 05 · 焦糖', textureUrl: '/assets/faces/face_05.png', toneTint: '#d8b498' },
-  { id: 'face_06', name: '脸型 06 · 锐利', textureUrl: '/assets/faces/face_06.png', toneTint: '#faeae0' },
-  { id: 'face_07', name: '脸型 07 · 活力', textureUrl: '/assets/faces/face_07.png', toneTint: '#ffeede' },
-  { id: 'face_08', name: '脸型 08 · 深邃', textureUrl: '/assets/faces/face_08.png', toneTint: '#cca387' },
-] as const;
+export interface RosterFacePreset {
+  id: string;
+  name: string;
+  gender: PlayerGender | 'any';
+  textureUrl: string | null;
+  toneTint: string;
+}
+
+/** Real GPT-baked male & female player face textures (WD_Head_D matching player-runtime & player-female-runtime PhotoUV). */
+export const MALE_ROSTER_FACES: readonly RosterFacePreset[] = [
+  { id: 'orig_male', name: '经典男球员', gender: 'male', textureUrl: null, toneTint: '#ffffff' },
+  { id: 'roster_guo_tiejun', name: '郭铁军', gender: 'male', textureUrl: '/assets/faces/roster_guo_tiejun.jpg', toneTint: '#ffffff' },
+  { id: 'roster_jiasi', name: '加斯', gender: 'male', textureUrl: '/assets/faces/roster_jiasi.jpg', toneTint: '#ffffff' },
+  { id: 'roster_paluote', name: '帕罗特', gender: 'male', textureUrl: '/assets/faces/roster_paluote.jpg', toneTint: '#ffffff' },
+  { id: 'roster_zhang_mingyang', name: '张铭扬', gender: 'male', textureUrl: '/assets/faces/roster_zhang_mingyang.jpg', toneTint: '#ffffff' },
+  { id: 'roster_xu_lin', name: '徐林', gender: 'male', textureUrl: '/assets/faces/roster_xu_lin.jpg', toneTint: '#ffffff' },
+  { id: 'roster_luo_zhen', name: '罗臻', gender: 'male', textureUrl: '/assets/faces/roster_luo_zhen.jpg', toneTint: '#ffffff' },
+  { id: 'roster_mike', name: '麦克', gender: 'male', textureUrl: '/assets/faces/roster_mike.jpg', toneTint: '#ffffff' },
+  { id: 'roster_noah', name: '诺亚', gender: 'male', textureUrl: '/assets/faces/roster_noah.jpg', toneTint: '#ffffff' },
+];
+
+export const FEMALE_ROSTER_FACES: readonly RosterFacePreset[] = [
+  { id: 'orig_female', name: '经典女球员', gender: 'female', textureUrl: null, toneTint: '#ffffff' },
+  { id: 'roster_li_yan', name: '李燕', gender: 'female', textureUrl: '/assets/faces/roster_li_yan.jpg', toneTint: '#ffffff' },
+  { id: 'roster_wu_mulan', name: '吴沐岚', gender: 'female', textureUrl: '/assets/faces/roster_wu_mulan.jpg', toneTint: '#ffffff' },
+  { id: 'roster_lin_xueer', name: '林雪儿', gender: 'female', textureUrl: '/assets/faces/roster_lin_xueer.jpg', toneTint: '#ffffff' },
+  { id: 'roster_wang_xinyi', name: '王心依', gender: 'female', textureUrl: '/assets/faces/roster_wang_xinyi.jpg', toneTint: '#ffffff' },
+  { id: 'roster_mary', name: '玛丽', gender: 'female', textureUrl: '/assets/faces/roster_mary.jpg', toneTint: '#ffffff' },
+];
+
+export function rosterFacesForGender(gender: PlayerGender): readonly RosterFacePreset[] {
+  return gender === 'female' ? FEMALE_ROSTER_FACES : MALE_ROSTER_FACES;
+}
+
+/** Legacy alias preserved for compatibility. */
+export const FACE_PRESETS = MALE_ROSTER_FACES;
 
 /** Flag-football open-top protective headband (防撞头套) multi-color options. */
 export const HEADGEAR_STYLES = [
@@ -134,10 +158,10 @@ export const SHOE_STYLES = [
   { id: 'cleat_04', name: '荧光霓虹', tint: '#84cc16', accent: '#a3e635', textureUrl: '/assets/shoes/shoe_04.png' },
   { id: 'cleat_05', name: '樱花粉白', tint: '#f472b6', accent: '#f472b6', textureUrl: '/assets/shoes/shoe_05.png' },
   { id: 'cleat_06', name: '冠军白金', tint: '#f8fafc', accent: '#eab308', textureUrl: '/assets/shoes/shoe_06.png' },
-  {id:'ref_pink_blue',name:'参考 · 粉银蓝钉',tint:null,accent:'#ec168b',textureUrl:'/assets/equipment/shoes.png'},
-  {id:'ref_grey_lime',name:'参考 · 灰纹荧光后跟',tint:null,accent:'#c5ed28',textureUrl:'/assets/equipment/shoes.png'},
-  {id:'ref_white_red',name:'参考 · 白红速度',tint:null,accent:'#cf1535',textureUrl:'/assets/equipment/shoes.png'},
-  {id:'ref_bolt',name:'参考 · 红黄闪电',tint:null,accent:'#ffdc20',textureUrl:'/assets/equipment/shoes.png'},
+  {id:'ref_pink_blue',name:'粉银蓝钉',tint:null,accent:'#ec168b',textureUrl:'/assets/equipment/shoes.png'},
+  {id:'ref_grey_lime',name:'灰纹荧光后跟',tint:null,accent:'#c5ed28',textureUrl:'/assets/equipment/shoes.png'},
+  {id:'ref_white_red',name:'白红速度',tint:null,accent:'#cf1535',textureUrl:'/assets/equipment/shoes.png'},
+  {id:'ref_bolt',name:'红黄闪电',tint:null,accent:'#ffdc20',textureUrl:'/assets/equipment/shoes.png'},
 
 ] as const;
 
@@ -151,11 +175,11 @@ export const GLOVE_STYLES = [
   { id: 'glove_05', name: '霓虹青绿', visible: true, tint: '#10b981', accent: '#10b981', textureUrl: '/assets/gloves/glove_05.png' },
   { id: 'glove_06', name: '紫金星耀', visible: true, tint: '#7c3aed', accent: '#facc15', textureUrl: '/assets/gloves/glove_06.png' },
   { id: 'bare', name: '不戴手套', visible: false, tint: null as string | null, accent: '#d6a488', textureUrl: null as string | null },
-  {id:'ref_glove_black',name:'参考 · 黑白掌纹',visible:true,tint:null,accent:'#ffffff',textureUrl:'/assets/equipment/gloves.png'},
-  {id:'ref_glove_red',name:'参考 · 红白掌纹',visible:true,tint:null,accent:'#df1632',textureUrl:'/assets/equipment/gloves.png'},
-  {id:'ref_glove_shark',name:'参考 · 白色鲨齿',visible:true,tint:null,accent:'#ffffff',textureUrl:'/assets/equipment/gloves.png'},
-  {id:'ref_glove_blue',name:'参考 · 宝蓝掌纹',visible:true,tint:null,accent:'#244bcc',textureUrl:'/assets/equipment/gloves.png'},
-  {id:'ref_glove_rainbow',name:'参考 · 彩虹黑背',visible:true,tint:null,accent:'#1de7ed',textureUrl:'/assets/equipment/gloves.png'},
+  {id:'ref_glove_black',name:'黑白掌纹',visible:true,tint:null,accent:'#ffffff',textureUrl:'/assets/equipment/gloves.png'},
+  {id:'ref_glove_red',name:'红白掌纹',visible:true,tint:null,accent:'#df1632',textureUrl:'/assets/equipment/gloves.png'},
+  {id:'ref_glove_shark',name:'白色鲨齿',visible:true,tint:null,accent:'#ffffff',textureUrl:'/assets/equipment/gloves.png'},
+  {id:'ref_glove_blue',name:'宝蓝掌纹',visible:true,tint:null,accent:'#244bcc',textureUrl:'/assets/equipment/gloves.png'},
+  {id:'ref_glove_rainbow',name:'彩虹黑背',visible:true,tint:null,accent:'#1de7ed',textureUrl:'/assets/equipment/gloves.png'},
 ] as const;
 
 export interface OutfitPreset {
@@ -224,12 +248,12 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'male',
     hairStyle: 0,
     hairColor: 0,
-    face: 0,
+    face: 1, // 郭铁军
     headgear: 0,
     topStyle: 'short_sleeve',
     bottomStyle: 'pants',
-    shoeStyle: 0,
-    gloveStyle: 0,
+    shoeStyle: 7,
+    gloveStyle: 8,
     outfit: 0,
     number: 7,
   },
@@ -237,12 +261,12 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'male',
     hairStyle: 7, // 圣诞帽 · 经典红
     hairColor: 0,
-    face: 0,
+    face: 2, // 加斯
     headgear: 0,
     topStyle: 'vest',
     bottomStyle: 'shorts_long',
-    shoeStyle: 0,
-    gloveStyle: 0,
+    shoeStyle: 8,
+    gloveStyle: 9,
     outfit: 0,
     number: 52,
   },
@@ -250,12 +274,12 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'female',
     hairStyle: 3, // 高马尾
     hairColor: 2,
-    face: 0,
+    face: 1, // 李燕
     headgear: 0,
     topStyle: 'short_sleeve',
     bottomStyle: 'shorts_ankle',
-    shoeStyle: 0,
-    gloveStyle: 0,
+    shoeStyle: 7,
+    gloveStyle: 10,
     outfit: 0,
     number: 11,
   },
@@ -263,12 +287,12 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'male',
     hairStyle: 4, // 时尚背头
     hairColor: 1,
-    face: 0,
+    face: 3, // 帕罗特
     headgear: 0,
     topStyle: 'vest',
     bottomStyle: 'pants',
-    shoeStyle: 0,
-    gloveStyle: 0,
+    shoeStyle: 9,
+    gloveStyle: 11,
     outfit: 0,
     number: 24,
   },
@@ -276,12 +300,12 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'female',
     hairStyle: 5, // 圣诞帽 · 经典红
     hairColor: 0,
-    face: 0,
+    face: 2, // 吴沐岚
     headgear: 0,
     topStyle: 'short_sleeve',
     bottomStyle: 'pants',
-    shoeStyle: 0,
-    gloveStyle: 0,
+    shoeStyle: 10,
+    gloveStyle: 12,
     outfit: 0,
     number: 88,
   },
@@ -290,12 +314,12 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'male',
     hairStyle: 1,
     hairColor: 0,
-    face: 0,
+    face: 4, // 张铭扬
     headgear: 1,
     topStyle: 'short_sleeve',
     bottomStyle: 'shorts_long',
-    shoeStyle: 0,
-    gloveStyle: 0,
+    shoeStyle: 8,
+    gloveStyle: 8,
     outfit: 0,
     number: 54,
   },
@@ -303,12 +327,12 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'male',
     hairStyle: 2,
     hairColor: 1,
-    face: 0,
+    face: 5, // 徐林
     headgear: 0,
     topStyle: 'vest',
     bottomStyle: 'pants',
-    shoeStyle: 0,
-    gloveStyle: 0,
+    shoeStyle: 9,
+    gloveStyle: 9,
     outfit: 0,
     number: 21,
   },
@@ -316,12 +340,12 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'female',
     hairStyle: 1,
     hairColor: 3,
-    face: 0,
+    face: 3, // 林雪儿
     headgear: 0,
     topStyle: 'short_sleeve',
     bottomStyle: 'shorts_ankle',
-    shoeStyle: 0,
-    gloveStyle: 0,
+    shoeStyle: 7,
+    gloveStyle: 10,
     outfit: 0,
     number: 27,
   },
@@ -329,12 +353,12 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'male',
     hairStyle: 5,
     hairColor: 0,
-    face: 0,
+    face: 6, // 罗臻
     headgear: 0,
     topStyle: 'short_sleeve',
     bottomStyle: 'pants',
-    shoeStyle: 0,
-    gloveStyle: 0,
+    shoeStyle: 10,
+    gloveStyle: 11,
     outfit: 0,
     number: 33,
   },
@@ -342,12 +366,12 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'female',
     hairStyle: 4,
     hairColor: 2,
-    face: 0,
+    face: 4, // 王心依
     headgear: 0,
     topStyle: 'vest',
     bottomStyle: 'shorts_long',
-    shoeStyle: 0,
-    gloveStyle: 0,
+    shoeStyle: 8,
+    gloveStyle: 12,
     outfit: 0,
     number: 20,
   },
@@ -357,7 +381,7 @@ export function createDefaultRosterLooks(): PlayerLook[] {
   return DEFAULT_ROSTER_LOOKS.map((p) => ({ ...p }));
 }
 
-const STORAGE_KEY = 'ff_huddle_xmas_roster_looks_v4';
+const STORAGE_KEY = 'ff_huddle_xmas_roster_looks_v5';
 
 const VALID_TOPS = new Set<TopStyle>(['short_sleeve', 'vest']);
 const VALID_BOTTOMS = new Set<BottomStyle>(['pants', 'shorts_long', 'shorts_ankle']);
@@ -365,6 +389,7 @@ const VALID_BOTTOMS = new Set<BottomStyle>(['pants', 'shorts_long', 'shorts_ankl
 export function sanitizeLook(raw: Partial<PlayerLook> | undefined, fallback: PlayerLook): PlayerLook {
   const gender: PlayerGender = raw?.gender === 'female' ? 'female' : raw?.gender === 'male' ? 'male' : fallback.gender;
   const hairCount = hairStylesForGender(gender).length;
+  const faceCount = rosterFacesForGender(gender).length;
   // Migrate legacy 'shorts_short' -> 'shorts_long' per Wave 2 summer sock spec
   const rawBottom = (raw as { bottomStyle?: string } | undefined)?.bottomStyle;
   const mappedBottom = rawBottom === 'shorts_short' ? 'shorts_long' : rawBottom;
@@ -372,7 +397,7 @@ export function sanitizeLook(raw: Partial<PlayerLook> | undefined, fallback: Pla
     gender,
     hairStyle: Math.max(0, Math.min(hairCount - 1, Math.floor(Number(raw?.hairStyle ?? fallback.hairStyle)) || 0)),
     hairColor: Math.max(0, Math.min(HAIR_COLORS.length - 1, Math.floor(Number(raw?.hairColor ?? fallback.hairColor)) || 0)),
-    face: Math.max(0, Math.min(FACE_PRESETS.length - 1, Math.floor(Number(raw?.face ?? fallback.face)) || 0)),
+    face: Math.max(0, Math.min(faceCount - 1, Math.floor(Number(raw?.face ?? fallback.face)) || 0)),
     headgear: Math.max(0, Math.min(HEADGEAR_STYLES.length - 1, Math.floor(Number(raw?.headgear ?? fallback.headgear)) || 0)),
     topStyle: VALID_TOPS.has(raw?.topStyle as TopStyle) ? (raw!.topStyle as TopStyle) : fallback.topStyle,
     bottomStyle: VALID_BOTTOMS.has(mappedBottom as BottomStyle) ? (mappedBottom as BottomStyle) : fallback.bottomStyle,
@@ -445,6 +470,7 @@ export interface OriginalUniformImages {
   equipmentShoes?:HTMLImageElement;
   equipmentGloves?:HTMLImageElement;
   referenceUniforms?:HTMLImageElement;
+  rosterFaces?: Record<string, HTMLImageElement>;
   flamesFront?: HTMLImageElement;
   flamesBack?: HTMLImageElement;
   lugFront?: HTMLImageElement;
@@ -467,7 +493,8 @@ function loadImg(url: string): Promise<HTMLImageElement | undefined> {
 }
 
 export async function loadOriginalUniformImages(): Promise<OriginalUniformImages> {
-  const [flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet, equipmentShoes, equipmentGloves, referenceUniforms] = await Promise.all([
+  const faceEntries = [...MALE_ROSTER_FACES, ...FEMALE_ROSTER_FACES].filter((f) => f.textureUrl);
+  const [flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet, equipmentShoes, equipmentGloves, referenceUniforms, ...loadedFaces] = await Promise.all([
     loadImg('/assets/uniforms/flames_front.png'),
     loadImg('/assets/uniforms/flames_back.png'),
     loadImg('/assets/uniforms/lug_front.png'),
@@ -478,8 +505,14 @@ export async function loadOriginalUniformImages(): Promise<OriginalUniformImages
     loadImg('/assets/uniforms/team_b_back.png'),
     loadImg('/assets/uniforms/nova/clean-sheet.png'),
     loadImg('/assets/equipment/shoes.png'),loadImg('/assets/equipment/gloves.png'),loadImg('/assets/equipment/uniforms.png'),
+    ...faceEntries.map((f) => loadImg(f.textureUrl!)),
   ]);
-  return { flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet, equipmentShoes, equipmentGloves, referenceUniforms };
+  const rosterFaces: Record<string, HTMLImageElement> = {};
+  faceEntries.forEach((f, idx) => {
+    const img = loadedFaces[idx];
+    if (img) rosterFaces[f.id] = img;
+  });
+  return { flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet, equipmentShoes, equipmentGloves, referenceUniforms, rosterFaces };
 }
 
 /**

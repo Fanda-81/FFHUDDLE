@@ -27,6 +27,7 @@ import {
   hairStylesForGender,
   HEADGEAR_STYLES,
   OUTFIT_PRESETS,
+  rosterFacesForGender,
   SHOE_STYLES,
   TOP_STYLES,
   type PlayerGender,
@@ -134,8 +135,16 @@ export class LockerRoomOverlay {
           <div class="swatch-grid" id="locker-outfit-swatches">
             ${OUTFIT_PRESETS.map(
               (o, i) =>
-                `<button type="button" class="dot-swatch orig-badge" data-outfit="${i}" title="${o.name}" style="background:${o.accent}">${o.kind === 'original_flames' ? 'F' : o.kind === 'original_lug' ? 'L' : o.kind === 'nova' ? 'N' : ''}</button>`,
+                `<button type="button" class="dot-swatch orig-badge" data-outfit="${i}" title="${o.name}" style="background:${o.accent}">${o.kind === 'original_flames' ? 'F' : o.kind === 'original_lug' ? 'L' : o.kind === 'nova' ? 'N' : o.kind === 'ref_green' ? 'G' : o.kind === 'ref_wolves' ? 'W' : ''}</button>`,
             ).join('')}
+          </div>
+        </div>
+        <div class="side-block">
+          <div class="side-head"><b>球员形象</b><span class="badge-solo" id="locker-face-count">角色贴图</span></div>
+          <div class="stepper-row">
+            <button type="button" class="mini-step" data-field="face" data-dir="-1" aria-label="上一位球员形象">◀</button>
+            <span class="step-val" id="locker-face-val"></span>
+            <button type="button" class="mini-step" data-field="face" data-dir="1" aria-label="下一位球员形象">▶</button>
           </div>
         </div>
         <div class="side-block">
@@ -223,6 +232,7 @@ export class LockerRoomOverlay {
           if (!look || look.gender === g) return;
           look.gender = g;
           look.hairStyle = 0;
+          look.face = 1;
           this.commitCurrent(false, true);
         },
         { signal },
@@ -516,6 +526,9 @@ export class LockerRoomOverlay {
       look.number = (look.number + dir + 100) % 100;
     } else if (field === 'glove') {
       look.gloveStyle = (look.gloveStyle + dir + GLOVE_STYLES.length) % GLOVE_STYLES.length;
+    } else if (field === 'face') {
+      const faces = rosterFacesForGender(look.gender);
+      look.face = ((look.face ?? 0) + dir + faces.length) % faces.length;
     } else if (field === 'headgear') {
       look.headgear = ((look.headgear ?? 0) + dir + HEADGEAR_STYLES.length) % HEADGEAR_STYLES.length;
     }
@@ -577,6 +590,8 @@ export class LockerRoomOverlay {
     const bottom = BOTTOM_STYLES.find((b) => b.id === look.bottomStyle) ?? BOTTOM_STYLES[0];
     const shoe = SHOE_STYLES[look.shoeStyle % SHOE_STYLES.length] ?? SHOE_STYLES[0];
     const glove = GLOVE_STYLES[look.gloveStyle % GLOVE_STYLES.length] ?? GLOVE_STYLES[0];
+    const faces = rosterFacesForGender(look.gender);
+    const face = faces[(look.face ?? 0) % faces.length] ?? faces[0];
     const headgear = HEADGEAR_STYLES[(look.headgear ?? 0) % HEADGEAR_STYLES.length] ?? HEADGEAR_STYLES[0];
     const outfit = OUTFIT_PRESETS[look.outfit % OUTFIT_PRESETS.length] ?? OUTFIT_PRESETS[0];
     const ballId = getBallStyle();
@@ -589,6 +604,10 @@ export class LockerRoomOverlay {
 
     this.root.querySelector('#locker-ball-val')!.textContent = ballStyle.label;
     this.root.querySelector('#locker-outfit-val')!.textContent = outfit.name;
+    const faceValEl = this.root.querySelector('#locker-face-val');
+    if (faceValEl) faceValEl.textContent = face.name;
+    const faceCntEl = this.root.querySelector('#locker-face-count');
+    if (faceCntEl) faceCntEl.textContent = `${faces.length} 位`;
     const nameInput = this.root.querySelector<HTMLInputElement>('#locker-name-input');
     if (nameInput && document.activeElement !== nameInput) {
       nameInput.value = this.getPlayerName(this.selectedSlot);
