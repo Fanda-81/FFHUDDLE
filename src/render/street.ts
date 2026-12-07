@@ -1,4 +1,5 @@
 import {
+  BackSide,
   BoxGeometry,
   BufferGeometry,
   CanvasTexture,
@@ -17,16 +18,164 @@ import {
   Points,
   PointsMaterial,
   RepeatWrapping,
+  ShaderMaterial,
   SphereGeometry,
   SRGBColorSpace,
   TorusGeometry,
   type Texture,
 } from 'three';
+import type { PerformancePolicy } from '../logic';
 import { batchStaticMeshes } from './static_batch';
 
 export interface StreetScene {
   root: Group;
+  vibeName: string;
   update(time: number): void;
+  setFlipped(flipped: boolean): void;
+  setAtmosphere(skyHex: string, horizonHex: string): void;
+  applyPerformancePolicy(policy: PerformancePolicy): void;
+}
+
+interface StreetVibe {
+  id: string;
+  name: string;
+  primary: string;
+  secondary: string;
+  accent: string;
+  glow: number;
+  tags: [string, string];
+}
+
+const STREET_VIBES: readonly StreetVibe[] = [
+  {
+    id: 'golden_block',
+    name: '暖金街区',
+    primary: '#f59e0b',
+    secondary: '#2563eb',
+    accent: '#fef08a',
+    glow: 0xffc86b,
+    tags: ['GOLDEN', 'BLOCK 5V5'],
+  },
+  {
+    id: 'neon_shibuya',
+    name: '霓虹涩谷',
+    primary: '#ec4899',
+    secondary: '#06b6d4',
+    accent: '#c4ff4d',
+    glow: 0xff8ad4,
+    tags: ['NEON', 'STREET POP'],
+  },
+  {
+    id: 'cozy_lodge',
+    name: '冬日暖炉',
+    primary: '#e11d48',
+    secondary: '#15803d',
+    accent: '#fde047',
+    glow: 0xffb36b,
+    tags: ['COZY', 'XMAS JAM'],
+  },
+  {
+    id: 'sunset_venice',
+    name: '落日滑板场',
+    primary: '#f97316',
+    secondary: '#7c3aed',
+    accent: '#38bdf8',
+    glow: 0xff9e68,
+    tags: ['SUNSET', 'HUDDLE'],
+  },
+];
+
+/** Generates a vibrant randomized spray-paint street-art graffiti mural texture. */
+function makeGraffitiMuralTexture(vibe: StreetVibe, seed: number): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  let s = seed | 1;
+  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+  // Warm urban concrete wall base
+  ctx.fillStyle = '#241b35';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Diagonal spray-paint color blocks
+  ctx.fillStyle = vibe.secondary;
+  ctx.beginPath();
+  ctx.moveTo(0, 256);
+  ctx.lineTo(180 + rnd() * 60, 0);
+  ctx.lineTo(360 + rnd() * 60, 0);
+  ctx.lineTo(240, 256);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = vibe.primary;
+  ctx.beginPath();
+  ctx.moveTo(310, 256);
+  ctx.lineTo(420, 0);
+  ctx.lineTo(512, 0);
+  ctx.lineTo(512, 256);
+  ctx.closePath();
+  ctx.fill();
+
+  // Halftone spray-paint mist dots
+  for (let i = 0; i < 160; i++) {
+    ctx.fillStyle = i % 3 === 0 ? vibe.accent : i % 3 === 1 ? '#ffffff' : vibe.primary;
+    ctx.globalAlpha = 0.22 + rnd() * 0.45;
+    ctx.beginPath();
+    ctx.arc(rnd() * 512, rnd() * 256, 2 + rnd() * 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Street lightning bolt & star stickers
+  ctx.save();
+  ctx.translate(78, 74);
+  ctx.rotate(-0.18 + rnd() * 0.2);
+  ctx.fillStyle = vibe.accent;
+  ctx.strokeStyle = '#120b22';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(10, -42);
+  ctx.lineTo(-22, 6);
+  ctx.lineTo(2, 6);
+  ctx.lineTo(-14, 48);
+  ctx.lineTo(28, -4);
+  ctx.lineTo(4, -4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Bold wildstyle graffiti tag
+  ctx.save();
+  ctx.translate(268, 128);
+  ctx.rotate(-0.07 + rnd() * 0.14);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.font = 'italic 900 76px "Arial Black", Impact, sans-serif';
+  ctx.lineWidth = 16;
+  ctx.strokeStyle = '#120b22';
+  ctx.strokeText(vibe.tags[0], 0, -18);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(vibe.tags[0], 0, -18);
+
+  ctx.font = 'italic 900 42px "Arial Black", Impact, sans-serif';
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = '#120b22';
+  ctx.strokeText(vibe.tags[1], 14, 44);
+  ctx.fillStyle = vibe.accent;
+  ctx.fillText(vibe.tags[1], 14, 44);
+  ctx.restore();
+
+  // Crisp comic border frame
+  ctx.strokeStyle = '#120b22';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(6, 6, 500, 244);
+
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
 }
 
 /**
@@ -59,8 +208,8 @@ function createCelMaterial(
         float baseLuma = max(0.08, dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)));
         float directLuma = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)) / baseLuma;
         float celBand = smoothstep(0.06, 0.14, directLuma) * 0.68 + smoothstep(0.46, 0.58, directLuma) * 0.32;
-        vec3 shadowCol = diffuseColor.rgb * vec3(0.58, 0.54, 0.88) + vec3(0.045, 0.032, 0.115);
-        vec3 sunlitCol = diffuseColor.rgb * vec3(1.07, 1.03, 0.97) + reflectedLight.directSpecular * 0.35;
+        vec3 shadowCol = diffuseColor.rgb * vec3(0.62, 0.56, 0.85) + vec3(0.055, 0.036, 0.095);
+        vec3 sunlitCol = diffuseColor.rgb * vec3(1.10, 1.04, 0.94) + reflectedLight.directSpecular * 0.42;
         outgoingLight = mix(shadowCol, sunlitCol, celBand) + totalEmissiveRadiance;
       }
       #include <opaque_fragment>
@@ -288,7 +437,7 @@ function drawFFHuddleEmblem(ctx: CanvasRenderingContext2D, size: number): void {
   ctx.restore();
 }
 
-function makeFieldTexture(): CanvasTexture {
+function makeFieldTexture(flipped = false): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 1536;
@@ -332,20 +481,22 @@ function makeFieldTexture(): CanvasTexture {
     ctx.fill();
   }
 
-  // Bold end-zone stencil lettering centered cleanly in both full 10-yard end zones
+  // Bold end-zone stencil lettering centered cleanly in both full 10-yard end zones (flips 180° when camera reverses!)
   const drawEndText = (text: string, y: number, fill: string, shadow: string) => {
     ctx.save();
+    ctx.translate(512, y);
+    if (flipped) ctx.rotate(Math.PI);
     ctx.font = '900 italic 66px "Arial Black", Impact, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = shadow;
-    ctx.fillText(text, 517, y + 6);
+    ctx.fillText(text, 5, 6);
     ctx.strokeStyle = '#1b1230';
     ctx.lineWidth = 8;
     ctx.lineJoin = 'round';
-    ctx.strokeText(text, 512, y);
+    ctx.strokeText(text, 0, 0);
     ctx.fillStyle = fill;
-    ctx.fillText(text, 512, y);
+    ctx.fillText(text, 0, 0);
     ctx.restore();
   };
   drawEndText('FF-HUDDLE NORTH', endH * 0.5, '#fff9e6', '#162872');
@@ -386,48 +537,53 @@ function makeFieldTexture(): CanvasTexture {
 
     if (isTen || isMid) {
       const label = isMid ? 'MID' : String(Math.min(i, 10 - i) * 5);
-      ctx.save();
-      ctx.font = '900 28px "Arial Black", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = isMid ? '#fff59c' : 'rgba(250, 248, 238, 0.86)';
-      ctx.fillText(label, 92, y - 20);
-      ctx.fillText(label, 932, y - 20);
-      ctx.restore();
+      const yOffset = flipped ? 20 : -20;
+      for (const lx of [92, 932]) {
+        ctx.save();
+        ctx.translate(lx, y + yOffset);
+        if (flipped) ctx.rotate(Math.PI);
+        ctx.font = '900 28px "Arial Black", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isMid ? '#fff59c' : 'rgba(250, 248, 238, 0.86)';
+        ctx.fillText(label, 0, 0);
+        ctx.restore();
+      }
     }
   }
 
-  // Center Field Crest: Exact FF-HUDDLE Icon (Image 1 design) with world-aspect compensation!
-  // Street root scales X by 1.335 and Z by 1.803 -> px/m ratio is ~1.48x, so scale(1.42, 0.96) yields a crisp circle!
+  // Center Field Crest: Soft translucent projected decal blended naturally into the grass grain!
   ctx.save();
   ctx.translate(512, 768);
+  if (flipped) ctx.rotate(Math.PI);
   ctx.scale(1.38, 0.94);
 
-  // Outer golden-white ring & dark rounded-square/circle badge matching Image 1
-  ctx.fillStyle = 'rgba(18, 12, 32, 0.86)';
+  // Subtle soft light projection halo (blends gently onto grass without blocking turf texture)
+  const halo = ctx.createRadialGradient(0, 0, 18, 0, 0, 118);
+  halo.addColorStop(0, 'rgba(255, 252, 230, 0.22)');
+  halo.addColorStop(0.65, 'rgba(255, 248, 210, 0.10)');
+  halo.addColorStop(1, 'rgba(255, 248, 210, 0.0)');
+  ctx.fillStyle = halo;
   ctx.beginPath();
-  ctx.roundRect(-102, -102, 204, 204, 42);
+  ctx.arc(0, 0, 118, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 244, 178, 0.92)';
-  ctx.lineWidth = 7;
-  ctx.stroke();
 
-  // Inner subtle festive red/green accent corners
-  ctx.strokeStyle = 'rgba(247, 94, 12, 0.55)';
-  ctx.lineWidth = 3;
+  // Faint projected ring & FF-HUDDLE crest (soft translucent projection so turf & midfield line show through)
+  ctx.globalAlpha = 0.30;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.roundRect(-92, -92, 184, 184, 34);
+  ctx.arc(0, 0, 96, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Draw the FF-HUDDLE Flag-Wing & Buckle Emblem
-  drawFFHuddleEmblem(ctx, 152);
+  drawFFHuddleEmblem(ctx, 136);
 
-  // Subtle caption tucked below emblem
-  ctx.fillStyle = 'rgba(255, 248, 208, 0.9)';
-  ctx.font = '900 16px "Arial Black", sans-serif';
+  ctx.globalAlpha = 0.26;
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 15px "Arial Black", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('FF-HUDDLE', 0, 84);
+  ctx.fillText('FF-HUDDLE', 0, 76);
   ctx.restore();
 
   const fieldTexture = new CanvasTexture(canvas);
@@ -607,8 +763,54 @@ function makePosterTexture(titleTag: string): CanvasTexture {
   return tex;
 }
 
-export function buildStreet(): StreetScene {
+export function buildStreet(vibeSeed?: number): StreetScene {
   const root = new Group();
+  const seedNum = vibeSeed ?? (typeof window !== 'undefined' ? Math.floor(Math.random() * 100000) : 2026);
+  const vibe = STREET_VIBES[Math.abs(seedNum) % STREET_VIBES.length];
+  let vibeRandState = (seedNum * 1664525 + 1013904223) >>> 0;
+  const vibeRand = () => ((vibeRandState = (vibeRandState * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+  // Cozy Golden-Hour Gradient Sky Dome (1 draw call, zero shadow overhead, adapts to stadium theme!)
+  const skyUniforms = {
+    topColor: { value: new Color('#3b5bdb') },
+    midColor: { value: new Color('#9bd6fa') },
+    horizonColor: { value: new Color('#ffd6a5') },
+    sunColor: { value: new Color('#fff3c4') },
+  };
+  const skyDome = new Mesh(
+    new SphereGeometry(175, 24, 14),
+    new ShaderMaterial({
+      uniforms: skyUniforms,
+      side: BackSide,
+      depthWrite: false,
+      fog: false,
+      vertexShader: `
+        varying vec3 vWorldDir;
+        void main() {
+          vWorldDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 midColor;
+        uniform vec3 horizonColor;
+        uniform vec3 sunColor;
+        varying vec3 vWorldDir;
+        void main() {
+          float h = clamp(vWorldDir.y, 0.0, 1.0);
+          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.28, h));
+          col = mix(col, topColor, smoothstep(0.24, 0.85, h));
+          vec3 sunDir = normalize(vec3(-0.42, 0.24, -0.88));
+          float sunDot = max(0.0, dot(vWorldDir, sunDir));
+          col += sunColor * (pow(sunDot, 22.0) * 0.45 + pow(sunDot, 5.0) * 0.14);
+          gl_FragColor = vec4(col, 1.0);
+          #include <colorspace_fragment>
+        }
+      `,
+    }),
+  );
+  root.add(skyDome);
 
   // Shared cel-shaded material palette (statically batched into minimal draw calls)
   const plazaTex = makePlazaTexture();
@@ -638,6 +840,9 @@ export function buildStreet(): StreetScene {
   const awning = createCelMaterial(0xffffff, { map: awningTex, roughness: 0.82 });
 
   const cube = new BoxGeometry(1, 1, 1);
+  const decorGroup = new Group();
+  decorGroup.name = 'street_surroundings';
+  let activeParent: Object3D = root;
   const box = (
     x: number,
     y: number,
@@ -654,7 +859,7 @@ export function buildStreet(): StreetScene {
     m.scale.set(w, h, d);
     m.castShadow = castShadow;
     m.receiveShadow = receiveShadow;
-    root.add(m);
+    activeParent.add(m);
     return m;
   };
 
@@ -664,26 +869,29 @@ export function buildStreet(): StreetScene {
   box(0, -0.09, 0, 21.0, 0.16, 34.0, concrete, false, true);
   box(0, -0.06, 0, 20.35, 0.14, 33.35, ink, false, true);
 
-  // Main Playing Field (exact 20x33 local contract, y=0.045; full 10-yard North & South endzones!)
-  const fieldTexture = makeFieldTexture();
-  const fieldMat = createCelMaterial(0xffffff, { map: fieldTexture, roughness: 0.96 });
+  // Main Playing Field (exact 20x33 local contract, y=0.045; dual cached textures for smooth 180° flip!)
+  const fieldTexNormal = makeFieldTexture(false);
+  const fieldTexFlipped = makeFieldTexture(true);
+  const fieldMat = createCelMaterial(0xffffff, { map: fieldTexNormal, roughness: 0.96 });
   const field = new Mesh(new PlaneGeometry(20, 33), fieldMat);
   field.rotation.x = -Math.PI / 2;
   field.position.y = 0.045;
   field.receiveShadow = true;
   root.add(field);
+  let fieldFlipped = false;
 
-  // Sideline Festive Striped Coping & Clean Perimeter Rails
+  // Clean Flush Sideline Apron (sideline fences removed for open street-court visibility!)
   for (const side of [-1, 1]) {
-    box(side * 11.4, 0.06, 0, 0.9, 0.24, 34.4, concreteWarm, true, true);
-    box(side * 10.95, 0.21, 0, 0.18, 0.08, 34.4, side < 0 ? stripeBlue : stripeRed, false, true);
-    for (let i = 0; i < 13; i++) {
-      const z = -15.6 + i * 2.6;
-      box(side * 11.0, 0.52, z, 0.11, 0.82, 0.11, ink, true, false);
-    }
-    box(side * 11.0, 0.88, 0, 0.09, 0.08, 31.4, snow, true, false);
-    box(side * 11.0, 0.54, 0, 0.06, 0.05, 31.4, side < 0 ? skyBlue : xmasRed, false, false);
+    box(side * 11.4, 0.04, 0, 0.9, 0.16, 34.4, concreteWarm, false, true);
+    box(side * 10.95, 0.14, 0, 0.16, 0.05, 34.4, side < 0 ? stripeBlue : stripeRed, false, true);
   }
+
+  // Batch core field + apron first (ALWAYS kept at highest quality on every performance tier!)
+  batchStaticMeshes(root);
+
+  // Build cushioned Foam Pits right outside North (z = -17.65) and South (z = +17.65) endzones (kept across tiers)
+  root.add(decorGroup);
+  activeParent = decorGroup;
 
   // Helper: Cheerful Street Snowman Mascot (grounded!)
   function addSnowman(x: number, z: number, scale: number, scarfMat: MeshStandardMaterial, rotY = 0) {
@@ -742,7 +950,7 @@ export function buildStreet(): StreetScene {
       btn.position.set(0, by, 0.52);
       g.add(btn);
     }
-    root.add(g);
+    decorGroup.add(g);
   }
 
   // Helper: Candy-Cane Holiday Street Lamp (festive striped pole + warm lantern orb)
@@ -750,16 +958,16 @@ export function buildStreet(): StreetScene {
     const pole = new Mesh(new CylinderGeometry(0.11, 0.14, 3.8, 10), candy);
     pole.position.set(x, 1.9, z);
     pole.castShadow = true;
-    root.add(pole);
+    decorGroup.add(pole);
     // Curved hook arm
     box(x + faceX * 0.42, 3.82, z, 0.86, 0.16, 0.16, candy, true, false);
     box(x + faceX * 0.82, 3.62, z, 0.16, 0.42, 0.16, ink, false, false);
     const globe = new Mesh(new SphereGeometry(0.28, 8, 6), gold);
     globe.position.set(x + faceX * 0.82, 3.3, z);
-    root.add(globe);
+    decorGroup.add(globe);
     const base = new Mesh(new CylinderGeometry(0.28, 0.36, 0.36, 8), ink);
     base.position.set(x, 0.18, z);
-    root.add(base);
+    decorGroup.add(base);
   }
 
   // Helper: Stylized Snow-Dusted Christmas Tree with Festive Baubles & Gift Clusters
@@ -768,10 +976,10 @@ export function buildStreet(): StreetScene {
     base.position.set(x, 0.08, z);
     base.castShadow = true;
     base.receiveShadow = true;
-    root.add(base);
+    decorGroup.add(base);
     const rim = new Mesh(new CylinderGeometry(1.25 * scale, 1.25 * scale, 0.1, 8), ink);
     rim.position.set(x, 0.5, z);
-    root.add(rim);
+    decorGroup.add(rim);
 
     box(x, 0.85 * scale, z, 0.34 * scale, 1.2 * scale, 0.34 * scale, ink, true, false);
     for (let i = 0; i < 3; i++) {
@@ -782,12 +990,12 @@ export function buildStreet(): StreetScene {
       cone.position.set(x, y, z);
       cone.castShadow = true;
       cone.receiveShadow = true;
-      root.add(cone);
+      decorGroup.add(cone);
 
       const cap = new Mesh(new ConeGeometry(r * 0.62, h * 0.34, 8), snow);
       cap.position.set(x, y + h * 0.35, z);
       cap.receiveShadow = true;
-      root.add(cap);
+      decorGroup.add(cap);
 
       if (withOrnaments) {
         const ornMats = [xmasRed, gold, skyBlue, lilac];
@@ -795,13 +1003,13 @@ export function buildStreet(): StreetScene {
           const a = k * (Math.PI / 2) + i * 0.7;
           const orb = new Mesh(new SphereGeometry(0.15 * scale, 6, 5), ornMats[(i + k) % ornMats.length]);
           orb.position.set(x + Math.cos(a) * r * 0.88, y - h * 0.25, z + Math.sin(a) * r * 0.88);
-          root.add(orb);
+          decorGroup.add(orb);
         }
       }
     }
     const star = new Mesh(new SphereGeometry(0.3 * scale, 8, 6), gold);
     star.position.set(x, 5.25 * scale, z);
-    root.add(star);
+    decorGroup.add(star);
 
     const giftMats = [xmasRed, cobalt, gold, pine];
     for (let i = 0; i < 4; i++) {
@@ -831,10 +1039,6 @@ export function buildStreet(): StreetScene {
         box(tx + side * 0.54, th + 0.88, -0.5, 0.22, 0.12, 20.6, side < 0 ? stripeBlue : stripeRed, false, true);
       }
     }
-    // Snow-topped street skate rail wall near south corners
-    box(side * 12.1, 0.58, 12.6, 0.24, 0.95, 3.4, side < 0 ? skyBlue : pine, true, true);
-    box(side * 12.1, 1.07, 12.6, 0.32, 0.1, 3.5, snow, false, true);
-
     // Grounded snow-frosted evergreen planters at north & south ends of bleachers
     for (const endZ of [-12.2, 11.2]) {
       box(side * 15.5, 0.42, endZ, 3.8, 0.84, 2.2, concrete, true, true);
@@ -857,9 +1061,56 @@ export function buildStreet(): StreetScene {
     addCandyLamp(side * 17.8, 9.6, -side);
   }
 
-  // 3. North End Terrace — CLEANLY BEHIND z = -17.6 SO FULL 10-YARD BLUE ENDZONE IS 100% VISIBLE!
-  box(0, -0.08, -24.6, 66, 0.52, 13.6, concreteWarm, false, true); // Front edge at -17.8!
-  box(0, 0.24, -17.85, 23.2, 0.24, 0.34, stripeBlue, true, true);
+  // 3. North End Terrace + Celebratory Foam Pits Outside Both Endzones!
+  box(0, -0.08, -25.2, 66, 0.52, 12.4, concreteWarm, false, true);
+
+  // Build cushioned Foam Pits right outside North (z = -17.65) and South (z = +17.65) endzones
+  const foamPalette = [
+    createCelMaterial(0x52e5ff),
+    createCelMaterial(0xffe66d),
+    createCelMaterial(0xff6b81),
+    createCelMaterial(0xc084fc),
+    createCelMaterial(0x4ade80),
+    createCelMaterial(0xf8fafc),
+  ];
+  const pitPadBlue = createCelMaterial(0x2856d6, { roughness: 0.72 });
+  const pitPadCoral = createCelMaterial(0xef4444, { roughness: 0.72 });
+  const pitBed = createCelMaterial(0x161029, { roughness: 0.95 });
+
+  const buildFoamPit = (endSign: -1 | 1) => {
+    const pz = endSign * 17.75;
+    const padMat = endSign < 0 ? pitPadBlue : pitPadCoral;
+    // Recessed pit bed + padded perimeter cushions (width 9.6, depth 2.1)
+    box(0, 0.04, pz, 9.2, 0.08, 1.9, pitBed, false, true);
+    box(0, 0.34, pz - endSign * 1.02, 9.8, 0.56, 0.24, padMat, true, true); // field-facing pad
+    box(0, 0.38, pz + endSign * 1.02, 9.8, 0.64, 0.26, padMat, true, true); // back pad
+    box(-4.82, 0.36, pz, 0.26, 0.6, 2.28, ink, true, true);
+    box(4.82, 0.36, pz, 0.26, 0.6, 2.28, ink, true, true);
+    // Soft top bumper stripes
+    box(0, 0.64, pz - endSign * 1.02, 9.86, 0.06, 0.26, snow, false, false);
+    box(0, 0.72, pz + endSign * 1.02, 9.86, 0.06, 0.28, gold, false, false);
+
+    // Fill pit with 72 squishy colorful tilted foam cubes (batched cleanly with static meshes!)
+    let pSeed = endSign < 0 ? 731 : 947;
+    const pRand = () => ((pSeed = (pSeed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const cubeGeo = new BoxGeometry(0.42, 0.42, 0.42);
+    for (let i = 0; i < 72; i++) {
+      const col = i % 18;
+      const row = Math.floor(i / 18);
+      const cx = -4.25 + col * 0.5 + (pRand() - 0.5) * 0.2;
+      const cz = pz - 0.68 + row * 0.44 + (pRand() - 0.5) * 0.16;
+      const cy = 0.28 + (row % 2) * 0.1 + pRand() * 0.16;
+      const cube = new Mesh(cubeGeo, foamPalette[i % foamPalette.length]);
+      cube.position.set(cx, cy, cz);
+      cube.rotation.set((pRand() - 0.5) * 0.85, pRand() * Math.PI, (pRand() - 0.5) * 0.85);
+      cube.scale.setScalar(0.85 + pRand() * 0.34);
+      cube.castShadow = false;
+      cube.receiveShadow = true;
+      root.add(cube);
+    }
+  };
+  buildFoamPit(-1);
+  buildFoamPit(1);
 
   // Main Center Glass Stadium Pavilion (two-story sunlit concrete + diagonal-striped glass)
   box(0, 2.6, -28.6, 22, 5.2, 5.4, concrete, true, true);
@@ -900,9 +1151,8 @@ export function buildStreet(): StreetScene {
     }
   }
 
-  // 4. Low South Terrace Perimeter (for 2H flipped camera views, clears 1H camera!)
-  box(0, -0.1, 23.6, 58, 0.5, 11.6, concreteWarm, false, true);
-  box(0, 0.22, 17.85, 23.2, 0.22, 0.32, stripeRed, true, true);
+  // 4. Low South Terrace Perimeter (cleanly behind South Foam Pit!)
+  box(0, -0.1, 24.6, 58, 0.5, 10.2, concreteWarm, false, true);
   for (const sx of [-19, 19]) {
     box(sx, 2.3, 27.2, 10, 5.1, 4.5, sx < 0 ? concrete : cobalt, true, true);
     box(sx, 2.5, 24.88, 8.4, 3.0, 0.18, glass, false, true);
@@ -1023,9 +1273,9 @@ export function buildStreet(): StreetScene {
     220,
   );
   const mainSign = new Mesh(new PlaneGeometry(13.8, 1.65), new MeshBasicMaterial({ map: mainSignTex, side: DoubleSide }));
-  mainSign.position.set(0, 1.12, -18.6);
+  mainSign.position.set(0, 1.18, -19.8);
   root.add(mainSign);
-  box(0, 1.12, -18.74, 14.1, 1.92, 0.22, ink, true, true);
+  box(0, 1.18, -19.94, 14.1, 1.92, 0.22, ink, true, true);
 
   // Flanking Vertical Stadium Poster Totems showcasing the user's real FF-HUDDLE sunset poster (Image 2)!
   const leftPosterTex = makePosterTexture('圣诞特别版 · 立即开战');
@@ -1049,24 +1299,111 @@ export function buildStreet(): StreetScene {
   addPosterTotem(-10.8, -19.6, leftPosterTex, 0.22);
   addPosterTotem(10.8, -19.6, rightPosterTex, -0.22);
 
-  // 9. Warm Festive String Lights Across North Plaza
-  const bulbs = new InstancedMesh(new SphereGeometry(0.14, 7, 5), new MeshBasicMaterial({ color: 0xfff3a8 }), 64);
+  // 9. Cozy Warm Edison String Lights Across North Plaza & Both Sidelines (1 InstancedMesh draw call!)
+  const bulbMat = new MeshBasicMaterial({ color: 0xffe9a6 });
+  const bulbs = new InstancedMesh(new SphereGeometry(0.15, 7, 5), bulbMat, 128);
   const temp = new Object3D();
+  let bulbIdx = 0;
   for (let i = 0; i < 64; i++) {
     const t = i / 63;
     const x = -18 + t * 36;
     const sag = Math.sin(t * Math.PI * 2) * 0.55;
     temp.position.set(x, 6.2 - Math.abs(sag), -18.2);
+    temp.scale.setScalar(1.0 + (i % 3 === 0 ? 0.22 : 0));
     temp.updateMatrix();
-    bulbs.setMatrixAt(i, temp.matrix);
+    bulbs.setMatrixAt(bulbIdx++, temp.matrix);
   }
-  root.add(bulbs);
+  // East & West sideline warm glowing overhead festoon canopies!
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 32; i++) {
+      const t = i / 31;
+      const z = -10.2 + t * 19.8;
+      const sag = Math.sin(t * Math.PI * 3) * 0.42;
+      temp.position.set(side * 16.9, 4.35 - Math.abs(sag), z);
+      temp.scale.setScalar(0.95 + (i % 2) * 0.18);
+      temp.updateMatrix();
+      bulbs.setMatrixAt(bulbIdx++, temp.matrix);
+    }
+  }
+  decorGroup.add(bulbs);
   for (const px of [-18, 0, 18]) {
     box(px, 3.1, -18.2, 0.16, 6.2, 0.16, ink, true, false);
   }
 
-  // Batch all static geometry before attaching animated Snow Globe & particles!
-  batchStaticMeshes(root);
+  // 9B. Randomized Street-Art Murals, Cozy Fire-Pit Warmers, Retro Boombox & Pennant Garlands (batched in decorGroup!)
+  const vibePrimaryMat = createCelMaterial(new Color(vibe.primary).getHex());
+  const vibeSecondaryMat = createCelMaterial(new Color(vibe.secondary).getHex());
+  const vibeAccentMat = createCelMaterial(new Color(vibe.accent).getHex(), { emissive: vibe.glow, emissiveIntensity: 0.22 });
+  const muralTexL = makeGraffitiMuralTexture(vibe, seedNum + 17);
+  const muralTexR = makeGraffitiMuralTexture(vibe, seedNum + 91);
+
+  for (const side of [-1, 1]) {
+    // Courtside Street-Art Graffiti Mural Boards behind bleachers
+    const muralFrame = new Mesh(new BoxGeometry(0.32, 3.3, 6.8), ink);
+    muralFrame.position.set(side * 19.1, 1.85, -13.6);
+    muralFrame.castShadow = true;
+    decorGroup.add(muralFrame);
+    const muralFace = new Mesh(
+      new PlaneGeometry(6.3, 2.9),
+      new MeshBasicMaterial({ map: side < 0 ? muralTexL : muralTexR, side: DoubleSide }),
+    );
+    muralFace.position.set(side * 18.9, 1.85, -13.6);
+    muralFace.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+    decorGroup.add(muralFace);
+
+    // Cozy Glowing Winter Street Fire-Pit Braziers at bleacher corners!
+    for (const fz of [-14.2, 13.4]) {
+      const bowl = new Mesh(new CylinderGeometry(0.68, 0.42, 0.55, 10), ink);
+      bowl.position.set(side * 13.8, 0.32, fz);
+      bowl.castShadow = true;
+      decorGroup.add(bowl);
+      const ember = new Mesh(
+        new SphereGeometry(0.46, 8, 6),
+        new MeshBasicMaterial({ color: 0xff9f38 }),
+      );
+      ember.position.set(side * 13.8, 0.56, fz);
+      ember.scale.set(1.0, 0.55, 1.0);
+      decorGroup.add(ember);
+    }
+
+    // Festive Randomized Street Pennants along sideline light cables (alternating vibe colors)
+    for (let p = 0; p < 10; p++) {
+      const pz = -9.4 + p * 2.02;
+      const flag = new Mesh(
+        new ConeGeometry(0.24, 0.52, 3),
+        p % 3 === 0 ? vibePrimaryMat : p % 3 === 1 ? vibeSecondaryMat : vibeAccentMat,
+      );
+      flag.position.set(side * 16.9, 3.92, pz);
+      flag.rotation.x = Math.PI;
+      decorGroup.add(flag);
+    }
+  }
+
+  // Trendy Retro Street Boombox Stack + Leaning Skateboard Decks (randomized side!)
+  const boomSide = vibeRand() > 0.5 ? 1 : -1;
+  const bx = boomSide * 14.3;
+  const bz = -16.8 + (vibeRand() - 0.5) * 1.4;
+  box(bx, 0.65, bz, 2.1, 1.15, 0.85, ink, true, true);
+  box(bx, 0.65, bz + 0.04, 1.9, 0.95, 0.82, vibeSecondaryMat, false, true);
+  for (const wx of [-0.55, 0.55]) {
+    const woofer = new Mesh(new CylinderGeometry(0.34, 0.34, 0.14, 14), vibeAccentMat);
+    woofer.rotation.x = Math.PI / 2;
+    woofer.position.set(bx + wx, 0.65, bz + 0.44);
+    decorGroup.add(woofer);
+  }
+  // Leaning colorful street skateboards next to bleachers
+  for (let sk = 0; sk < 3; sk++) {
+    const deck = new Mesh(
+      new BoxGeometry(0.26, 0.92, 0.06),
+      sk % 2 === 0 ? vibePrimaryMat : vibeAccentMat,
+    );
+    deck.position.set(-boomSide * 13.1, 0.48, -11.4 + sk * 0.72);
+    deck.rotation.set(0.18, boomSide * 0.4, (sk - 1) * 0.14);
+    decorGroup.add(deck);
+  }
+
+  // Batch surroundings geometry independently so mobile tiers can cull surroundings while preserving core field!
+  batchStaticMeshes(decorGroup);
 
   // 10. Animated Left Rotating 3D Snow Globe (100% TRUE SPHERE & CIRCULAR BASE in world meters!)
   const globeAnimGroup = new Group();
@@ -1212,14 +1549,47 @@ export function buildStreet(): StreetScene {
 
   return {
     root,
+    vibeName: vibe.name,
+    setFlipped(flipped: boolean) {
+      if (flipped === fieldFlipped) return;
+      fieldFlipped = flipped;
+      fieldMat.map = flipped ? fieldTexFlipped : fieldTexNormal;
+      fieldMat.needsUpdate = true;
+    },
+    setAtmosphere(skyHex: string, horizonHex: string) {
+      const top = new Color(skyHex).multiplyScalar(0.72);
+      const mid = new Color(skyHex).lerp(new Color('#ffb88c'), 0.22);
+      const hor = new Color(horizonHex).lerp(new Color('#ffd9a8'), 0.42);
+      skyUniforms.topColor.value.copy(top);
+      skyUniforms.midColor.value.copy(mid);
+      skyUniforms.horizonColor.value.copy(hor);
+    },
+    applyPerformancePolicy(policy: PerformancePolicy) {
+      const showDecor = policy.surroundings.decorations;
+      decorGroup.visible = showDecor;
+      globeAnimGroup.visible = showDecor;
+      particles.visible = policy.surroundings.particles;
+      decorGroup.traverse((o) => {
+        if (o instanceof Mesh) o.castShadow = policy.surroundings.castShadows;
+      });
+      globeAnimGroup.traverse((o) => {
+        if (o instanceof Mesh) o.castShadow = policy.surroundings.castShadows;
+      });
+    },
     update(time: number) {
       tapeTex.offset.x = time * 0.065;
-      snowGlobeRotor.rotation.y = time * 0.52;
-      innerSnow.rotation.y = -time * 0.85;
-      innerSnow.position.y = Math.sin(time * 1.8) * 0.22;
-      crownHalo.rotation.z = time * 0.6;
-      particles.position.y = -((time * 0.42) % 14);
-      particles.rotation.y = Math.sin(time * 0.05) * 0.12;
+      // Subtle warm Edison fairy-bulb breathing twinkle
+      bulbMat.color.setHSL(0.11, 0.85, 0.78 + Math.sin(time * 2.6) * 0.06);
+      if (globeAnimGroup.visible) {
+        snowGlobeRotor.rotation.y = time * 0.52;
+        innerSnow.rotation.y = -time * 0.85;
+        innerSnow.position.y = Math.sin(time * 1.8) * 0.22;
+        crownHalo.rotation.z = time * 0.6;
+      }
+      if (particles.visible) {
+        particles.position.y = -((time * 0.42) % 14);
+        particles.rotation.y = Math.sin(time * 0.05) * 0.12;
+      }
     },
   };
 }

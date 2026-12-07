@@ -2,7 +2,6 @@ import {
   ACESFilmicToneMapping,
   AmbientLight,
   CircleGeometry,
-  Color,
   DirectionalLight,
   HemisphereLight,
   Mesh,
@@ -15,12 +14,17 @@ import {
 } from 'three';
 import type { MotionKind } from '../contracts';
 import { ActorView, type ActorAsset } from '../render/actors';
+import { buildLockerBackdropScene } from '../render/locker_backdrop';
+import { disposeTree } from '../render/resources';
+import { getStadiumMeta, type StadiumId } from './stadiums';
 import {
   applyRosterLookChange,
   BOTTOM_STYLES,
+  FACE_PRESETS,
   GLOVE_STYLES,
   HAIR_COLORS,
   hairStylesForGender,
+  HEADGEAR_STYLES,
   OUTFIT_PRESETS,
   SHOE_STYLES,
   TOP_STYLES,
@@ -43,6 +47,11 @@ const ARROW_RIGHT_SVG = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M1
  */
 export class LockerRoomOverlay {
   private root: HTMLElement;
+  private bgCanvas: HTMLCanvasElement;
+  private bgRenderer?: WebGLRenderer;
+  private bgScene?: Scene;
+  private bgCamera?: PerspectiveCamera;
+  private stadiumId: StadiumId = 'xmas';
   private canvas: HTMLCanvasElement;
   private renderer?: WebGLRenderer;
   private scene?: Scene;
@@ -63,6 +72,8 @@ export class LockerRoomOverlay {
   private abort = new AbortController();
 
   onChange: (slot: number, look: PlayerLook, teamOutfitChanged: boolean) => void = () => {};
+  onRename: (slot: number, name: string) => void = () => {};
+  getPlayerName: (slot: number) => string = (slot) => `球员 ${slot + 1}`;
   onResetDefaults: () => PlayerLook[] = () => [];
   onStarsChange: (stars: 1 | 2 | 3) => void = () => {};
   onClose: () => void = () => {};
@@ -73,8 +84,11 @@ export class LockerRoomOverlay {
     this.root.hidden = true;
     this.root.setAttribute('aria-label', 'FF-HUDDLE 更衣室 3D 定制');
     this.root.innerHTML = `
+      <canvas class="locker-bg-canvas" id="locker-bg-canvas" aria-hidden="true"></canvas>
+      <div class="locker-bg-veil" aria-hidden="true"></div>
       <canvas class="locker-canvas" id="locker-canvas"></canvas>
       <div class="locker-top">
+        <span class="locker-stadium-pill" id="locker-stadium-pill">圣诞特别场</span>
         <div class="locker-roster" id="locker-roster">
           ${SLOT_TITLES.map((t, i) => `<button type="button" data-slot="${i}" class="${i === 0 ? 'active' : ''}">${t}</button>`).join('')}
         </div>
@@ -113,9 +127,13 @@ export class LockerRoomOverlay {
           <div class="swatch-grid" id="locker-outfit-swatches">
             ${OUTFIT_PRESETS.map(
               (o, i) =>
-                `<button type="button" class="dot-swatch ${o.kind !== 'custom' ? 'orig-badge' : ''}" data-outfit="${i}" title="${o.name}" style="background:${o.accent}">${o.kind === 'original_flames' ? 'F' : o.kind === 'original_lug' ? 'L' : ''}</button>`,
+                `<button type="button" class="dot-swatch ${o.kind !== 'custom' ? 'orig-badge' : ''}" data-outfit="${i}" title="${o.name}" style="background:${o.accent}">${o.kind === 'original_flames' ? 'F' : o.kind === 'original_lug' ? 'L' : o.kind === 'team_kit_a' ? 'A' : o.kind === 'team_kit_b' ? 'B' : ''}</button>`,
             ).join('')}
           </div>
+        </div>
+        <div class="side-block">
+          <div class="side-head"><b>球员姓名</b><span class="badge-solo">本局有效</span></div>
+          <input type="text" class="locker-name-input" id="locker-name-input" maxlength="24" placeholder="输入球员姓名（刷新重置）" autocomplete="off" spellcheck="false">
         </div>
         <div class="side-block">
           <div class="side-head"><b>球衣号码</b><span class="badge-solo">独立</span></div>
@@ -139,6 +157,22 @@ export class LockerRoomOverlay {
             <button type="button" class="mini-step" data-field="glove" data-dir="1" aria-label="下一款手套">▶</button>
           </div>
         </div>
+        <div class="side-block">
+          <div class="side-head"><b>脸型</b><span class="badge-solo">9 款</span></div>
+          <div class="stepper-row">
+            <button type="button" class="mini-step" data-field="face" data-dir="-1" aria-label="上一款脸型">◀</button>
+            <span class="step-val" id="locker-face-val"></span>
+            <button type="button" class="mini-step" data-field="face" data-dir="1" aria-label="下一款脸型">▶</button>
+          </div>
+        </div>
+        <div class="side-block">
+          <div class="side-head"><b>头部配件</b><span class="badge-solo">防撞头套</span></div>
+          <div class="stepper-row">
+            <button type="button" class="mini-step" data-field="headgear" data-dir="-1" aria-label="上一款头套">◀</button>
+            <span class="step-val" id="locker-headgear-val"></span>
+            <button type="button" class="mini-step" data-field="headgear" data-dir="1" aria-label="下一款头套">▶</button>
+          </div>
+        </div>
       </aside>
       <div class="locker-bottom">
         <button type="button" class="locker-btn locker-random" id="locker-random">
@@ -156,6 +190,7 @@ export class LockerRoomOverlay {
       </div>
     `;
     parent.appendChild(this.root);
+    this.bgCanvas = this.root.querySelector<HTMLCanvasElement>('#locker-bg-canvas')!;
     this.canvas = this.root.querySelector<HTMLCanvasElement>('#locker-canvas')!;
     this.bindEvents();
   }
@@ -239,6 +274,26 @@ export class LockerRoomOverlay {
     );
 
     this.root.querySelector('#locker-random')!.addEventListener('click', () => this.randomizeCurrent(), { signal });
+    const nameInput = this.root.querySelector<HTMLInputElement>('#locker-name-input')!;
+    nameInput.addEventListener(
+      'change',
+      () => {
+        const val = nameInput.value.trim();
+        if (val) {
+          this.onRename(this.selectedSlot, val);
+        }
+        nameInput.value = this.getPlayerName(this.selectedSlot);
+      },
+      { signal },
+    );
+    nameInput.addEventListener(
+      'keydown',
+      (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') nameInput.blur();
+      },
+      { signal },
+    );
     this.root.querySelector('#locker-reset')!.addEventListener('click', () => this.resetAllDefaults(), { signal });
     this.root.querySelector('#locker-done')!.addEventListener('click', () => this.close(), { signal });
     this.root.querySelector<HTMLSelectElement>('#locker-stars-select')!.addEventListener(
@@ -280,16 +335,46 @@ export class LockerRoomOverlay {
     );
   }
 
+  setStadium(stadiumId: StadiumId): void {
+    this.stadiumId = stadiumId;
+    const pill = this.root.querySelector('#locker-stadium-pill');
+    if (pill) pill.textContent = getStadiumMeta(stadiumId).name.zh;
+    if (this.bgRenderer) {
+      if (this.bgScene) {
+        disposeTree(this.bgScene);
+        this.bgScene.clear();
+      }
+      this.bgScene = buildLockerBackdropScene(stadiumId);
+      this.renderBackdrop();
+    }
+  }
+
+  private renderBackdrop(): void {
+    if (!this.bgRenderer || !this.bgScene || !this.bgCamera) return;
+    this.bgRenderer.render(this.bgScene, this.bgCamera);
+  }
+
   private ensureStage(): void {
     if (this.renderer || !this.asset) return;
-    this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+    // Low-cost blurred stadium backdrop renderer (0.45x resolution -> smooth Gaussian DOF via CSS blur)
+    this.bgRenderer = new WebGLRenderer({ canvas: this.bgCanvas, antialias: false, alpha: false, powerPreference: 'low-power' });
+    this.bgRenderer.outputColorSpace = SRGBColorSpace;
+    this.bgRenderer.toneMapping = ACESFilmicToneMapping;
+    this.bgRenderer.toneMappingExposure = 1.02;
+    this.bgCamera = new PerspectiveCamera(42, 1, 0.2, 80);
+    this.bgCamera.position.set(0, 3.2, 4.2);
+    this.bgCamera.lookAt(0, 1.9, -18);
+    this.bgScene = buildLockerBackdropScene(this.stadiumId);
+
+    // Foreground sharp character renderer (alpha: true so blurred stadium shows cleanly behind player!)
+    this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
 
     this.scene = new Scene();
-    this.scene.background = new Color('#dcd0f8');
+    this.scene.background = null;
 
     this.camera = new PerspectiveCamera(34, 1, 0.1, 30);
     this.camera.position.set(0, 1.06, 4.55);
@@ -344,6 +429,13 @@ export class LockerRoomOverlay {
     this.camera.aspect = w / Math.max(1, h);
     this.camera.fov = h <= 500 ? 39 : 34;
     this.camera.updateProjectionMatrix();
+    if (this.bgRenderer && this.bgCamera) {
+      this.bgRenderer.setPixelRatio(0.45);
+      this.bgRenderer.setSize(w, h, false);
+      this.bgCamera.aspect = w / Math.max(1, h);
+      this.bgCamera.updateProjectionMatrix();
+      this.renderBackdrop();
+    }
   }
 
   private pickRandomRevealClip(): void {
@@ -388,6 +480,10 @@ export class LockerRoomOverlay {
       look.number = (look.number + dir + 100) % 100;
     } else if (field === 'glove') {
       look.gloveStyle = (look.gloveStyle + dir + GLOVE_STYLES.length) % GLOVE_STYLES.length;
+    } else if (field === 'face') {
+      look.face = ((look.face ?? 0) + dir + FACE_PRESETS.length) % FACE_PRESETS.length;
+    } else if (field === 'headgear') {
+      look.headgear = ((look.headgear ?? 0) + dir + HEADGEAR_STYLES.length) % HEADGEAR_STYLES.length;
     }
     this.commitCurrent(outfitChanged);
   }
@@ -402,6 +498,8 @@ export class LockerRoomOverlay {
     look.bottomStyle = BOTTOM_STYLES[Math.floor(Math.random() * BOTTOM_STYLES.length)].id;
     look.shoeStyle = Math.floor(Math.random() * SHOE_STYLES.length);
     look.gloveStyle = Math.floor(Math.random() * GLOVE_STYLES.length);
+    look.face = Math.floor(Math.random() * FACE_PRESETS.length);
+    look.headgear = Math.random() < 0.35 ? Math.floor(Math.random() * HEADGEAR_STYLES.length) : 0;
     look.number = Math.floor(Math.random() * 100);
     // Keep team jersey color consistent across teammates unless explicitly changed via 球衣套装!
     this.commitCurrent(false);
@@ -445,6 +543,8 @@ export class LockerRoomOverlay {
     const bottom = BOTTOM_STYLES.find((b) => b.id === look.bottomStyle) ?? BOTTOM_STYLES[0];
     const shoe = SHOE_STYLES[look.shoeStyle % SHOE_STYLES.length] ?? SHOE_STYLES[0];
     const glove = GLOVE_STYLES[look.gloveStyle % GLOVE_STYLES.length] ?? GLOVE_STYLES[0];
+    const face = FACE_PRESETS[(look.face ?? 0) % FACE_PRESETS.length] ?? FACE_PRESETS[0];
+    const headgear = HEADGEAR_STYLES[(look.headgear ?? 0) % HEADGEAR_STYLES.length] ?? HEADGEAR_STYLES[0];
     const outfit = OUTFIT_PRESETS[look.outfit % OUTFIT_PRESETS.length] ?? OUTFIT_PRESETS[0];
 
     this.root.querySelector('#locker-tag-0')!.innerHTML = `<em>发型</em> <b>${hair.label}</b>`;
@@ -453,9 +553,15 @@ export class LockerRoomOverlay {
     this.root.querySelector('#locker-tag-3')!.innerHTML = `<em>球鞋</em> <i class="swatch" style="background:${shoe.accent}"></i><b>${shoe.name}</b>`;
 
     this.root.querySelector('#locker-outfit-val')!.textContent = outfit.name;
+    const nameInput = this.root.querySelector<HTMLInputElement>('#locker-name-input');
+    if (nameInput && document.activeElement !== nameInput) {
+      nameInput.value = this.getPlayerName(this.selectedSlot);
+    }
     this.root.querySelector('#locker-number-val')!.textContent = `#${look.number}`;
     this.root.querySelector('#locker-haircolor-name')!.textContent = color.name;
     this.root.querySelector('#locker-glove-val')!.textContent = glove.name;
+    this.root.querySelector('#locker-face-val')!.textContent = face.name;
+    this.root.querySelector('#locker-headgear-val')!.textContent = headgear.name;
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-outfit]').forEach((b) =>
       b.classList.toggle('active', Number(b.dataset.outfit) === look.outfit),
@@ -507,6 +613,11 @@ export class LockerRoomOverlay {
     this.previewActor?.dispose();
     this.scene?.clear();
     this.renderer?.dispose();
+    if (this.bgScene) {
+      disposeTree(this.bgScene);
+      this.bgScene.clear();
+    }
+    this.bgRenderer?.dispose();
     this.root.remove();
   }
 }

@@ -173,8 +173,8 @@ test('dead-ball players stand still, QB release is fast (~0.54s), defense slots 
   assert.ok(FEMALE_HAIR_STYLES.every((h) => h.mesh || h.santaHat), 'female must not have a bald option');
   assert.ok(MALE_HAIR_STYLES.filter((h) => h.mesh).length >= 6 && MALE_HAIR_STYLES.some((h) => h.santaHat && !h.mesh));
   assert.deepEqual(TOP_STYLES.map((t) => t.id), ['short_sleeve', 'vest']);
-  assert.ok(BOTTOM_STYLES.some((b) => b.id === 'pants') && BOTTOM_STYLES.some((b) => b.id === 'shorts_short') && BOTTOM_STYLES.some((b) => b.id === 'shorts_long'));
-  assert.ok(SHOE_STYLES.length >= 5 && GLOVE_STYLES.length >= 5);
+  assert.ok(BOTTOM_STYLES.some((b) => b.id === 'pants') && BOTTOM_STYLES.some((b) => b.id === 'shorts_long') && BOTTOM_STYLES.some((b) => b.id === 'shorts_ankle'));
+  assert.ok(SHOE_STYLES.length >= 6 && GLOVE_STYLES.length >= 6);
 
   // Auto Match AI snaps and runs plays automatically
   const mAuto = new MatchSimulation(specs);

@@ -19,6 +19,28 @@ import {
   type RouteCut,
 } from './playbook';
 import { computeReceiverOpenness, solvePassTrajectory, sweptFlagContact } from './passing';
+import {
+  canForwardPass,
+  constrainQbRun,
+  createDefaultRosters,
+  createFlagState,
+  createQbState,
+  DEFAULT_FLAG_CONFIG,
+  LineupController,
+  netYards,
+  observeBallCrossing,
+  planPass,
+  pullFlag,
+  recordDefenderTouch,
+  recordExchange,
+  SkillCooldowns,
+  type EditableTactic,
+  type FieldEffect,
+  type FlagSide,
+  type FlagState,
+  type QbState,
+  type StatEvent,
+} from '../logic';
 
 export const FIELD = { halfWidth: 13.35, halfLength: 29.75, goal: 21.25, yard: FIELD_YARD };
 
@@ -113,6 +135,14 @@ export class MatchSimulation {
   extra = false;
   playSerial = 0;
 
+  // Codex Wave 1 pure logic integration: 10-player independent rosters, two-flag state, QB IFAF lock & skill cooldowns
+  readonly lineupController = new LineupController(createDefaultRosters(), 'home');
+  carrierFlags: FlagState = createFlagState('0');
+  droppedFlags: { side: FlagSide; x: number; y: number; z: number }[] = [];
+  qbState: QbState = createQbState('0');
+  readonly skillCooldowns = new SkillCooldowns();
+  private qbHomeX = 0;
+
   // FF Playbook, RB handoff, Close Press & Deep Defense state
   userOffensePlayId = 'mesh';
   userDefensePlanId = 'cover2';
@@ -125,6 +155,16 @@ export class MatchSimulation {
   rbTask: 'none' | 'approach' | 'carrying' | 'cancelled' = 'none';
   rbIndex = -1;
   snapElapsed = 0;
+  // Wave 2 custom edited offense tactic + authoritative stat/audio event hooks
+  customOffenseTactic?: EditableTactic;
+  onStatEvent?: (event: StatEvent) => void;
+  onAudioCue?: (effect: FieldEffect, playerIndex: number) => void;
+  private activePassId?: string;
+  private activePassStartZ = 0;
+  private activePassCatchZ = 0;
+  private activePassCompleted = false;
+  private flagPullSeq = 0;
+  private lastSprintCue = -1;
 
   private routes = new Map<number, RouteRuntime>();
   private flightGoals = new Map<number, Vec2>();
@@ -159,7 +199,26 @@ export class MatchSimulation {
     this.lineup();
   }
 
+  /** Maps active pitch array index (0..9) to persistent Wave 1 roster ID (never array index). */
+  stablePlayerId(index: number): string {
+    const p = this.players[index];
+    if (!p) return 'home-O-QB';
+    const isOff = p.team === this.possession;
+    if (isOff) {
+      return `${p.team}-O-${OFFENSE_SLOTS[p.slot] ?? 'QB'}`;
+    }
+    return `${p.team}-D-${DEF_SLOT_BY_INDEX[p.slot] ?? 'LB'}`;
+  }
+
+  /** Applies a custom edited offense tactic from Codex's TacticEditor! */
+  setCustomOffenseTactic(tactic?: EditableTactic): void {
+    this.customOffenseTactic = tactic;
+    if (tactic) this.userOffensePlayId = tactic.id;
+    if (this.phase === 'ready' && this.possession === 'home') this.lineup();
+  }
+
   setOffensePlay(id: string): void {
+    this.customOffenseTactic = undefined;
     this.userOffensePlayId = getOffensePlay(id).id;
     if (this.phase === 'ready' && this.possession === 'home') this.lineup();
   }
@@ -227,6 +286,14 @@ export class MatchSimulation {
     this.rbFeintWait = 0;
     this.playSerial++;
     this.aiPassAt = 1.65 + this.random() * 1.25;
+    this.lineupController.switchPossession(this.possession);
+    this.carrierFlags = createFlagState(String(off));
+    this.droppedFlags = [];
+    this.qbState = createQbState(String(off));
+    this.skillCooldowns.reset();
+    this.activePassId = undefined;
+    this.activePassCompleted = false;
+    this.flagPullSeq = 0;
 
     // Respect user-selected play; when Auto Match is enabled, AI picks both offense & defense plays automatically!
     if (this.autoPlay && this.possession === 'home') {
@@ -301,18 +368,36 @@ export class MatchSimulation {
       p.plantRemaining = 0;
       p.focusDistance = Infinity;
       p.movementPhase = 'idle';
-      // Authentic pre-snap athletic stances from motion_lab.tscn (WR 2-point & DB ready stance!)
-      p.motion = attack ? (s >= 2 ? 'wr_stance' : 'idle') : 'cb_stance';
+      // Authentic pre-snap athletic stances: Center crouched snap-ready, WR 2-point, DB ready stance!
+      p.motion = attack ? (s === 1 ? 'snap' : s >= 2 ? 'wr_stance' : 'idle') : 'cb_stance';
+      if (attack && s === 0) this.qbHomeX = p.position.x;
       p.lastIntentYaw = p.yaw;
     }
 
     // Build FF route waypoints & cache RouteCutDetector results per receiver (slots 1..4)
+    const useCustom = this.possession === 'home' && this.customOffenseTactic && this.customOffenseTactic.side === 'offense';
+    if (useCustom && this.customOffenseTactic?.formation) {
+      for (let s = 0; s < 5; s++) {
+        const idx = off + s;
+        const pid = this.stablePlayerId(idx);
+        const fPt = this.customOffenseTactic.formation[pid];
+        if (fPt) {
+          this.players[idx].position.x = clamp(fPt.x, -FIELD.halfWidth + 0.7, FIELD.halfWidth - 0.7);
+          this.players[idx].position.z = clamp(fPt.z, -FIELD.halfLength + 0.6, FIELD.halfLength - 0.6);
+          if (s === 0) this.qbHomeX = this.players[idx].position.x;
+        }
+      }
+    }
     for (let s = 1; s <= 4; s++) {
       const idx = off + s;
       const slotName = OFFENSE_SLOTS[s] as 'C' | 'X' | 'Y' | 'Z';
       const routeId = this.activeOffensePlay.routes[slotName];
       const start = { ...this.players[idx].position };
-      const points = buildRouteWaypoints(routeId, start, d, FIELD.halfLength - 0.5, d < 0 ? -1 : 1);
+      const customRoute = useCustom ? this.customOffenseTactic!.routes.find((r) => r.playerId === this.stablePlayerId(idx)) : undefined;
+      const points =
+        customRoute && customRoute.waypoints.length > 0
+          ? customRoute.waypoints.map((w) => ({ ...w }))
+          : buildRouteWaypoints(routeId, start, d, FIELD.halfLength - 0.5, d < 0 ? -1 : 1);
       const cuts = detectRouteCuts(start, points);
       const last = points[points.length - 1] ?? start;
       const prev = points.length > 1 ? points[points.length - 2] : start;
@@ -412,7 +497,7 @@ export class MatchSimulation {
       return false;
     const qb = this.players[this.quarterback],
       target = this.players[id];
-    if ((qb.position.z - this.los) * this.direction() > 0.1) {
+    if (!canForwardPass(this.qbState) || (qb.position.z - this.los) * this.direction() > 0.1) {
       if (!ai) this.message = '已越过开球线，不能向前传球';
       return false;
     }
@@ -452,9 +537,16 @@ export class MatchSimulation {
       x: FIELD.halfWidth - 0.4,
       z: FIELD.halfLength - 0.5,
     });
+    // Codex Wave 1 QB pass precision scatter (scales with distance + QB running speed)
+    const runRatio = clamp(qb.speed / Math.max(1, qb.maxSpeed ?? SPEED.carrier), 0, 1);
+    const planned = planPass(start, solved.target, runRatio, () => this.random());
+    const finalTarget = {
+      x: clamp(planned.target.x, -FIELD.halfWidth + 0.4, FIELD.halfWidth - 0.4),
+      z: clamp(planned.target.z, -FIELD.halfLength + 0.5, FIELD.halfLength - 0.5),
+    };
     this.flight = {
       from: { x: start.x, y: 1.48, z: start.z },
-      to: { x: solved.target.x, y: solved.high ? 1.55 : 1.22, z: solved.target.z },
+      to: { x: finalTarget.x, y: solved.high ? 1.55 : 1.22, z: finalTarget.z },
       elapsed: 0,
       duration: solved.duration,
       arcHeight: solved.arcHeight,
@@ -470,6 +562,18 @@ export class MatchSimulation {
     this.passed = true;
     this.phase = 'flight';
     this.flightAssignWait = 0;
+
+    // Emit authoritative pass_attempt stat event
+    const passId = `play${this.playSerial}:pass`;
+    this.activePassId = passId;
+    this.activePassStartZ = start.z;
+    this.activePassCompleted = false;
+    this.onStatEvent?.({
+      id: `${passId}:attempt`,
+      type: 'pass_attempt',
+      passId,
+      passerId: this.stablePlayerId(this.quarterback),
+    });
   }
 
   gesture(g: StickGesture): void {
@@ -560,6 +664,10 @@ export class MatchSimulation {
     }
     if (kind || skill || g === 'down') {
       p.cooldown = tier.cooldown;
+      if (this.controlled === this.owner) {
+        this.skillCooldowns.reset();
+        this.skillCooldowns.activate('fancy', tier.cooldown);
+      }
       p.evadeUntil = this.totalTime + (p.duck ? 2 : 0.65);
       if (kind) {
         if (kind === 'juke' || kind === 'hop_right' || kind === 'spin_left' || kind === 'spin_right')
@@ -616,7 +724,67 @@ export class MatchSimulation {
     if (hit) {
       const evaded = carrier.evadeUntil > this.totalTime && this.random() < (carrier.duck ? 0.92 : 0.78);
       if (!evaded) {
-        this.endPlay('拔旗', carrier.position.z);
+        // Codex Wave 1 two-flag pull state machine with anatomical left/right waist anchors!
+        const rightX = Math.cos(carrier.yaw);
+        const rightZ = -Math.sin(carrier.yaw);
+        const flagCarrier = {
+          id: carrier.id,
+          team: carrier.team,
+          position: { x: carrier.position.x, y: 0.92, z: carrier.position.z },
+          yaw: carrier.yaw,
+          anchors: {
+            left: { x: carrier.position.x - rightX * 0.24, y: 0.92, z: carrier.position.z - rightZ * 0.24 },
+            right: { x: carrier.position.x + rightX * 0.24, y: 0.92, z: carrier.position.z + rightZ * 0.24 },
+          },
+        };
+        const flagDefender = {
+          id: p.id,
+          team: p.team,
+          position: { x: p.position.x, y: 0.92, z: p.position.z },
+          yaw: p.yaw,
+        };
+        if (this.carrierFlags.playerId !== carrier.id) {
+          this.carrierFlags = createFlagState(carrier.id);
+        }
+        const cfg = {
+          ...DEFAULT_FLAG_CONFIG,
+          reach: Math.max(DEFAULT_FLAG_CONFIG.reach, radius + 0.3),
+          maxBodyDistance: Math.max(DEFAULT_FLAG_CONFIG.maxBodyDistance, radius + 0.45),
+          halfAngle: Math.PI,
+        };
+        const res = pullFlag(this.carrierFlags, { defender: flagDefender, carrier: flagCarrier, config: cfg });
+        this.carrierFlags = res.state;
+        let deadByFlags = false;
+        for (const ev of res.events) {
+          if (ev.type === 'flag_pulled') {
+            this.droppedFlags.push({ side: ev.side, x: ev.dropPosition.x, y: ev.dropPosition.y, z: ev.dropPosition.z });
+            this.flagPullSeq++;
+            this.onStatEvent?.({ id: `play${this.playSerial}:fp${this.flagPullSeq}:${ev.side}`, type: 'flag_pull', playerId: this.stablePlayerId(a.player) });
+            this.onAudioCue?.('flag', a.player);
+          } else if (ev.type === 'dead_ball') {
+            deadByFlags = true;
+          }
+        }
+        // Point-blank tackle (<=0.95m) or dive rips both flags cleanly; medium-range reach pulls one side first!
+        if (!deadByFlags && (distance <= 0.95 || a.dive) && (this.carrierFlags.leftFlag || this.carrierFlags.rightFlag)) {
+          const res2 = pullFlag(this.carrierFlags, { defender: flagDefender, carrier: flagCarrier, config: cfg });
+          this.carrierFlags = res2.state;
+          for (const ev of res2.events) {
+            if (ev.type === 'flag_pulled') {
+              this.droppedFlags.push({ side: ev.side, x: ev.dropPosition.x, y: ev.dropPosition.y, z: ev.dropPosition.z });
+              this.flagPullSeq++;
+              this.onStatEvent?.({ id: `play${this.playSerial}:fp${this.flagPullSeq}:${ev.side}`, type: 'flag_pull', playerId: this.stablePlayerId(a.player) });
+              this.onAudioCue?.('flag', a.player);
+            } else if (ev.type === 'dead_ball') {
+              deadByFlags = true;
+            }
+          }
+        }
+        if (deadByFlags || (!this.carrierFlags.leftFlag && !this.carrierFlags.rightFlag)) {
+          this.endPlay('拔旗', carrier.position.z);
+        } else {
+          this.message = this.carrierFlags.leftFlag ? '右腰旗被拔！' : '左腰旗被拔！';
+        }
       } else {
         // 44047200 Ankle-Breaker reaction: whiffed defender briefly stumbles!
         p.staggerTimer = 0.65;
@@ -639,10 +807,24 @@ export class MatchSimulation {
     if (p.visual?.kind !== kind) this.visual(p, kind);
     this.flight = undefined;
     this.owner = id;
+    this.carrierFlags = createFlagState(p.id);
     this.phase = 'live';
     this.controlled = p.team === 'home' ? id : this.controlled;
     p.maxSpeed = SPEED.carrier * SPEED.matchScale;
     this.message = interception ? '抄截 · 回攻' : kind === 'one_hand' ? '单手接球' : kind === 'jump_catch' ? '花式接球' : '接球成功';
+    if (this.activePassId) {
+      const passId = this.activePassId;
+      if (interception) {
+        this.onStatEvent?.({ id: `${passId}:incomplete`, type: 'pass_incomplete', passId });
+        this.onStatEvent?.({ id: `${passId}:int`, type: 'interception', playerId: this.stablePlayerId(id) });
+        this.activePassId = undefined;
+      } else {
+        const yards = netYards(this.activePassStartZ, p.position.z, this.direction(p.team) as 1 | -1, FIELD.yard);
+        this.onStatEvent?.({ id: `${passId}:complete`, type: 'pass_complete', passId, receiverId: this.stablePlayerId(id), yards });
+        this.activePassCatchZ = p.position.z;
+        this.activePassCompleted = true;
+      }
+    }
     if (interception) {
       this.returning = true;
       this.possession = p.team;
@@ -1090,10 +1272,37 @@ export class MatchSimulation {
       return;
     }
     if (this.phase === 'ready') {
+      // Guarantee offense always faces defense and defense always faces offense pre-snap!
+      const d = this.direction();
+      const offYaw = d < 0 ? Math.PI : 0;
+      const defYaw = d < 0 ? 0 : Math.PI;
+      for (let i = 0; i < 10; i++) {
+        const p = this.players[i];
+        const isOff = i >= this.offenseBase && i < this.offenseBase + 5;
+        p.yaw = isOff ? offYaw : defYaw;
+        p.lastIntentYaw = p.yaw;
+      }
+      // Wave 2: QB lateral warm-up pacing pre-snap (stays facing defense!)
+      const qb = this.players[this.quarterback];
+      if (qb) {
+        const paceTarget = this.qbHomeX + Math.sin(this.phaseClock * 2.15) * 0.44;
+        const dx = paceTarget - qb.position.x;
+        qb.position.x = paceTarget;
+        qb.velocity.x = dx / Math.max(dt, 0.001);
+        qb.velocity.z = 0;
+        qb.speed = Math.min(1.6, Math.abs(qb.velocity.x));
+        qb.movementPhase = qb.speed > 0.25 ? 'cruising' : 'idle';
+      }
+      // Keep Center frozen in crouched pre-snap stance until snap() fires!
+      const center = this.players[this.offenseBase + 1];
+      if (center?.visual?.kind === 'snap') {
+        center.visual.elapsed = 0.02;
+      }
       if ((this.possession === 'away' && this.phaseClock > 2) || (this.autoPlay && this.phaseClock > 0.85)) this.snap();
       return;
     }
 
+    this.skillCooldowns.step(dt);
     this.clock = Math.max(0, this.clock - dt);
     if (this.clock === 0) this.halfPending = true;
     this.playClock += dt;
@@ -1112,6 +1321,8 @@ export class MatchSimulation {
         this.owner = this.rbIndex;
         this.handoffDone = true;
         this.rbTask = 'carrying';
+        this.carrierFlags = createFlagState(rb.id);
+        this.qbState = recordExchange(this.qbState, { fromId: qb.id, toId: rb.id, legal: true, kind: 'handoff' });
         rb.maxSpeed = SPEED.carrier * SPEED.matchScale;
         if (rb.team === 'home') this.controlled = this.rbIndex;
         this.message = '跑锋交递 · 突破推进';
@@ -1181,8 +1392,26 @@ export class MatchSimulation {
         }
       }
       // Snappier skill execution rate for crisp arcade feel (dive/recover retain full authored timing)
+      const prevZ = p.position.z;
       const actionStepDt = p.action && p.action.kind !== 'dive' ? dt * 1.28 : dt;
       stepPlayer(p, input, actionStepDt, this.specs);
+      // Codex Wave 1 IFAF QB LOS lock: prevent QB from running across LOS before a legal exchange
+      const dir = this.direction() as 1 | -1;
+      if (i === this.quarterback && this.owner === i && (prevZ - this.los) * dir <= 0.1) {
+        const clamped = constrainQbRun(
+          this.qbState,
+          { playerId: p.id, hasBall: true, position: p.position, leadingExtent: 0.15 },
+          this.los,
+          dir,
+        );
+        if (clamped.blocked) {
+          p.position.z = clamped.position.z;
+          p.velocity.z = 0;
+        }
+      }
+      if (this.owner === i) {
+        this.qbState = observeBallCrossing(this.qbState, p.position.z, this.los, dir);
+      }
       if (p.visual) {
         const k = p.visual.kind;
         const rate =
@@ -1231,9 +1460,17 @@ export class MatchSimulation {
     if (this.phase === 'live' && this.owner !== null) {
       const p = this.players[this.owner],
         d = this.direction(p.team);
+      if (p.speed > 4.6 && this.totalTime - this.lastSprintCue > 0.42) {
+        this.lastSprintCue = this.totalTime;
+        this.onAudioCue?.('sprint', this.owner);
+      }
       if (p.position.z * d >= FIELD.goal) {
         this.score[p.team] += this.extra ? 1 : 6;
         this.message = this.extra ? '加分成功' : '达阵 +6';
+        if (!this.extra) {
+          this.onStatEvent?.({ id: `play${this.playSerial}:td`, type: 'touchdown', playerId: this.stablePlayerId(this.owner) });
+          this.onAudioCue?.('touchdown', this.owner);
+        }
         this.endPlay(this.message, p.position.z, true, true);
       } else if (Math.abs(p.position.x) > FIELD.halfWidth || Math.abs(p.position.z) > FIELD.halfLength) this.endPlay('出界', p.position.z);
     }
@@ -1247,9 +1484,64 @@ export class MatchSimulation {
     this.ball.z = p.position.z + Math.cos(p.yaw) * 0.26;
   }
 
+  /** Wave 2 animation trigger: 2-set fall + full authored recovery (dive+recover placeholder until dedicated FallLeft/FallRight clips arrive). */
+  triggerFall(playerIndex: number, side: 'left' | 'right'): boolean {
+    const p = this.players[playerIndex];
+    if (!p || p.recovery > 0 || p.action?.kind === 'dive') return false;
+    p.yaw += side === 'left' ? -0.35 : 0.35;
+    this.onAudioCue?.('fall', playerIndex);
+    p.action = { kind: 'dive', elapsed: 0, startYaw: p.yaw, origin: { ...p.position }, serial: ++p.actionSerial };
+    p.attempt = {
+      player: playerIndex,
+      elapsed: 0,
+      contact: 99,
+      done: true,
+      dive: true,
+      direction: { x: Math.sin(p.yaw), z: Math.cos(p.yaw) },
+    };
+    return true;
+  }
+
+  /** Wave 2 animation trigger: 3-star exclusive Fancy showcase move (spin/jump_catch placeholder until dedicated Fancy clips arrive). */
+  triggerFancyMove(playerIndex: number): boolean {
+    const p = this.players[playerIndex];
+    if (!p || p.stars < 3 || p.cooldown > 0 || p.recovery > 0) return false;
+    const tier = STARS[2];
+    if (!this.skillCooldowns.activate('fancy', tier.cooldown)) return false;
+    p.cooldown = tier.cooldown;
+    p.evadeUntil = this.totalTime + 0.85;
+    p.action = { kind: 'spin_left', elapsed: 0, startYaw: p.yaw, origin: { ...p.position }, serial: ++p.actionSerial };
+    this.visual(p, 'jump_catch');
+    this.lastAction = '三星专属花式';
+    this.message = '三星专属花式！';
+    return true;
+  }
+
+  /** Marks a defender pass tip/deflection in Codex's QB rule state. */
+  notifyDefenderTouch(): void {
+    this.qbState = recordDefenderTouch(this.qbState);
+  }
+
   private endPlay(reason: string, spot: number, advance = true, scored = false): void {
     if (this.resultApplied) return;
     this.resultApplied = true;
+    // Resolve any pending pass or commit final YAC / rushing yards to MatchStats
+    if (this.activePassId && !this.activePassCompleted) {
+      this.onStatEvent?.({ id: `${this.activePassId}:incomplete`, type: 'pass_incomplete', passId: this.activePassId });
+      this.activePassId = undefined;
+    } else if (this.activePassId && this.activePassCompleted && this.owner !== null) {
+      const yac = netYards(this.activePassCatchZ, spot, this.direction(this.players[this.owner].team) as 1 | -1, FIELD.yard);
+      if (Math.abs(yac) > 0.05) {
+        this.onStatEvent?.({ id: `${this.activePassId}:yac`, type: 'receiving_gain', passId: this.activePassId, yards: yac });
+      }
+      this.activePassId = undefined;
+      this.activePassCompleted = false;
+    } else if (!this.passed && this.owner !== null && !this.returning) {
+      const rushYards = netYards(this.los, spot, this.direction(this.players[this.owner].team) as 1 | -1, FIELD.yard);
+      if (Math.abs(rushYards) > 0.05) {
+        this.onStatEvent?.({ id: `play${this.playSerial}:rush`, type: 'rush', playerId: this.stablePlayerId(this.owner), yards: rushYards });
+      }
+    }
     const d = this.direction();
     this.flight = undefined;
     this.pendingPass = undefined;

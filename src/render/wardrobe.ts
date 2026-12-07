@@ -17,12 +17,14 @@ import {
 
 export type PlayerGender = 'male' | 'female';
 export type TopStyle = 'short_sleeve' | 'vest';
-export type BottomStyle = 'pants' | 'shorts_short' | 'shorts_long';
+export type BottomStyle = 'pants' | 'shorts_long' | 'shorts_ankle';
 
 export interface PlayerLook {
   gender: PlayerGender;
   hairStyle: number;
   hairColor: number;
+  face: number;
+  headgear: number;
   topStyle: TopStyle;
   bottomStyle: BottomStyle;
   shoeStyle: number;
@@ -91,33 +93,60 @@ export const TOP_STYLES: readonly { id: TopStyle; label: string }[] = [
 
 export const BOTTOM_STYLES: readonly { id: BottomStyle; label: string }[] = [
   { id: 'pants', label: '长裤' },
-  { id: 'shorts_short', label: '短裤短袜' },
-  { id: 'shorts_long', label: '短裤长袜' },
+  { id: 'shorts_long', label: '短裤 + 长袜' },
+  { id: 'shorts_ankle', label: '短裤 + 超短袜' },
 ];
 
-export const SHOE_STYLES = [
-  { id: 'original', name: '原版球鞋', tint: null as string | null, accent: '#e2e8f0' },
-  { id: 'xmas_red', name: '圣诞红白', tint: '#e11d48', accent: '#e11d48' },
-  { id: 'ice_blue', name: '冰蓝电光', tint: '#2563eb', accent: '#38bdf8' },
-  { id: 'obsidian_gold', name: '暗黑金钉', tint: '#27272a', accent: '#facc15' },
-  { id: 'neon_lime', name: '荧光霓虹', tint: '#a3e635', accent: '#a3e635' },
-  { id: 'sakura', name: '樱花粉白', tint: '#f472b6', accent: '#f472b6' },
+/** 9 face texture slots: 0 = baked model reference face, 1..8 = reserved external face PNGs. */
+export const FACE_PRESETS = [
+  { id: 'orig_face', name: '原版脸型', textureUrl: null as string | null, toneTint: '#ffffff' },
+  { id: 'face_01', name: '脸型 01 · 阳光', textureUrl: '/assets/faces/face_01.png', toneTint: '#fff5ec' },
+  { id: 'face_02', name: '脸型 02 · 冷峻', textureUrl: '/assets/faces/face_02.png', toneTint: '#f7ece6' },
+  { id: 'face_03', name: '脸型 03 · 街头', textureUrl: '/assets/faces/face_03.png', toneTint: '#f1dfd0' },
+  { id: 'face_04', name: '脸型 04 · 小麦', textureUrl: '/assets/faces/face_04.png', toneTint: '#e8ceb9' },
+  { id: 'face_05', name: '脸型 05 · 焦糖', textureUrl: '/assets/faces/face_05.png', toneTint: '#d8b498' },
+  { id: 'face_06', name: '脸型 06 · 锐利', textureUrl: '/assets/faces/face_06.png', toneTint: '#faeae0' },
+  { id: 'face_07', name: '脸型 07 · 活力', textureUrl: '/assets/faces/face_07.png', toneTint: '#ffeede' },
+  { id: 'face_08', name: '脸型 08 · 深邃', textureUrl: '/assets/faces/face_08.png', toneTint: '#cca387' },
 ] as const;
 
+/** Flag-football soft-shell protective headgear (防撞头套) options. */
+export const HEADGEAR_STYLES = [
+  { id: 'none', name: '无头套', shellColor: null as string | null, trimColor: '#160e26', strapColor: '#160e26' },
+  { id: 'soft_black', name: '防撞头套 · 暗黑', shellColor: '#1e1b29', trimColor: '#38bdf8', strapColor: '#111827' },
+  { id: 'soft_white', name: '防撞头套 · 雪白', shellColor: '#f1f5f9', trimColor: '#ef4444', strapColor: '#334155' },
+  { id: 'soft_red', name: '防撞头套 · 烈焰', shellColor: '#dc2626', trimColor: '#facc15', strapColor: '#1f2937' },
+  { id: 'soft_blue', name: '防撞头套 · 极光', shellColor: '#2563eb', trimColor: '#a5f3fc', strapColor: '#0f172a' },
+] as const;
+
+/** 6 styled cleat options + original baked model shoes (with reserved custom texture slots). */
+export const SHOE_STYLES = [
+  { id: 'original', name: '原版球鞋', tint: null as string | null, accent: '#e2e8f0', textureUrl: null as string | null },
+  { id: 'cleat_01', name: '球鞋 01 · 烈焰红白', tint: '#e11d48', accent: '#e11d48', textureUrl: '/assets/shoes/shoe_01.png' },
+  { id: 'cleat_02', name: '球鞋 02 · 极光冰蓝', tint: '#2563eb', accent: '#38bdf8', textureUrl: '/assets/shoes/shoe_02.png' },
+  { id: 'cleat_03', name: '球鞋 03 · 暗黑金钉', tint: '#27272a', accent: '#facc15', textureUrl: '/assets/shoes/shoe_03.png' },
+  { id: 'cleat_04', name: '球鞋 04 · 荧光霓虹', tint: '#84cc16', accent: '#a3e635', textureUrl: '/assets/shoes/shoe_04.png' },
+  { id: 'cleat_05', name: '球鞋 05 · 樱花粉白', tint: '#f472b6', accent: '#f472b6', textureUrl: '/assets/shoes/shoe_05.png' },
+  { id: 'cleat_06', name: '球鞋 06 · 冠军白金', tint: '#f8fafc', accent: '#eab308', textureUrl: '/assets/shoes/shoe_06.png' },
+] as const;
+
+/** 6 styled receiver glove options + original + bare hands (with reserved custom texture slots). */
 export const GLOVE_STYLES = [
-  { id: 'original', name: '原版手套', visible: true, tint: null as string | null, accent: '#cbd5e1' },
-  { id: 'xmas_red', name: '圣诞烈焰红', visible: true, tint: '#dc2626', accent: '#dc2626' },
-  { id: 'ice_cyan', name: '极光冰蓝', visible: true, tint: '#0ea5e9', accent: '#0ea5e9' },
-  { id: 'carbon', name: '暗黑碳纤', visible: true, tint: '#27272a', accent: '#27272a' },
-  { id: 'snow_white', name: '纯白战术', visible: true, tint: '#f8fafc', accent: '#f8fafc' },
-  { id: 'bare', name: '不戴手套', visible: false, tint: null as string | null, accent: '#d6a488' },
+  { id: 'original', name: '原版手套', visible: true, tint: null as string | null, accent: '#cbd5e1', textureUrl: null as string | null },
+  { id: 'glove_01', name: '手套 01 · 圣诞烈焰', visible: true, tint: '#dc2626', accent: '#dc2626', textureUrl: '/assets/gloves/glove_01.png' },
+  { id: 'glove_02', name: '手套 02 · 极光冰蓝', visible: true, tint: '#0ea5e9', accent: '#0ea5e9', textureUrl: '/assets/gloves/glove_02.png' },
+  { id: 'glove_03', name: '手套 03 · 暗黑碳纤', visible: true, tint: '#27272a', accent: '#27272a', textureUrl: '/assets/gloves/glove_03.png' },
+  { id: 'glove_04', name: '手套 04 · 纯白战术', visible: true, tint: '#f8fafc', accent: '#f8fafc', textureUrl: '/assets/gloves/glove_04.png' },
+  { id: 'glove_05', name: '手套 05 · 霓虹青绿', visible: true, tint: '#10b981', accent: '#10b981', textureUrl: '/assets/gloves/glove_05.png' },
+  { id: 'glove_06', name: '手套 06 · 紫金星耀', visible: true, tint: '#7c3aed', accent: '#facc15', textureUrl: '/assets/gloves/glove_06.png' },
+  { id: 'bare', name: '不戴手套', visible: false, tint: null as string | null, accent: '#d6a488', textureUrl: null as string | null },
 ] as const;
 
 export interface OutfitPreset {
   id: string;
   name: string;
-  /** 'original_flames' and 'original_lug' preserve the two model original uniform artworks untouched! */
-  kind: 'original_flames' | 'original_lug' | 'custom';
+  /** 'original_flames' and 'original_lug' preserve the two model original uniform artworks; 'team_kit_a/b' reserve two new team uniform texture kits! */
+  kind: 'original_flames' | 'original_lug' | 'team_kit_a' | 'team_kit_b' | 'custom';
   jerseyBg: string;
   jerseyStripe: string;
   numFill: string;
@@ -154,6 +183,32 @@ export const OUTFIT_PRESETS: readonly OutfitPreset[] = [
     sleeves: '#14141d',
     socks: '#181822',
     accent: '#ec4899',
+  },
+  {
+    id: 'team_kit_a',
+    name: '新队服 A · 极地战鹰',
+    kind: 'team_kit_a',
+    jerseyBg: '#0f172a',
+    jerseyStripe: '#38bdf8',
+    numFill: '#f8fafc',
+    numStroke: '#0284c7',
+    pants: '#0f172a',
+    sleeves: '#1e293b',
+    socks: '#38bdf8',
+    accent: '#0ea5e9',
+  },
+  {
+    id: 'team_kit_b',
+    name: '新队服 B · 烈焰金狮',
+    kind: 'team_kit_b',
+    jerseyBg: '#991b1b',
+    jerseyStripe: '#facc15',
+    numFill: '#fef08a',
+    numStroke: '#450a0a',
+    pants: '#7f1d1d',
+    sleeves: '#b91c1c',
+    socks: '#facc15',
+    accent: '#f59e0b',
   },
   {
     id: 'ice_blue',
@@ -266,6 +321,8 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'male',
     hairStyle: 0,
     hairColor: 0,
+    face: 0,
+    headgear: 0,
     topStyle: 'short_sleeve',
     bottomStyle: 'pants',
     shoeStyle: 0,
@@ -277,6 +334,8 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'male',
     hairStyle: 7, // 圣诞帽 · 经典红
     hairColor: 0,
+    face: 0,
+    headgear: 0,
     topStyle: 'vest',
     bottomStyle: 'shorts_long',
     shoeStyle: 0,
@@ -288,8 +347,10 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'female',
     hairStyle: 3, // 高马尾
     hairColor: 2,
+    face: 0,
+    headgear: 0,
     topStyle: 'short_sleeve',
-    bottomStyle: 'shorts_short',
+    bottomStyle: 'shorts_ankle',
     shoeStyle: 0,
     gloveStyle: 0,
     outfit: 0,
@@ -299,6 +360,8 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'male',
     hairStyle: 4, // 时尚背头
     hairColor: 1,
+    face: 0,
+    headgear: 0,
     topStyle: 'vest',
     bottomStyle: 'pants',
     shoeStyle: 0,
@@ -310,6 +373,8 @@ export const DEFAULT_ROSTER_LOOKS: readonly PlayerLook[] = [
     gender: 'female',
     hairStyle: 5, // 圣诞帽 · 经典红
     hairColor: 0,
+    face: 0,
+    headgear: 0,
     topStyle: 'short_sleeve',
     bottomStyle: 'pants',
     shoeStyle: 0,
@@ -326,17 +391,22 @@ export function createDefaultRosterLooks(): PlayerLook[] {
 const STORAGE_KEY = 'ff_huddle_xmas_roster_looks_v3';
 
 const VALID_TOPS = new Set<TopStyle>(['short_sleeve', 'vest']);
-const VALID_BOTTOMS = new Set<BottomStyle>(['pants', 'shorts_short', 'shorts_long']);
+const VALID_BOTTOMS = new Set<BottomStyle>(['pants', 'shorts_long', 'shorts_ankle']);
 
 export function sanitizeLook(raw: Partial<PlayerLook> | undefined, fallback: PlayerLook): PlayerLook {
   const gender: PlayerGender = raw?.gender === 'female' ? 'female' : raw?.gender === 'male' ? 'male' : fallback.gender;
   const hairCount = hairStylesForGender(gender).length;
+  // Migrate legacy 'shorts_short' -> 'shorts_long' per Wave 2 summer sock spec
+  const rawBottom = (raw as { bottomStyle?: string } | undefined)?.bottomStyle;
+  const mappedBottom = rawBottom === 'shorts_short' ? 'shorts_long' : rawBottom;
   return {
     gender,
     hairStyle: Math.max(0, Math.min(hairCount - 1, Math.floor(Number(raw?.hairStyle ?? fallback.hairStyle)) || 0)),
     hairColor: Math.max(0, Math.min(HAIR_COLORS.length - 1, Math.floor(Number(raw?.hairColor ?? fallback.hairColor)) || 0)),
+    face: Math.max(0, Math.min(FACE_PRESETS.length - 1, Math.floor(Number(raw?.face ?? fallback.face)) || 0)),
+    headgear: Math.max(0, Math.min(HEADGEAR_STYLES.length - 1, Math.floor(Number(raw?.headgear ?? fallback.headgear)) || 0)),
     topStyle: VALID_TOPS.has(raw?.topStyle as TopStyle) ? (raw!.topStyle as TopStyle) : fallback.topStyle,
-    bottomStyle: VALID_BOTTOMS.has(raw?.bottomStyle as BottomStyle) ? (raw!.bottomStyle as BottomStyle) : fallback.bottomStyle,
+    bottomStyle: VALID_BOTTOMS.has(mappedBottom as BottomStyle) ? (mappedBottom as BottomStyle) : fallback.bottomStyle,
     shoeStyle: Math.max(0, Math.min(SHOE_STYLES.length - 1, Math.floor(Number(raw?.shoeStyle ?? fallback.shoeStyle)) || 0)),
     gloveStyle: Math.max(0, Math.min(GLOVE_STYLES.length - 1, Math.floor(Number(raw?.gloveStyle ?? fallback.gloveStyle)) || 0)),
     outfit: Math.max(0, Math.min(OUTFIT_PRESETS.length - 1, Math.floor(Number(raw?.outfit ?? fallback.outfit)) || 0)),
@@ -406,6 +476,10 @@ export interface OriginalUniformImages {
   flamesBack?: HTMLImageElement;
   lugFront?: HTMLImageElement;
   lugBack?: HTMLImageElement;
+  teamAFront?: HTMLImageElement;
+  teamABack?: HTMLImageElement;
+  teamBFront?: HTMLImageElement;
+  teamBBack?: HTMLImageElement;
 }
 
 function loadImg(url: string): Promise<HTMLImageElement | undefined> {
@@ -420,30 +494,38 @@ function loadImg(url: string): Promise<HTMLImageElement | undefined> {
 }
 
 export async function loadOriginalUniformImages(): Promise<OriginalUniformImages> {
-  const [flamesFront, flamesBack, lugFront, lugBack] = await Promise.all([
+  const [flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack] = await Promise.all([
     loadImg('/assets/uniforms/flames_front.png'),
     loadImg('/assets/uniforms/flames_back.png'),
     loadImg('/assets/uniforms/lug_front.png'),
     loadImg('/assets/uniforms/lug_back.png'),
+    loadImg('/assets/uniforms/team_a_front.png'),
+    loadImg('/assets/uniforms/team_a_back.png'),
+    loadImg('/assets/uniforms/team_b_front.png'),
+    loadImg('/assets/uniforms/team_b_back.png'),
   ]);
-  return { flamesFront, flamesBack, lugFront, lugBack };
+  return { flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack };
 }
 
 /**
  * Generates a crisp front/back jersey CanvasTexture with 0–99 numbering.
- * When preset.kind is 'original_flames' or 'original_lug', preserves the exact original model artwork!
+ * When preset.kind is 'original_flames' / 'original_lug' / 'team_kit_a' / 'team_kit_b',
+ * uses the corresponding uniform texture if present, with female-specific torso UV fit adjustment!
  */
 export function createJerseyNumberTexture(
   preset: OutfitPreset,
   jerseyNumber: number,
   isBack: boolean,
   originals?: OriginalUniformImages,
+  gender: PlayerGender = 'male',
 ): CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
   const numText = String(Math.max(0, Math.min(99, Math.round(jerseyNumber))));
+  // Female jersey torso UV sits slightly higher & tighter than male boxy cut
+  const femaleShiftY = gender === 'female' ? -18 : 0;
 
   const originalImg =
     preset.kind === 'original_flames'
@@ -454,7 +536,15 @@ export function createJerseyNumberTexture(
         ? isBack
           ? originals?.lugBack
           : originals?.lugFront
-        : undefined;
+        : preset.kind === 'team_kit_a'
+          ? isBack
+            ? originals?.teamABack
+            : originals?.teamAFront
+          : preset.kind === 'team_kit_b'
+            ? isBack
+              ? originals?.teamBBack
+              : originals?.teamBFront
+            : undefined;
 
   if (originalImg && originalImg.width > 0) {
     // Draw authentic original team uniform artwork unaltered!
@@ -471,20 +561,20 @@ export function createJerseyNumberTexture(
         ctx.lineWidth = 7;
         ctx.strokeStyle = '#ffffff';
         ctx.fillStyle = '#d91616';
-        ctx.strokeText(numText, 86, 102);
-        ctx.fillText(numText, 86, 102);
+        ctx.strokeText(numText, 86, 102 + femaleShiftY * 0.4);
+        ctx.fillText(numText, 86, 102 + femaleShiftY * 0.4);
       } else {
         ctx.font = numText.length >= 2 ? '900 185px "Arial Black", Impact, sans-serif' : '900 205px "Arial Black", Impact, sans-serif';
         ctx.lineWidth = 14;
         ctx.strokeStyle = '#181020';
         ctx.fillStyle = '#ffffff';
-        ctx.strokeText(numText, 256, 232);
-        ctx.fillText(numText, 256, 232);
+        ctx.strokeText(numText, 256, 232 + femaleShiftY);
+        ctx.fillText(numText, 256, 232 + femaleShiftY);
       }
-    } else {
+    } else if (preset.kind === 'original_lug') {
       // Match generated_outfit_bridge.gd LUG pink-to-cyan gradient number placement!
       const fontSize = isBack ? (numText.length >= 2 ? 175 : 195) : numText.length >= 2 ? 128 : 148;
-      const yPos = isBack ? 235 : 272;
+      const yPos = (isBack ? 235 : 272) + femaleShiftY;
       const grad = ctx.createLinearGradient(0, yPos - fontSize * 0.45, 0, yPos + fontSize * 0.45);
       grad.addColorStop(0, '#f01391');
       grad.addColorStop(1, '#14d1e6');
@@ -494,6 +584,15 @@ export function createJerseyNumberTexture(
       ctx.fillStyle = grad;
       ctx.strokeText(numText, 256, yPos);
       ctx.fillText(numText, 256, yPos);
+    } else {
+      const fontSize = isBack ? (numText.length >= 2 ? 182 : 204) : numText.length >= 2 ? 138 : 156;
+      const yPos = (isBack ? 245 : 265) + femaleShiftY;
+      ctx.font = `900 ${fontSize}px "Arial Black", Impact, sans-serif`;
+      ctx.lineWidth = isBack ? 14 : 10;
+      ctx.strokeStyle = preset.numStroke;
+      ctx.fillStyle = preset.numFill;
+      ctx.strokeText(numText, 256, yPos);
+      ctx.fillText(numText, 256, yPos);
     }
     ctx.restore();
   } else {
@@ -501,12 +600,12 @@ export function createJerseyNumberTexture(
     ctx.fillStyle = preset.jerseyBg;
     ctx.fillRect(0, 0, 512, 512);
 
-    // Athletic shoulder yoke & side stripes
+    // Athletic shoulder yoke & side stripes (tapered waist trim for female cut)
     ctx.fillStyle = preset.jerseyStripe;
-    ctx.fillRect(0, 0, 512, 86);
+    ctx.fillRect(0, 0, 512, gender === 'female' ? 76 : 86);
     ctx.fillRect(0, 444, 512, 34);
-    ctx.fillRect(0, 0, 32, 512);
-    ctx.fillRect(480, 0, 32, 512);
+    ctx.fillRect(0, 0, gender === 'female' ? 40 : 32, 512);
+    ctx.fillRect(gender === 'female' ? 472 : 480, 0, gender === 'female' ? 40 : 32, 512);
 
     // Subtle fabric micro-mesh dots
     ctx.fillStyle = 'rgba(20, 14, 38, 0.06)';
@@ -520,17 +619,62 @@ export function createJerseyNumberTexture(
     ctx.textBaseline = 'middle';
     ctx.fillStyle = preset.jerseyStripe;
     ctx.font = '900 32px "Arial Black", Impact, sans-serif';
-    ctx.fillText('FF-HUDDLE', 256, isBack ? 132 : 140);
+    ctx.fillText('FF-HUDDLE', 256, (isBack ? 132 : 140) + femaleShiftY * 0.5);
 
-    const fontSize = isBack ? (numText.length >= 2 ? 196 : 220) : numText.length >= 2 ? 156 : 178;
+    const fontSize = isBack
+      ? (numText.length >= 2 ? 190 : 212)
+      : gender === 'female'
+        ? (numText.length >= 2 ? 142 : 162)
+        : (numText.length >= 2 ? 156 : 178);
     ctx.font = `900 ${fontSize}px "Arial Black", Impact, sans-serif`;
     ctx.lineJoin = 'round';
     ctx.lineWidth = isBack ? 18 : 14;
     ctx.strokeStyle = preset.numStroke;
-    ctx.strokeText(numText, 256, isBack ? 286 : 292);
+    ctx.strokeText(numText, 256, (isBack ? 286 : 292) + femaleShiftY);
     ctx.fillStyle = preset.numFill;
-    ctx.fillText(numText, 256, isBack ? 286 : 292);
+    ctx.fillText(numText, 256, (isBack ? 286 : 292) + femaleShiftY);
   }
+
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.flipY = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a pants / shorts CanvasTexture with the player's jersey number stamped
+ * crisply on the front-right thigh!
+ */
+export function createPantsNumberTexture(preset: OutfitPreset, jerseyNumber: number): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  const numText = String(Math.max(0, Math.min(99, Math.round(jerseyNumber))));
+
+  ctx.fillStyle = preset.pants;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle athletic side piping
+  ctx.fillStyle = preset.jerseyStripe;
+  ctx.globalAlpha = 0.28;
+  ctx.fillRect(0, 0, 14, 512);
+  ctx.fillRect(498, 0, 14, 512);
+  ctx.globalAlpha = 1;
+
+  // Front-right thigh number stamp (positioned in the standard front-right leg UV quadrant)
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.font = `900 ${numText.length >= 2 ? 64 : 74}px "Arial Black", Impact, sans-serif`;
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = preset.numStroke;
+  ctx.fillStyle = preset.numFill === preset.pants ? '#ffffff' : preset.numFill;
+  ctx.strokeText(numText, 168, 212);
+  ctx.fillText(numText, 168, 212);
+  ctx.restore();
 
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
@@ -687,11 +831,11 @@ export function buildRealisticSantaHat(variant: 'classic' | 'emerald', gender: P
   const group = new Group();
   group.name = '__santa_hat';
 
-  // Position naturally on the crown of the head (female head sits slightly lower/smaller than male)
-  const yBase = gender === 'female' ? 0.132 : 0.145;
-  const scaleAll = gender === 'female' ? 0.96 : 1.03;
-  group.position.set(0, yBase, -0.012);
-  group.rotation.x = -0.14;
+  // Position naturally on the crown of the head — raised & widened on female rig to eliminate forehead/crown clipping!
+  const yBase = gender === 'female' ? 0.156 : 0.145;
+  const scaleAll = gender === 'female' ? 1.03 : 1.03;
+  group.position.set(0, yBase, gender === 'female' ? -0.016 : -0.012);
+  group.rotation.x = gender === 'female' ? -0.09 : -0.14;
   group.scale.setScalar(scaleAll);
 
   const inkMat = new MeshBasicMaterial({ color: 0x160e26, side: BackSide });
@@ -723,12 +867,12 @@ export function buildRealisticSantaHat(variant: 'classic' | 'emerald', gender: P
   const cuffCoreGeo = new TorusGeometry(0.118, 0.032, 10, 26);
   const cuffCore = new Mesh(cuffCoreGeo, furMat);
   cuffCore.rotation.x = Math.PI / 2;
-  cuffCore.scale.set(1.02, 1.08, 1.0);
+  cuffCore.scale.set(gender === 'female' ? 1.06 : 1.02, gender === 'female' ? 1.12 : 1.08, gender === 'female' ? 1.04 : 1.0);
   cuffCore.castShadow = true;
   group.add(cuffCore);
   const cuffCoreOutline = new Mesh(cuffCoreGeo, inkMat);
   cuffCoreOutline.rotation.x = Math.PI / 2;
-  cuffCoreOutline.scale.set(1.09, 1.15, 1.12);
+  cuffCoreOutline.scale.set(gender === 'female' ? 1.13 : 1.09, gender === 'female' ? 1.19 : 1.15, 1.12);
   group.add(cuffCoreOutline);
 
   const puffGeo = new SphereGeometry(0.031, 8, 6);
@@ -803,6 +947,66 @@ export function buildRealisticSantaHat(variant: 'classic' | 'emerald', gender: P
     pinGroup.add(b);
   }
   group.add(pinGroup);
+
+  return group;
+}
+
+/**
+ * Builds a stylized flag-football soft-shell protective headgear (防撞头套)
+ * mounted on the Head bone with padded foam panels, accent vent stripes, and chinstrap.
+ */
+export function buildSoftHeadgear(styleIndex: number, gender: PlayerGender): Group | undefined {
+  const style = HEADGEAR_STYLES[styleIndex];
+  if (!style || !style.shellColor) return undefined;
+
+  const group = new Group();
+  group.name = '__soft_headgear';
+  group.position.set(0, gender === 'female' ? 0.128 : 0.116, -0.014);
+  group.scale.setScalar(gender === 'female' ? 1.01 : 1.04);
+
+  const shellMat = new MeshStandardMaterial({ color: style.shellColor, roughness: 0.72, metalness: 0.08 });
+  const trimMat = new MeshStandardMaterial({ color: style.trimColor, roughness: 0.45, metalness: 0.2 });
+  const strapMat = new MeshStandardMaterial({ color: style.strapColor, roughness: 0.85 });
+  const inkMat = new MeshBasicMaterial({ color: 0x160e26, side: BackSide });
+
+  // Main padded crown shell (open front for face visibility)
+  const domeGeo = new SphereGeometry(0.128, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  const dome = new Mesh(domeGeo, shellMat);
+  dome.scale.set(0.98, 1.06, 1.12);
+  dome.rotation.x = -0.22;
+  dome.castShadow = true;
+  group.add(dome);
+
+  const domeOutline = new Mesh(domeGeo, inkMat);
+  domeOutline.scale.set(1.04, 1.11, 1.18);
+  domeOutline.rotation.x = -0.22;
+  group.add(domeOutline);
+
+  // Protective side ear-guard foam pads
+  const earGeo = new SphereGeometry(0.056, 10, 8);
+  for (const sx of [-1, 1]) {
+    const pad = new Mesh(earGeo, shellMat);
+    pad.position.set(sx * 0.114, -0.012, -0.008);
+    pad.scale.set(0.45, 1.12, 1.05);
+    group.add(pad);
+
+    const accent = new Mesh(new TorusGeometry(0.032, 0.007, 6, 14), trimMat);
+    accent.position.set(sx * 0.132, -0.012, -0.008);
+    accent.rotation.y = Math.PI / 2;
+    group.add(accent);
+  }
+
+  // Top center racing stripe & front brow bumper
+  const brow = new Mesh(new TorusGeometry(0.116, 0.014, 8, 22, Math.PI * 0.92), trimMat);
+  brow.position.set(0, 0.018, 0.015);
+  brow.rotation.set(Math.PI / 2 - 0.18, 0, -Math.PI * 0.46);
+  group.add(brow);
+
+  // Chinstrap arc
+  const strap = new Mesh(new TorusGeometry(0.108, 0.0075, 6, 18, Math.PI * 0.96), strapMat);
+  strap.position.set(0, -0.045, 0.018);
+  strap.rotation.set(0.55, 0, Math.PI * 0.02);
+  group.add(strap);
 
   return group;
 }

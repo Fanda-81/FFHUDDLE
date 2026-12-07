@@ -30,10 +30,35 @@ import { ActorView, loadActorAsset, type ActorAsset } from '../render/actors';
 import { loadFootball } from '../render/football';
 import { disposeTree } from '../render/resources';
 import { buildStreet } from '../render/street';
-import { EndzonePylons, PassTrail, TouchdownCelebration } from '../render/vfx';
+import {
+  AnnouncementBus,
+  chooseAiUniform,
+  choosePerformancePolicy,
+  createDefaultRosters,
+  MatchStats,
+  PlayerNames,
+  quaternionFromYaw,
+  ReplayCameraController,
+  ReplayPlayer,
+  ReplayRecorder,
+  type PerformancePolicy,
+  type PerformanceTier,
+  type PlayerIdentity,
+  type ReplayCameraInput,
+  type ReplayClip,
+  type ReplaySample,
+  type ReplaySnapshot,
+  type ReplayView,
+} from '../logic';
+import { OFFENSE_SLOTS } from '../core/playbook';
+import { installAutoFullscreen, registerGameServiceWorker } from '../../pwa-client';
+import { captureAndShareScreenshot } from '../ui/screenshot';
+import { FieldAudioBackend } from '../ui/sfx_backend';
+import { DroppedFlagsFX, EndzoneLightFX, EndzonePylons, FoamPitSplash, PassTrail, TouchdownCelebration, type EndzoneSide } from '../render/vfx';
 import {
   applyRosterLookChange,
   loadSavedRosterLooks,
+  OUTFIT_PRESETS,
   resetSavedRosterLooks,
   saveRosterLooks,
   type PlayerLook,
@@ -41,6 +66,8 @@ import {
 import { FrameCapture, type FrameInfo } from './performance';
 import { LockerRoomOverlay } from '../ui/locker_room';
 import { MatchHud } from '../ui/match_hud';
+import { getStadiumMeta, loadSelectedStadium, loadUiLang, saveSelectedStadium, type StadiumId } from '../ui/stadiums';
+import { WorldMapOverlay } from '../ui/world_map';
 
 interface Marker {
   id: number;
@@ -173,11 +200,33 @@ export class MatchGame {
   private renderer: WebGLRenderer;
   private hud: MatchHud;
   private locker: LockerRoomOverlay;
+  private worldMap: WorldMapOverlay;
+  private stadiumId: StadiumId = loadSelectedStadium();
   private input: MatchInput;
   private street = buildStreet();
   private pylons = new EndzonePylons();
   private passTrail = new PassTrail();
   private tdVfx = new TouchdownCelebration();
+  private endzoneFX = new EndzoneLightFX();
+  private foamSplash = new FoamPitSplash();
+  private droppedFlagsFX = new DroppedFlagsFX();
+  private lastDroppedCount = 0;
+  private disposeFullscreen?: () => void;
+  private perfPolicy: PerformancePolicy;
+  private playerNames: PlayerNames;
+  private announcementBus: AnnouncementBus;
+  private matchStats: MatchStats;
+  private unsubNames?: () => void;
+  private sfx = new FieldAudioBackend();
+  private settlementShown = false;
+  // Wave 3 Replay Engine (bounded 10s@30Hz recorder + interpolated player + dual broadcast/cinematic cameras)
+  private replayRecorder = new ReplayRecorder({ seconds: 10, sampleHz: 30, maxPlayers: 10 });
+  private replayPlayer = new ReplayPlayer();
+  private replayCamera = new ReplayCameraController({ sideline: 1, transitionSeconds: 0.65 });
+  private lastHighlight?: { clip: ReplayClip; idToIndex: Map<string, number>; attackDirection: 1 | -1 };
+  private lastReplayRecordTime = -1;
+  private replayActive = false;
+  private savedLiveCamera?: { pos: Vector3; look: Vector3; fov: number };
   private asset?: ActorAsset;
   private actors: ActorView[] = [];
   private rosterLooks: PlayerLook[] = loadSavedRosterLooks();
@@ -229,29 +278,84 @@ export class MatchGame {
   private frameInfo: FrameInfo = { calls: 0, triangles: 0, geometries: 0, textures: 0, actors: 10, dpr: 1, poseUpdates: 0, simSteps: 0 };
 
   constructor(container: HTMLElement) {
+    const params = new URLSearchParams(location.search);
+    const paramStadium = params.get('stadium') as StadiumId | null;
+    if (paramStadium && ['beijing', 'shanghai', 'shenzhen', 'hangzhou', 'melbourne', 'xmas'].includes(paramStadium)) {
+      this.stadiumId = paramStadium;
+    }
     this.hud = new MatchHud(container);
     this.locker = new LockerRoomOverlay(container);
+    this.worldMap = new WorldMapOverlay(container, this.stadiumId, loadUiLang());
+    const skipMap = params.has('skipMap') || params.has('side') || params.has('capture');
+    if (skipMap) {
+      this.worldMap.close();
+    } else {
+      this.hud.paused = true;
+    }
     this.input = new MatchInput(this.hud.left, this.hud.right, this.hud.canvas);
     this.ctx = this.hud.overlay.getContext('2d')!;
-    this.renderer = new WebGLRenderer({ canvas: this.hud.canvas, antialias: true, powerPreference: 'high-performance' });
+    // preserveDrawingBuffer ensures WebGL Canvas screenshots are always crisp & non-blank across desktop/mobile GPUs
+    this.renderer = new WebGLRenderer({
+      canvas: this.hud.canvas,
+      antialias: true,
+      preserveDrawingBuffer: true,
+      powerPreference: 'high-performance',
+    });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = true;
     this.renderer.info.autoReset = false;
 
+    // Collect DeviceHints & apply Codex's tiered mobile performance policy (preserves field + player highest quality!)
+    const tierParam = params.get('tier') as PerformanceTier | null;
+    const validOverride = tierParam && ['mobile-low', 'mobile-mid', 'desktop'].includes(tierParam) ? tierParam : undefined;
+    const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }) : undefined;
+    this.perfPolicy = choosePerformancePolicy(
+      {
+        userAgent: nav?.userAgent,
+        platform: nav?.platform,
+        maxTouchPoints: nav?.maxTouchPoints,
+        pointerCoarse: typeof matchMedia !== 'undefined' ? matchMedia('(pointer:coarse)').matches : false,
+        memoryGB: nav?.deviceMemory,
+        logicalCores: nav?.hardwareConcurrency,
+      },
+      validOverride,
+    );
+    this.hud.canvas.dataset.tier = this.perfPolicy.tier;
+
+    // Session-only PlayerNames (all 20 persistent Wave 1 IDs; NEVER persisted to localStorage!)
+    this.playerNames = this.createSessionPlayerNames();
+    this.announcementBus = new AnnouncementBus(this.playerNames);
+    this.matchStats = new MatchStats(this.playerNames, this.announcementBus);
+    this.unsubNames = this.playerNames.subscribe((p) => {
+      this.hud.refreshAnnouncementName(p.id, p.name);
+    });
+
     this.scene.background = new Color('#9bd6fa');
-    this.scene.fog = new Fog('#cbe9fb', 108, 230);
-    this.scene.add(new HemisphereLight(0xf0f9ff, 0x6755a0, 1.35), new AmbientLight(0xd4c7f7, 0.3));
-    const sun = new DirectionalLight(0xfff4d8, 2.55);
-    sun.position.set(-22, 34, 16);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    this.scene.fog = new Fog('#f5d7c4', 112, 235);
+    this.scene.add(new HemisphereLight(0xfff4e0, 0x6a4e90, 1.42), new AmbientLight(0xffe4cc, 0.34));
+    const sun = new DirectionalLight(0xffe6bc, 2.68);
+    sun.position.set(-26, 29, 18);
+    const shadowSize = this.perfPolicy.surroundings.shadowMapSize;
+    sun.castShadow = shadowSize > 0;
+    const mapRes = shadowSize >= 2048 ? 1024 : shadowSize || 512;
+    sun.shadow.mapSize.set(mapRes, mapRes);
     Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 54, bottom: -54 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.035;
-    this.scene.add(sun, this.street.root, this.pylons.root, this.passTrail.root, this.tdVfx.root);
+    this.street.applyPerformancePolicy(this.perfPolicy);
+    this.hud.setStreetVibe(this.street.vibeName);
+    this.scene.add(sun, this.street.root, this.pylons.root, this.passTrail.root, this.tdVfx.root, this.endzoneFX.root, this.foamSplash.root, this.droppedFlagsFX.root);
     this.street.root.scale.set(FIELD.halfWidth / 10, 1, FIELD.halfLength / 16.5);
+    this.applyStadium(this.stadiumId);
+
+    // PWA mobile auto-fullscreen on first trusted gesture & service worker registration
+    this.disposeFullscreen = installAutoFullscreen(container);
+    if (typeof location !== 'undefined' && typeof navigator !== 'undefined') {
+      const base = new URL('./', location.href).href;
+      void registerGameServiceWorker(base, navigator).catch(() => {});
+    }
 
     // Bold double-layered LOS & First-Down lines (ink outer trim + glowing core so clearly legible from broadcast camera!)
     const boldLine = (coreColor: number, coreWidth: number, borderWidth: number) => {
@@ -302,7 +406,6 @@ export class MatchGame {
 
     this.camera.position.set(0, 21, 43);
     this.camera.lookAt(0, 0, 9);
-    const params = new URLSearchParams(location.search);
     if (params.has('capture')) this.capturePending = Math.max(5, Math.min(60, Number(params.get('capture')) || 10));
     if (params.get('dpr')) this.dpr = Math.max(0.75, Math.min(2, Number(params.get('dpr')) || 1));
 
@@ -349,12 +452,85 @@ export class MatchGame {
       this.match?.setDefensePlan(id);
       if (this.match) this.hud.update(this.match);
     };
+    this.hud.onSaveCustomTactic = (tactic) => {
+      this.match?.setCustomOffenseTactic(tactic);
+      if (this.match) {
+        this.rebuildRouteLines(this.match);
+        this.hud.update(this.match);
+        this.hud.flashToast(`已应用自定义战术 · ${tactic.name}`);
+      }
+    };
+    this.hud.onSfxVolume = (v) => {
+      this.sfx.setSfxVolume(v);
+    };
+    this.hud.onShowStats = () => {
+      if (!this.match) return;
+      this.hud.showSettlement(this.matchStats.snapshot(), this.match.score, this.match.phase === 'over');
+    };
+    this.hud.onShare = (isFinal) => {
+      void this.handleShareScreenshot(isFinal);
+    };
+    this.hud.onEnterReplay = () => this.enterReplay();
+    this.hud.onReplayToggle = () => {
+      if (!this.replayActive) return;
+      if (this.replayPlayer.state.playing) this.replayPlayer.pause();
+      else {
+        if (this.replayPlayer.state.progress >= 0.999) this.replayPlayer.replay();
+        else this.replayPlayer.play();
+      }
+      this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+    };
+    this.hud.onReplayRestart = () => {
+      if (!this.replayActive) return;
+      this.replayPlayer.replay();
+      const frame = this.replayPlayer.sample();
+      this.replayCamera.reset(this.buildReplayCameraInput(frame));
+      this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+    };
+    this.hud.onReplaySpeed = () => {
+      if (!this.replayActive) return;
+      const next = this.replayPlayer.state.speed < 0.75 ? 1.0 : 0.5;
+      this.replayPlayer.setSpeed(next);
+      this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+    };
+    this.hud.onReplayCamera = (view: ReplayView) => {
+      if (!this.replayActive) return;
+      this.replayCamera.switchView(view);
+      this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+    };
+    this.hud.onReplaySeek = (progress: number) => {
+      if (!this.replayActive) return;
+      this.replayPlayer.pause();
+      const frame = this.replayPlayer.seekProgress(progress);
+      this.applyReplayFrame(frame);
+      this.replayCamera.reset(this.buildReplayCameraInput(frame));
+      this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+    };
+    this.hud.onExitReplay = () => this.exitReplay();
     this.hud.onAutoPlay = (enabled) => {
       this.match?.setAutoPlay(enabled);
       if (this.match) {
         this.rebuildRouteLines(this.match);
         this.hud.update(this.match);
       }
+    };
+    this.hud.onOpenWorldMap = () => {
+      this.hud.paused = true;
+      this.input.reset();
+      this.charging = undefined;
+      this.accumulator = 0;
+      this.worldMap.open(this.stadiumId);
+    };
+    this.hud.onLangChange = (lang) => {
+      this.worldMap.setLang(lang);
+    };
+    this.worldMap.onSelectPreview = (id) => {
+      this.applyStadium(id);
+    };
+    this.worldMap.onEnterStadium = (id) => {
+      this.applyStadium(id);
+      this.hud.paused = false;
+      this.hud.canvas.focus({ preventScroll: true });
     };
     this.hud.onOpenLocker = () => {
       if (!this.asset || !this.match) return;
@@ -373,14 +549,34 @@ export class MatchGame {
       saveRosterLooks(this.rosterLooks);
       if (teamOutfitChanged || result.teamOutfitChanged) {
         for (let i = 0; i < 5; i++) this.syncActorSlot(i);
+        this.applyAiContrastStyle();
       } else {
         this.syncActorSlot(slot);
       }
       this.budget();
     };
+    this.locker.getPlayerName = (slot) => {
+      const id = `home-O-${OFFENSE_SLOTS[slot] ?? 'QB'}`;
+      try {
+        return this.playerNames.get(id).name;
+      } catch {
+        return `球员 ${slot + 1}`;
+      }
+    };
+    this.locker.onRename = (slot, name) => {
+      const offId = `home-O-${OFFENSE_SLOTS[slot] ?? 'QB'}`;
+      const defId = `home-D-${DEF_SLOT_BY_INDEX[slot] ?? 'LB'}`;
+      try {
+        this.playerNames.rename(offId, name);
+        this.playerNames.rename(defId, name);
+      } catch {
+        // Invalid/empty name rejected cleanly by PlayerNames
+      }
+    };
     this.locker.onResetDefaults = () => {
       this.rosterLooks = resetSavedRosterLooks();
       for (let i = 0; i < 5; i++) this.syncActorSlot(i);
+      this.applyAiContrastStyle();
       this.budget();
       return this.rosterLooks;
     };
@@ -393,19 +589,25 @@ export class MatchGame {
     };
 
     this.hud.onReset = () => {
+      this.resetMatchTrackers();
       this.match?.restart();
       this.pylons.reset();
       this.passTrail.clear();
       this.tdVfx.clear();
+      this.droppedFlagsFX.clear();
+      this.lastDroppedCount = 0;
       this.charging = undefined;
       this.lastScoreTotal = 0;
       this.input.reset();
     };
     this.hud.onSide = () => {
+      this.resetMatchTrackers();
       this.match?.restart('away');
       this.pylons.reset();
       this.passTrail.clear();
       this.tdVfx.clear();
+      this.droppedFlagsFX.clear();
+      this.lastDroppedCount = 0;
       this.charging = undefined;
       this.lastScoreTotal = 0;
       this.input.reset();
@@ -458,6 +660,17 @@ export class MatchGame {
       this.ball = ball;
       this.scene.add(ball);
       this.match = new MatchSimulation(new Map(asset.manifest.clips.map((c) => [c.name, c])));
+      this.match.onStatEvent = (ev) => {
+        try {
+          this.matchStats.consume(ev);
+        } catch {
+          // Ignore duplicate/post-finish events defensively
+        }
+      };
+      this.match.onAudioCue = (effect, playerIndex) => {
+        const gender = this.actors[playerIndex]?.gender ?? 'male';
+        this.sfx.trigger(effect, gender);
+      };
       if (new URLSearchParams(location.search).get('side') === 'defense') this.match.restart('away');
       for (let i = 0; i < 10; i++) {
         if (this.disposed) return;
@@ -470,6 +683,7 @@ export class MatchGame {
         a.update(this.match.players[i], 0);
         if (i % 2 === 1) await new Promise((r) => setTimeout(r, 0));
       }
+      this.applyAiContrastStyle();
       this.storePrevious();
       this.rebuildRouteLines(this.match);
       this.budget();
@@ -478,6 +692,9 @@ export class MatchGame {
       this.ready = true;
       this.hud.ready();
       this.hud.update(this.match);
+      if (new URLSearchParams(location.search).has('showSettlement')) {
+        this.hud.showSettlement(this.matchStats.snapshot(), this.match.score, true);
+      }
     } catch (e) {
       if (this.disposed) return;
       console.error(e);
@@ -659,6 +876,15 @@ export class MatchGame {
     }
   }
 
+  /** Applies Codex's contrast-checked AI uniform + greyish semi-transparent ghost look on players 5..9. */
+  private applyAiContrastStyle(): void {
+    const homeOutfit = OUTFIT_PRESETS[this.rosterLooks[0]?.outfit ?? 0] ?? OUTFIT_PRESETS[0];
+    const aiColors = chooseAiUniform({ primary: homeOutfit.jerseyBg, secondary: homeOutfit.accent });
+    for (let i = 5; i < 10; i++) {
+      this.actors[i]?.setAiGhostStyle(aiColors.primary, aiColors.secondary);
+    }
+  }
+
   private rebuildRouteLines(m: MatchSimulation): void {
     for (let i = 0; i < 4; i++) {
       updateRouteRibbon(this.routes[i], m.routeWaypoints(i + 1));
@@ -675,7 +901,25 @@ export class MatchGame {
     this.simSteps = 0;
     this.last = now;
     const m = this.match,
-      active = this.ready && m && !this.hud.paused && !this.portrait && !document.hidden;
+      active = this.ready && m && !this.hud.paused && !this.portrait && !document.hidden && !this.replayActive;
+
+    // Isolated Instant Replay Playback Loop (live AI, physics, stats, and scoring completely suspended!)
+    if (this.replayActive && this.ready && m && !this.portrait && !document.hidden) {
+      const frame = this.replayPlayer.step(dt);
+      this.applyReplayFrame(frame);
+      const pose = this.replayCamera.update(dt, this.buildReplayCameraInput(frame));
+      this.camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+      if (Math.abs(this.camera.fov - pose.fov) > 0.05) {
+        this.camera.fov = pose.fov;
+        this.camera.updateProjectionMatrix();
+      }
+      this.camera.lookAt(pose.lookAt.x, pose.lookAt.y, pose.lookAt.z);
+      this.street.setFlipped(Math.cos(Math.atan2(pose.position.x - pose.lookAt.x, pose.position.z - pose.lookAt.z)) < 0);
+      this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+      this.renderer.info.reset();
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
 
     if (active) {
       let g;
@@ -698,15 +942,52 @@ export class MatchGame {
         this.charging = undefined;
         this.pylons.reset();
         this.passTrail.clear();
-        for (const a of this.actors) a.reset();
+        this.droppedFlagsFX.clear();
+        this.lastDroppedCount = 0;
+        for (const a of this.actors) {
+          a.reset();
+          a.setFlagSides(true, true);
+        }
         this.lastOwner = null;
         this.rebuildRouteLines(m);
+      }
+
+      // Sync Codex's 2-flag state machine -> 3D dropped flags on turf + carrier's remaining L/R flags
+      while (this.lastDroppedCount < m.droppedFlags.length) {
+        const drop = m.droppedFlags[this.lastDroppedCount++];
+        this.droppedFlagsFX.spawn(drop.x, drop.y, drop.z, drop.side === 'left' ? 0xfacc15 : 0xf97316);
+      }
+      if (m.owner !== null) {
+        this.actors[m.owner]?.setFlagSides(m.carrierFlags.leftFlag, m.carrierFlags.rightFlag);
+      }
+
+      // Drain Codex AnnouncementBus (extended "#number name" callouts) & step gendered SFX AudioRouter
+      for (const notice of this.announcementBus.drain()) {
+        this.hud.showAnnouncement(notice);
+      }
+      this.sfx.step(dt, false);
+
+      // Auto-open post-match settlement panel when match finishes
+      if (m.phase === 'over' && !this.settlementShown) {
+        this.settlementShown = true;
+        const rows = (() => {
+          try {
+            return this.matchStats.finish();
+          } catch {
+            return this.matchStats.snapshot();
+          }
+        })();
+        this.hud.showSettlement(rows, m.score, true);
       }
 
       const scoreTotal = m.score.home + m.score.away;
       if (scoreTotal > this.lastScoreTotal) {
         const scorer = m.players[m.owner ?? m.controlled];
+        const endSide: EndzoneSide = scorer.position.z < 0 ? 'north' : 'south';
         this.tdVfx.burst(scorer.position.x, scorer.position.z);
+        this.triggerEndzoneTouchdownFX(endSide);
+        this.triggerFoamPitCelebration(endSide, scorer.position.x);
+        this.freezeCurrentHighlight(m, 'touchdown', `play${m.playSerial}:td:${scoreTotal}`);
       }
       this.lastScoreTotal = scoreTotal;
 
@@ -773,6 +1054,18 @@ export class MatchGame {
       }
 
       this.tdVfx.update(dt, m.totalTime);
+      this.endzoneFX.update(dt, m.totalTime);
+      this.foamSplash.update(dt);
+      this.droppedFlagsFX.update(dt);
+
+      // Record bounded 30Hz replay snapshot after authoritative pose & ball update
+      this.recordReplaySnapshot(m);
+      if (scoreTotal > 0 && scoreTotal === this.lastScoreTotal && this.replayRecorder.size > 0 && !this.lastHighlight) {
+        // Fallback highlight capture if not frozen yet
+      }
+      if (this.replayRecorder.size >= 15) {
+        this.hud.setReplayAvailable(true);
+      }
       for (const r of this.routes) r.mesh.visible = m.possession === 'home' && m.phase === 'ready';
       this.street.update(m.totalTime);
       if (this.capturePending) {
@@ -854,6 +1147,8 @@ export class MatchGame {
         this.currentLook.lerp(this.look, 1 - Math.exp(-dt * 4.8));
         this.camera.lookAt(this.currentLook);
       }
+      // Sync field yardage numbers, endzone text & center logo 180° upright with camera azimuth!
+      this.street.setFlipped(Math.cos(this.cameraAzimuth) < 0);
       if (this.ready && this.actors.length === 10) this.drawMarkers();
       this.uiTime += dt;
       if (this.uiTime > 0.12) {
@@ -890,13 +1185,251 @@ export class MatchGame {
     }
   }
 
+  private createSessionPlayerNames(): PlayerNames {
+    const homeDefaults = ['林锋', '陈浩', '苏瑶', '周扬', '林雪'];
+    const awayDefaults = ['雷克', '阿杰', '莉娜', '凯文', '艾米'];
+    const rosters = createDefaultRosters();
+    const identities: PlayerIdentity[] = [];
+    const addUnit = (team: 'home' | 'away', unit: readonly { id: string }[], names: string[]) => {
+      unit.forEach((slotObj, i) => {
+        const look = team === 'home' ? this.rosterLooks[i] : undefined;
+        identities.push({
+          id: slotObj.id,
+          name: names[i] ?? `${team === 'home' ? '主队' : '客队'}${i + 1}`,
+          number: look ? look.number : 10 + i * 7,
+          gender: look ? look.gender : i === 2 || i === 4 ? 'female' : 'male',
+          team,
+        });
+      });
+    };
+    addUnit('home', rosters.home.offense, homeDefaults);
+    addUnit('home', rosters.home.defense, homeDefaults);
+    addUnit('away', rosters.away.offense, awayDefaults);
+    addUnit('away', rosters.away.defense, awayDefaults);
+    return new PlayerNames(identities);
+  }
+
+  private resetMatchTrackers(): void {
+    if (this.replayActive) this.exitReplay();
+    this.settlementShown = false;
+    this.announcementBus = new AnnouncementBus(this.playerNames);
+    this.matchStats = new MatchStats(this.playerNames, this.announcementBus);
+    this.replayRecorder.clear();
+    this.lastHighlight = undefined;
+    this.lastReplayRecordTime = -1;
+    this.hud.setReplayAvailable(false);
+    this.sfx.stopAll();
+  }
+
+  private recordReplaySnapshot(m: MatchSimulation): void {
+    if (m.totalTime <= this.lastReplayRecordTime + 0.0005 || this.actors.length < 10) return;
+    const players = m.players.map((p, i) => ({
+      id: m.stablePlayerId(i),
+      position: { x: p.position.x, y: 0, z: p.position.z },
+      rotation: quaternionFromYaw(p.yaw),
+      motion: this.actors[i].clip || 'idle',
+      animationTime: Math.max(0, this.actors[i].clipTime || 0),
+      actionSerial: p.actionSerial,
+      leftFlag: i === m.owner ? m.carrierFlags.leftFlag : true,
+      rightFlag: i === m.owner ? m.carrierFlags.rightFlag : true,
+    }));
+    const ballPos = this.ball
+      ? { x: this.ball.position.x, y: this.ball.position.y, z: this.ball.position.z }
+      : { x: m.ball.x, y: m.ball.y, z: m.ball.z };
+    const ballQuat = this.ball
+      ? { x: this.ball.quaternion.x, y: this.ball.quaternion.y, z: this.ball.quaternion.z, w: this.ball.quaternion.w }
+      : { x: 0, y: 0, z: 0, w: 1 };
+    const snapshot: ReplaySnapshot = {
+      segmentId: `play-${m.playSerial}`,
+      players,
+      ball: {
+        position: ballPos,
+        rotation: ballQuat,
+        ...(m.owner !== null ? { ownerId: m.stablePlayerId(m.owner) } : {}),
+      },
+    };
+    try {
+      this.replayRecorder.record(m.totalTime, snapshot);
+      this.lastReplayRecordTime = m.totalTime;
+    } catch {
+      // Ignore non-monotonic timestamp edge cases
+    }
+  }
+
+  private freezeCurrentHighlight(m: MatchSimulation, reason: 'touchdown' | 'custom', eventId: string): boolean {
+    if (this.replayRecorder.size === 0) return false;
+    try {
+      const clip = this.replayRecorder.freezeHighlight({ eventId, reason }, Math.min(8, this.replayRecorder.seconds));
+      const idToIndex = new Map<string, number>();
+      for (let i = 0; i < 10; i++) idToIndex.set(m.stablePlayerId(i), i);
+      this.lastHighlight = { clip, idToIndex, attackDirection: m.direction(m.possession) as 1 | -1 };
+      this.replayRecorder.resume();
+      this.hud.setReplayAvailable(true);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private buildReplayCameraInput(frame: ReplaySample): ReplayCameraInput {
+    const owner = frame.ball.ownerId ? frame.players.find((p) => p.id === frame.ball.ownerId) : undefined;
+    let carrierYaw: number | undefined;
+    if (owner) {
+      const { x, y, z, w } = owner.rotation;
+      carrierYaw = Math.atan2(2 * (w * y + x * z), 1 - 2 * (y * y + z * z));
+    }
+    const dir = this.lastHighlight?.attackDirection ?? -1;
+    return {
+      ball: frame.ball.position,
+      carrier: owner?.position,
+      carrierYaw,
+      players: frame.players.map((p) => p.position),
+      attackDirection: dir,
+      goalZ: dir * FIELD.goal,
+    };
+  }
+
+  private applyReplayFrame(frame: ReplaySample): void {
+    const map = this.lastHighlight?.idToIndex;
+    if (map) {
+      for (const ra of frame.players) {
+        const idx = map.get(ra.id);
+        if (idx !== undefined) this.actors[idx]?.applyReplayPose(ra);
+      }
+    }
+    if (this.ball) {
+      // Ball is owned exclusively by the replay snapshot (live hand grip detached!)
+      this.ball.visible = true;
+      this.ball.position.set(frame.ball.position.x, frame.ball.position.y, frame.ball.position.z);
+      this.ball.quaternion.set(frame.ball.rotation.x, frame.ball.rotation.y, frame.ball.rotation.z, frame.ball.rotation.w);
+    }
+  }
+
+  private enterReplay(): void {
+    if (!this.match || this.replayActive) return;
+    if (!this.lastHighlight) {
+      this.recordReplaySnapshot(this.match);
+      const ok = this.freezeCurrentHighlight(this.match, 'custom', `play${this.match.playSerial}:instant:${Date.now()}`);
+      if (!ok) {
+        this.hud.flashToast('暂无可回放片段');
+        return;
+      }
+    }
+    this.savedLiveCamera = {
+      pos: this.camera.position.clone(),
+      look: this.currentLook.clone(),
+      fov: this.camera.fov,
+    };
+    this.input.reset();
+    this.charging = undefined;
+    this.accumulator = 0;
+    this.ctx.clearRect(0, 0, innerWidth, innerHeight);
+    for (const r of this.routes) r.mesh.visible = false;
+    this.landingRing.visible = false;
+    this.ballShadow.visible = false;
+
+    this.replayPlayer.load(this.lastHighlight!.clip);
+    this.replayPlayer.setSpeed(0.5);
+    this.replayPlayer.play();
+    const firstFrame = this.replayPlayer.sample();
+    this.applyReplayFrame(firstFrame);
+    this.replayCamera.switchView('broadcast');
+    this.replayCamera.reset(this.buildReplayCameraInput(firstFrame));
+
+    this.replayActive = true;
+    this.hud.setReplayOpen(true);
+    this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
+  }
+
+  private exitReplay(): void {
+    if (!this.replayActive) return;
+    this.replayActive = false;
+    this.replayPlayer.pause();
+    this.hud.setReplayOpen(false);
+    if (this.savedLiveCamera) {
+      this.camera.position.copy(this.savedLiveCamera.pos);
+      this.currentLook.copy(this.savedLiveCamera.look);
+      this.camera.fov = this.savedLiveCamera.fov;
+      this.camera.updateProjectionMatrix();
+      this.camera.lookAt(this.currentLook);
+      this.savedLiveCamera = undefined;
+    }
+    if (this.match) {
+      for (let i = 0; i < 10; i++) {
+        this.actors[i]?.setFlagSides(
+          i === this.match.owner ? this.match.carrierFlags.leftFlag : true,
+          i === this.match.owner ? this.match.carrierFlags.rightFlag : true,
+        );
+        this.actors[i]?.update(this.match.players[i], 0);
+      }
+      this.budget();
+      this.street.setFlipped(Math.cos(this.cameraAzimuth) < 0);
+    }
+    this.accumulator = 0;
+    this.hud.canvas.focus({ preventScroll: true });
+  }
+
+  private async handleShareScreenshot(isFinal: boolean): Promise<void> {
+    if (!this.match) return;
+    // Render one fresh frame right before capture so WebGL framebuffer is guaranteed up-to-date
+    this.renderer.render(this.scene, this.camera);
+    const rows = this.matchStats.snapshot();
+    const sorted = [...rows].sort(
+      (a, b) => b.touchdowns * 100 + b.advancementYards + b.flagPulls * 12 - (a.touchdowns * 100 + a.advancementYards + a.flagPulls * 12),
+    );
+    try {
+      const outcome = await captureAndShareScreenshot({
+        worldCanvas: this.hud.canvas,
+        overlayCanvas: this.hud.overlay,
+        stadiumName: getStadiumMeta(this.stadiumId).name.zh,
+        homeScore: this.match.score.home,
+        awayScore: this.match.score.away,
+        statusLine: `${this.match.half}H · 第 ${this.match.down} 档 · ${this.perfPolicy.tier}`,
+        isFinal,
+        mvp: sorted[0],
+      });
+      this.hud.flashToast(outcome === 'shared' ? '📸 已调用系统分享战报！' : '📸 带水印高清战报已下载！');
+    } catch {
+      this.hud.flashToast('截图分享暂不可用');
+    }
+  }
+
+  /** Public stadium switcher (passed from World Map -> sky/fog, HUD, and Locker Room blurred backdrop). */
+  applyStadium(id: StadiumId): void {
+    this.stadiumId = id;
+    saveSelectedStadium(id);
+    const meta = getStadiumMeta(id);
+    this.scene.background = new Color(meta.skyHex);
+    const warmFog = new Color(meta.horizonHex).lerp(new Color('#ffdcc2'), 0.34);
+    this.scene.fog = new Fog(warmFog, 112, 235);
+    this.street.setAtmosphere(meta.skyHex, meta.horizonHex);
+    this.hud.setStadium(id);
+    this.locker.setStadium(id);
+    this.hud.canvas.dataset.stadium = id;
+  }
+
+  /** Reserved celebration trigger for touchdown endzone light burst (callable from MatchDomainEvent). */
+  triggerEndzoneTouchdownFX(side: EndzoneSide, burstHex?: string): void {
+    this.endzoneFX.triggerTouchdownBurst(side, burstHex);
+  }
+
+  /** Reserved celebration trigger for player diving into the endzone exterior foam pit! */
+  triggerFoamPitCelebration(side: EndzoneSide, x = 0): void {
+    this.foamSplash.triggerFoamPitDive(side, x);
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.frame);
     this.abort.abort();
     this.capture.cancel();
+    this.unsubNames?.();
+    this.sfx.dispose();
+    this.disposeFullscreen?.();
+    this.droppedFlagsFX.dispose();
     this.input.dispose();
+    this.worldMap.dispose();
     this.locker.dispose();
     this.hud.dispose();
     for (const a of this.actors) a.dispose();

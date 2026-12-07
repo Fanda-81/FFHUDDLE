@@ -2,21 +2,40 @@ import { DEF_SLOT_BY_INDEX, type MatchSimulation } from '../core/match';
 import {
   DEFENSE_PLANS,
   DEFENSE_SLOTS,
+  getOffensePlay,
   OFFENSE_PLAYS,
   ROUTE_OFFSETS,
   type DefensePlan,
   type OffensePlaySpec,
+  type OffenseSlot,
 } from '../core/playbook';
+import {
+  clampTacticPoint,
+  DEFAULT_TACTIC_BOUNDS,
+  fromOffensePlay,
+  TacticEditor,
+  type Announcement,
+  type EditableTactic,
+  type ReplayView,
+  type SettlementRow,
+} from '../logic';
 import type { CaptureResult } from '../app/performance';
 import { VinylAudio } from './audio';
+import { getStadiumMeta, loadUiLang, saveUiLang, type StadiumId, type UiLang } from './stadiums';
 
 const svg = (s: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${s}</svg>`;
 const icons = [
-  svg('<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="3.5" ry="8"/><path d="M4 12h16M6 7h12M6 17h12"/>'),
+  // 0: Language switch
+  svg('<path d="M4 5h8M8 3v2m-2 0c0 4 2 7 6 9m-2-9c-.5 3.5-2.5 6.5-6 8M13 20l4-10 4 10m-6.8-3h5.6"/>'),
+  // 1: Locker Room
   svg('<path d="m8 4-5 3 3 5 2-1v9h8v-9l2 1 3-5-5-3c-1 3-7 3-8 0Z"/>'),
-  svg('<path d="M4 4h7l1 2 1-2h7v16h-7l-1 1-1-1H4Z M12 6v14 M7 9h2 M15 9h2"/>'),
-  svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>'),
+  // 2: Game Manual / Guide
+  svg('<path d="M4 4h7l1 2 1-2h7v16h-7l-1 1-1-1H4Z M12 6v14 M7 10h2 M15 10h2 M7 14h2 M15 14h2"/>'),
+  // 3: Theme Music & Settings
+  svg('<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'),
+  // 4: Watermarked Screenshot Share
+  svg('<path d="M4 8h4l2-3h4l2 3h4v11H4Z"/><circle cx="12" cy="13.5" r="3.2"/>'),
 ];
 
 /** Exact stylized FF-HUDDLE flag-wing & belt-buckle vector mark (from user Image 1) */
@@ -187,10 +206,14 @@ export class MatchHud {
   private lastAway = 0;
   private lastMessage = '';
   private calloutTimer = 0;
+  private activeAnnouncement?: { notice: Announcement; expiresAt: number };
   private currentOffenseId = 'mesh';
   private currentDefenseId = 'cover2';
   private currentPossession: 'home' | 'away' = 'home';
+  private currentLos = 17;
+  private currentDir: 1 | -1 = -1;
   private playbookTab: 'offense' | 'defense' = 'offense';
+  private sfxVolume = 0.8;
   paused = false;
   onReset = () => {};
   onPause = () => {};
@@ -206,43 +229,96 @@ export class MatchHud {
   onDefensePlan = (id: string) => {
     void id;
   };
+  onSaveCustomTactic = (tactic: EditableTactic) => {
+    void tactic;
+  };
+  onShare = (isFinal: boolean) => {
+    void isFinal;
+  };
+  onEnterReplay = () => {};
+  onReplayToggle = () => {};
+  onReplayRestart = () => {};
+  onReplaySpeed = () => {};
+  onReplayCamera = (view: ReplayView) => {
+    void view;
+  };
+  onReplaySeek = (progress: number) => {
+    void progress;
+  };
+  onExitReplay = () => {};
+  onShowStats = () => {};
+  onSfxVolume = (v: number) => {
+    void v;
+  };
   onSide = () => {};
   onCapture = () => {};
   onOpenLocker = () => {};
+  onOpenWorldMap = () => {};
+  onLangChange = (lang: UiLang) => {
+    void lang;
+  };
   onAutoPlay = (enabled: boolean) => {
     void enabled;
   };
   private autoPlayActive = false;
+  private lang: UiLang = loadUiLang();
+  private stadiumId: StadiumId = 'xmas';
+  private streetVibeName = '暖金街区';
 
   constructor(private container: HTMLElement) {
-    container.innerHTML = `<canvas id="world" tabindex="0" aria-label="FF-HUDDLE 圣诞特别版腰旗橄榄球比赛"></canvas><canvas id="markers" aria-hidden="true"></canvas>
-    <header class="match-brand">${FF_LOGO_SVG}<div class="brand-copy"><b>FF-HUDDLE</b><small>圣诞特别版 · XMAS</small></div></header>
+    container.innerHTML = `<canvas id="world" tabindex="0" aria-label="FF-HUDDLE 街头腰旗橄榄球比赛"></canvas><canvas id="markers" aria-hidden="true"></canvas>
+    <button type="button" class="match-brand" id="open-worldmap-btn" aria-label="切换球场" title="打开世界地图切换球场">${FF_LOGO_SVG}<div class="brand-copy"><b>FF-HUDDLE</b><small id="brand-stadium-label">圣诞特别场 · 切换球场 ▾</small></div></button>
     <div class="trick-callout" id="trick-callout" aria-hidden="true"><b id="callout-big"></b><span id="callout-tag"></span></div>
     <div class="scoreboard">
       <div class="score-row">
         <span class="team-pill home-score"><em>YOU</em><b id="score-home">0</b></span>
         <span class="match-clock" id="match-clock">1H · 1:30</span>
-        <span class="team-pill away-score"><b id="score-away">0</b><em>XMAS</em></span>
+        <span class="team-pill away-score"><b id="score-away">0</b><em>AI</em></span>
       </div>
       <div class="down-bar">
         <small id="down-label">1st & 20</small>
-        <button type="button" class="playbook-quick-btn" id="playbook-quick-btn" aria-label="打开战术簿选择本档战术" title="打开战术簿选择本档战术">${icons[2]}<span>战术簿</span></button>
+        <button type="button" class="playbook-quick-btn" id="playbook-quick-btn" aria-label="打开战术簿选择本档战术" title="打开战术簿选择本档战术">${icons[2]}<span id="playbook-btn-label">战术簿</span></button>
         <button type="button" class="auto-match-btn" id="auto-match-btn" aria-pressed="false" aria-label="开启或关闭自动比赛" title="AI 自动选战术并托管比赛"><span>🤖 自动比赛</span></button>
+        <button type="button" class="replay-entry-btn" id="replay-entry-btn" hidden aria-label="观看精彩回放" title="进入双视角精彩回放"><span>🎬 回放</span></button>
       </div>
     </div>
     <div class="right-rail">
-      <nav class="quick-nav match-nav" aria-label="核心选项">${['地球选场', '更衣室', '战术簿与动作说明', '音乐与设置']
+      <nav class="quick-nav match-nav" aria-label="核心菜单">${['语言切换', '更衣室', '游戏说明书', '主题音乐', '分享战报截图']
         .map((name, i) => `<button data-menu="${i}" aria-label="${name}" title="${name}">${icons[i]}</button>`)
         .join('')}</nav>
-      <button class="promo-ad" id="promo-ad" aria-label="FF-HUDDLE 主推游戏广告">
+      <button class="promo-ad" id="promo-ad" aria-label="FF-HUDDLE 主推游戏">
         <span class="promo-badge">主推</span>
         <img src="/assets/ff-huddle-poster.jpg" alt="FF-HUDDLE 官方海报" loading="eager">
-        <span class="promo-foot"><b>FF-HUDDLE</b><small>正统5v5腰旗</small></span>
+        <span class="promo-foot"><b>FF-HUDDLE</b><small>5V5 腰旗</small></span>
       </button>
     </div>
     <div class="match-stick left-stick" id="left-stick" role="application" aria-label="左摇杆：移动"><i></i><span><em></em></span></div>
     <div class="match-stick right-stick" id="right-stick" role="application" aria-label="右摇杆：滑动花式，点按开球"><i></i><span><em></em></span></div>
-    <div class="bottom-hud-dock"><span class="control-info" id="control-info"></span><div class="match-toast" id="match-toast" role="status">准备球场…</div></div>
+    <div class="bottom-hud-dock">
+      <div class="flag-status" id="flag-status" aria-label="持球人左右腰旗状态">
+        <span class="flag-pip" id="flag-left" title="左腰旗">⚑L</span>
+        <span class="flag-pip" id="flag-right" title="右腰旗">⚑R</span>
+      </div>
+      <span class="control-info" id="control-info"><em id="control-role">QB ★★★</em><span class="cd-meter" id="cd-meter" hidden><i id="cd-fill"></i></span></span>
+      <div class="match-toast" id="match-toast" role="status">准备球场…</div>
+    </div>
+    <div class="replay-bar" id="replay-bar" hidden aria-label="精彩回放控制栏">
+      <div class="replay-bar-top">
+        <span class="replay-live-pill"><i></i>INSTANT REPLAY</span>
+        <input type="range" class="replay-scrub" id="replay-scrub" min="0" max="1000" value="0" aria-label="回放进度条">
+        <span class="replay-time" id="replay-time">0.0s / 0.0s</span>
+      </div>
+      <div class="replay-bar-actions">
+        <button type="button" class="rp-btn" id="replay-toggle">⏸ 暂停</button>
+        <button type="button" class="rp-btn" id="replay-restart">↺ 重播</button>
+        <button type="button" class="rp-btn" id="replay-speed">0.5x</button>
+        <span class="rp-sep" aria-hidden="true"></span>
+        <button type="button" class="rp-btn rp-cam active" id="replay-cam-1" data-rcam="broadcast">🎥 视角1 · 广角</button>
+        <button type="button" class="rp-btn rp-cam" id="replay-cam-2" data-rcam="cinematic">🎬 视角2 · 近景</button>
+        <span class="rp-sep" aria-hidden="true"></span>
+        <button type="button" class="rp-btn rp-exit" id="replay-exit">✕ 退出回放</button>
+      </div>
+    </div>
     <div class="portrait-gate"><div class="rotate-phone">↻</div><h2>转动屏幕，进入球场。</h2><p>FF-HUDDLE 圣诞特别版仅支持横屏游玩</p></div>
     <div class="loading" id="loading"><div class="load-emblem">${FF_LOGO_SVG}</div><div class="load-title">FF-HUDDLE</div><h2>圣诞特别版 · 街头开战</h2><p id="load-detail">准备比赛…</p><div class="loader"></div></div>
     <dialog id="match-dialog"><button class="close" aria-label="关闭">×</button><div id="match-panel"></div></dialog>`;
@@ -281,7 +357,8 @@ export class MatchHud {
       b.addEventListener('click', () => this.menu(Number(b.dataset.menu)), { signal }),
     );
     container.querySelector('#promo-ad')!.addEventListener('click', () => this.openPromo(), { signal });
-    container.querySelector('#playbook-quick-btn')!.addEventListener('click', () => this.menu(2), { signal });
+    container.querySelector('#open-worldmap-btn')!.addEventListener('click', () => this.onOpenWorldMap(), { signal });
+    container.querySelector('#playbook-quick-btn')!.addEventListener('click', () => this.openPlaybook(), { signal });
     container.querySelector('#auto-match-btn')!.addEventListener(
       'click',
       () => {
@@ -291,6 +368,50 @@ export class MatchHud {
       },
       { signal },
     );
+    container.querySelector('#replay-entry-btn')!.addEventListener('click', () => this.onEnterReplay(), { signal });
+    container.querySelector('#replay-toggle')!.addEventListener('click', () => this.onReplayToggle(), { signal });
+    container.querySelector('#replay-restart')!.addEventListener('click', () => this.onReplayRestart(), { signal });
+    container.querySelector('#replay-speed')!.addEventListener('click', () => this.onReplaySpeed(), { signal });
+    container.querySelector('#replay-cam-1')!.addEventListener('click', () => this.onReplayCamera('broadcast'), { signal });
+    container.querySelector('#replay-cam-2')!.addEventListener('click', () => this.onReplayCamera('cinematic'), { signal });
+    container.querySelector('#replay-exit')!.addEventListener('click', () => this.onExitReplay(), { signal });
+    container.querySelector<HTMLInputElement>('#replay-scrub')!.addEventListener(
+      'input',
+      (e) => this.onReplaySeek(Number((e.target as HTMLInputElement).value) / 1000),
+      { signal },
+    );
+    this.syncLangLabels();
+  }
+
+  setStadium(stadiumId: StadiumId): void {
+    this.stadiumId = stadiumId;
+    this.syncLangLabels();
+  }
+
+  setStreetVibe(vibeName: string): void {
+    this.streetVibeName = vibeName;
+    this.syncLangLabels();
+  }
+
+  setLang(lang: UiLang): void {
+    this.lang = lang;
+    saveUiLang(lang);
+    this.syncLangLabels();
+    this.onLangChange(lang);
+  }
+
+  private syncLangLabels(): void {
+    const meta = getStadiumMeta(this.stadiumId);
+    const label = this.container.querySelector('#brand-stadium-label');
+    if (label) {
+      label.textContent =
+        this.lang === 'zh'
+          ? `${meta.name.zh} · ${this.streetVibeName} ▾`
+          : `${meta.name.en} · ${this.streetVibeName} ▾`;
+    }
+    const pb = this.container.querySelector('#playbook-btn-label');
+    if (pb) pb.textContent = this.lang === 'zh' ? '战术簿' : 'PLAYBOOK';
+    this.syncAutoButton();
   }
 
   private syncAutoButton(): void {
@@ -298,41 +419,108 @@ export class MatchHud {
     if (!btn) return;
     btn.classList.toggle('active', this.autoPlayActive);
     btn.setAttribute('aria-pressed', String(this.autoPlayActive));
-    btn.querySelector('span')!.textContent = this.autoPlayActive ? '🤖 自动中' : '🤖 自动比赛';
+    btn.querySelector('span')!.textContent =
+      this.lang === 'zh'
+        ? this.autoPlayActive
+          ? '🤖 自动中'
+          : '🤖 自动比赛'
+        : this.autoPlayActive
+          ? '🤖 AUTO ON'
+          : '🤖 AUTO';
+  }
+
+  private openPlaybook(): void {
+    this.playbookTab = this.currentPossession === 'away' ? 'defense' : 'offense';
+    this.renderPaperPlaybook();
   }
 
   private openPromo(): void {
+    const zh = this.lang === 'zh';
     this.open(`
-      <span class="eyebrow">FEATURED GAME · 主推力作</span>
-      <h2>FF-HUDDLE · 圣诞特别版</h2>
+      <span class="eyebrow">FF-HUDDLE</span>
+      <h2>${zh ? '5V5 街头腰旗橄榄球' : '5V5 STREET FLAG FOOTBALL'}</h2>
       <div class="promo-modal-body">
-        <img class="promo-hero-img" src="/assets/ff-huddle-poster.jpg" alt="FF-HUDDLE 官方海报">
+        <img class="promo-hero-img" src="/assets/ff-huddle-poster.jpg" alt="FF-HUDDLE">
         <div class="promo-copy">
-          <div class="promo-icon-row">${FF_LOGO_SVG}<div><b>FF-HUDDLE</b><small>5V5 街头腰旗橄榄球</small></div></div>
-          <p>双摇杆花式变向、头顶点传、真实物理腰旗与圣诞雪景球场。更多五城赛场、完整衣库定制与战术簿持续进化中！</p>
-          <div class="ticket-stub"><b>XMAS EDITION 亮点</b><span>完整 10 码双端区 · 可撞倒圣诞红绿达阵柱 · 旋转雪景球 · 传球星光拖尾与达阵烟花</span></div>
+          <div class="promo-icon-row">${FF_LOGO_SVG}<div><b>FF-HUDDLE</b><small>${zh ? '五城巡回 · 圣诞特别版' : 'WORLD TOUR · XMAS'}</small></div></div>
+          <p>${zh ? '双摇杆花式变向 · 头顶点传 · 泡沫池达阵庆祝 · 3D 自由更衣室。' : 'Dual-stick jukes · Head-tap passing · Foam-pit celebrations · 3D Locker Room.'}</p>
         </div>
       </div>
     `);
   }
 
   private menu(index: number): void {
-    if (index === 0)
-      this.open(
-        '<span class="eyebrow">FF-HUDDLE · XMAS COURT</span><h2>球场，就在街角。</h2><div class="ticket-stub"><b>FF-HUDDLE 圣诞特别版 · 2026</b><span>当前已启用旋转雪景球、圣诞糖果灯柱与可撞倒红绿达阵柱赛场。地球选场与五城场馆将在后续阶段开放。</span></div>',
+    const zh = this.lang === 'zh';
+    // 0: Language Switcher (clean, minimal)
+    if (index === 0) {
+      this.open(`
+        <span class="eyebrow">LANGUAGE</span>
+        <h2>${zh ? '语言切换' : 'Language'}</h2>
+        <div class="lang-grid">
+          <button type="button" class="lang-btn ${this.lang === 'zh' ? 'active' : ''}" data-lang="zh"><b>简体中文</b><small>Chinese</small></button>
+          <button type="button" class="lang-btn ${this.lang === 'en' ? 'active' : ''}" data-lang="en"><b>English</b><small>英文界面</small></button>
+        </div>
+      `);
+      const signal = this.panelAbort!.signal;
+      this.container.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((btn) =>
+        btn.addEventListener(
+          'click',
+          () => {
+            this.setLang(btn.dataset.lang as UiLang);
+            this.close();
+          },
+          { signal },
+        ),
       );
+      return;
+    }
+    // 1: 3D Locker Room
     if (index === 1) {
       this.onOpenLocker();
       return;
     }
+    // 2: Game Manual (clean, scannable 4-card visual cheat sheet — zero bloat!)
     if (index === 2) {
-      this.playbookTab = this.currentPossession === 'away' ? 'defense' : 'offense';
-      this.renderPaperPlaybook();
+      this.open(`
+        <span class="eyebrow">${zh ? 'MANUAL' : 'GUIDE'}</span>
+        <h2>${zh ? '游戏说明书' : 'How to Play'}</h2>
+        <div class="manual-grid">
+          <div class="manual-card"><b>${zh ? '左摇杆' : 'Left Stick'}</b><span>${zh ? '移动与冲刺（WASD / 方向键）' : 'Move & sprint (WASD / Arrows)'}</span></div>
+          <div class="manual-card"><b>${zh ? '右摇杆' : 'Right Stick'}</b><span>${zh ? '点按开球 · 滑转髋/侧跳 · 下按鸭子步' : 'Tap snap · Swipe juke · Hold down duck'}</span></div>
+          <div class="manual-card"><b>${zh ? '头顶点传' : 'Tap to Pass'}</b><span>${zh ? '轻点=吊高球 · 长按=平快子弹球' : 'Tap = Lob · Hold = Bullet pass'}</span></div>
+          <div class="manual-card"><b>${zh ? '防守拔旗' : 'Defense Pull'}</b><span>${zh ? '点选防守队员 · 右摇杆滑向持球人拔旗' : 'Tap defender · Swipe toward carrier'}</span></div>
+        </div>
+      `);
+      return;
     }
+    // 4: In-Match Watermarked Screenshot Share
+    if (index === 4) {
+      this.onShare(false);
+      return;
+    }
+    // 3: Theme Music & Quick Settings (streamlined!)
     if (index === 3) {
-      this.open(
-        `<span class="eyebrow">FF-HUDDLE / RADIO DECK</span><h2>调好你的节奏。</h2><section class="vinyl radio-shell"><button id="music" class="record ${this.audio.playing ? 'playing' : ''}" aria-label="播放或暂停音乐"><span>${this.audio.playing ? 'Ⅱ' : '▶'}</span></button><div class="radio-screen"><b>FF-HUDDLE XMAS LOOP</b><small>圣诞特别版 · CH-01</small><div class="eq-bars ${this.audio.playing ? 'active' : ''}"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></section><label>音量<input id="volume" type="range" min="0" max="1" step=".05" value="${this.audio.volume}"></label><label>画质<select id="quality"><option value="1">省电 · DPR 1</option><option value="1.5" selected>标准 · DPR 1.5</option><option value="2">清晰 · DPR 2</option></select></label><div class="panel-actions"><button id="restart" class="primary">重新比赛</button><button id="defend">重开为防守</button></div><p>WASD / 方向键也可移动，Enter 开球。鼠标可直接拖动右摇杆完成全部手势。</p><button id="measure">采样 30 秒</button><details><summary>性能与玩法说明</summary><p>固定60Hz规则与显示帧动作求值分离；省电仅保留操控球员与最近两人的衣物动态。此版本尚未完成手机真机帧率验收。接球 / 防守概率是可调原型值；不代表原版全部判罚与事件帧已完整移植。</p></details>`,
-      );
+      this.open(`
+        <span class="eyebrow">${zh ? 'AUDIO & SETTINGS' : 'MUSIC & SETTINGS'}</span>
+        <h2>${zh ? '主题音乐与设置' : 'Theme Music'}</h2>
+        <section class="vinyl radio-shell">
+          <button id="music" class="record ${this.audio.playing ? 'playing' : ''}" aria-label="播放或暂停音乐"><span>${this.audio.playing ? 'Ⅱ' : '▶'}</span></button>
+          <div class="radio-screen">
+            <b>FF-HUDDLE THEME</b>
+            <small>${getStadiumMeta(this.stadiumId).name[this.lang]} · CH-01</small>
+            <div class="eq-bars ${this.audio.playing ? 'active' : ''}"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+        </section>
+        <label>${zh ? '音乐音量' : 'Music Vol'}<input id="volume" type="range" min="0" max="1" step=".05" value="${this.audio.volume}"></label>
+        <label>${zh ? '赛场音效' : 'SFX Vol'}<input id="sfx-volume" type="range" min="0" max="1" step=".05" value="${this.sfxVolume}"></label>
+        <label>${zh ? '画质' : 'Quality'}<select id="quality"><option value="1">${zh ? '省电 · DPR 1' : 'Eco · 1x'}</option><option value="1.5" selected>${zh ? '标准 · DPR 1.5' : 'Standard · 1.5x'}</option><option value="2">${zh ? '清晰 · DPR 2' : 'High · 2x'}</option></select></label>
+        <div class="panel-actions">
+          <button id="open-stats-from-menu">${zh ? '本场数据' : 'Stats'}</button>
+          <button id="open-map-from-menu">${zh ? '世界地图' : 'World Map'}</button>
+          <button id="restart" class="primary">${zh ? '重新开赛' : 'Restart'}</button>
+          <button id="defend">${zh ? '防守开局' : 'Play Defense'}</button>
+        </div>
+      `);
       const signal = this.panelAbort!.signal;
       this.container.querySelector('#music')!.addEventListener(
         'click',
@@ -353,14 +541,30 @@ export class MatchHud {
       this.container
         .querySelector('#volume')!
         .addEventListener('input', (e) => this.audio.setVolume(Number((e.target as HTMLInputElement).value)), { signal });
+      this.container.querySelector('#sfx-volume')!.addEventListener(
+        'input',
+        (e) => {
+          this.sfxVolume = Number((e.target as HTMLInputElement).value);
+          this.onSfxVolume(this.sfxVolume);
+        },
+        { signal },
+      );
       this.container
         .querySelector('#quality')!
         .addEventListener('change', (e) => this.onQuality(Number((e.target as HTMLSelectElement).value)), { signal });
-      this.container.querySelector('#measure')!.addEventListener(
+      this.container.querySelector('#open-stats-from-menu')!.addEventListener(
         'click',
         () => {
           this.close();
-          this.onCapture();
+          this.onShowStats();
+        },
+        { signal },
+      );
+      this.container.querySelector('#open-map-from-menu')!.addEventListener(
+        'click',
+        () => {
+          this.close();
+          this.onOpenWorldMap();
         },
         { signal },
       );
@@ -383,7 +587,9 @@ export class MatchHud {
     }
   }
 
-  private triggerCallout(spec: CalloutSpec): void {
+  private triggerCallout(spec: CalloutSpec, holdMs?: number): void {
+    // Do not let low-priority toast callouts stomp an active extended AnnouncementBus player banner
+    if (this.activeAnnouncement && performance.now() < this.activeAnnouncement.expiresAt) return;
     this.calloutBig.textContent = spec.big;
     this.calloutTag.textContent = spec.tag;
     this.calloutEl.dataset.tone = spec.tone;
@@ -391,7 +597,195 @@ export class MatchHud {
     void this.calloutEl.offsetWidth;
     this.calloutEl.classList.add('show');
     window.clearTimeout(this.calloutTimer);
-    this.calloutTimer = window.setTimeout(() => this.calloutEl.classList.remove('show'), spec.tone === 'xmas' ? 2100 : 1450);
+    this.calloutTimer = window.setTimeout(() => this.calloutEl.classList.remove('show'), holdMs ?? (spec.tone === 'xmas' ? 2800 : 1850));
+  }
+
+  /**
+   * Displays an authoritative Codex AnnouncementBus notice with "#number name" + extended holdSeconds
+   * (4s catch/flag_pull, 6s interception, 7s touchdown) and priority protection.
+   */
+  showAnnouncement(notice: Announcement): void {
+    const now = performance.now();
+    if (this.activeAnnouncement && now < this.activeAnnouncement.expiresAt && notice.priority < this.activeAnnouncement.notice.priority) {
+      return;
+    }
+    const map: Record<Announcement['action'], { big: string; tone: CalloutSpec['tone']; label: string }> = {
+      touchdown: { big: 'TD +6', tone: 'xmas', label: '★ 达阵得分 ★' },
+      catch: { big: 'CATCH!', tone: 'cobalt', label: '接球成功' },
+      flag_pull: { big: 'FLAG!', tone: 'coral', label: '拔旗防守' },
+      interception: { big: 'PICK!', tone: 'coral', label: '抄截回攻' },
+    };
+    const meta = map[notice.action];
+    const holdMs = Math.max(3500, Math.round(notice.holdSeconds * 1000));
+    this.activeAnnouncement = { notice, expiresAt: now + holdMs };
+    // Plain textContent only (never innerHTML) for player names!
+    this.calloutBig.textContent = `#${notice.number} ${notice.name}`;
+    this.calloutTag.textContent = `${meta.big} · ${meta.label}`;
+    this.calloutEl.dataset.tone = meta.tone;
+    this.calloutEl.classList.remove('show');
+    void this.calloutEl.offsetWidth;
+    this.calloutEl.classList.add('show');
+    window.clearTimeout(this.calloutTimer);
+    this.calloutTimer = window.setTimeout(() => {
+      this.calloutEl.classList.remove('show');
+      this.activeAnnouncement = undefined;
+    }, holdMs);
+  }
+
+  /** Refreshes an active announcement's displayed player name immediately when renamed in Locker Room. */
+  refreshAnnouncementName(playerId: string, newName: string): void {
+    if (this.activeAnnouncement && this.activeAnnouncement.notice.id === playerId) {
+      this.calloutBig.textContent = `#${this.activeAnnouncement.notice.number} ${newName}`;
+    }
+  }
+
+  /** Renders the post-match / live settlement statistics panel with player-by-player rows & share button. */
+  showSettlement(rows: readonly SettlementRow[], score: { home: number; away: number }, isFinal = true): void {
+    const zh = this.lang === 'zh';
+    const sorted = [...rows].sort(
+      (a, b) =>
+        b.touchdowns * 100 + b.advancementYards + b.passingYards * 0.6 + b.flagPulls * 12 + b.interceptions * 25 -
+        (a.touchdowns * 100 + a.advancementYards + a.passingYards * 0.6 + a.flagPulls * 12 + a.interceptions * 25),
+    );
+    const mvp = sorted[0];
+
+    this.open(`
+      <div class="settlement-panel">
+        <div class="settlement-head">
+          <span class="eyebrow">${isFinal ? (zh ? '终场数据结算' : 'FINAL STATS') : (zh ? '实时数据统计' : 'LIVE STATS')}</span>
+          <div class="settlement-score">
+            <span class="st-team home">YOU <b>${score.home}</b></span>
+            <span class="st-vs">:</span>
+            <span class="st-team away"><b>${score.away}</b> AI</span>
+          </div>
+          <div class="settlement-mvp" id="settlement-mvp"></div>
+        </div>
+        <div class="settlement-table-wrap">
+          <table class="settlement-table">
+            <thead>
+              <tr>
+                <th>${zh ? '球员' : 'Player'}</th>
+                <th>${zh ? '传球' : 'Pass'}</th>
+                <th>${zh ? '传码' : 'PYd'}</th>
+                <th>${zh ? '接球' : 'Rec'}</th>
+                <th>${zh ? '推进' : 'Adv'}</th>
+                <th>TD</th>
+                <th>${zh ? '拔旗' : 'Flag'}</th>
+                <th>INT</th>
+              </tr>
+            </thead>
+            <tbody id="settlement-tbody"></tbody>
+          </table>
+        </div>
+        <div class="panel-actions settlement-actions">
+          <button type="button" id="settlement-replay">🎬 ${zh ? '精彩回放' : 'Replay'}</button>
+          <button type="button" id="settlement-share" class="primary">📸 ${zh ? '分享战报截图' : 'Share Highlight'}</button>
+          <button type="button" id="settlement-restart">${zh ? '再来一局' : 'Play Again'}</button>
+        </div>
+      </div>
+    `);
+
+    const mvpEl = this.container.querySelector('#settlement-mvp')!;
+    if (mvp) {
+      mvpEl.textContent = `🏆 MVP · #${mvp.number} ${mvp.name} (${mvp.touchdowns} TD · ${Math.round(mvp.advancementYards)} 码 · ${mvp.flagPulls} 拔旗)`;
+    }
+
+    const tbody = this.container.querySelector('#settlement-tbody')!;
+    const activeRows = sorted.filter(
+      (r) =>
+        r.team === 'home' ||
+        r.passAttempts > 0 ||
+        r.receptions > 0 ||
+        Math.abs(r.advancementYards) > 0.1 ||
+        r.touchdowns > 0 ||
+        r.flagPulls > 0 ||
+        r.interceptions > 0,
+    );
+    for (const r of activeRows) {
+      const tr = document.createElement('tr');
+      tr.className = r.team === 'home' ? 'row-home' : 'row-away';
+      const tdName = document.createElement('td');
+      tdName.className = 'col-name';
+      // Safe plain textContent for session-renamed player names!
+      tdName.textContent = `${r.team === 'home' ? '★ ' : ''}#${r.number} ${r.name}`;
+      tr.appendChild(tdName);
+
+      const vals = [
+        r.passAttempts > 0 ? `${r.passCompletions}/${r.passAttempts}` : '-',
+        r.passingYards ? `${Math.round(r.passingYards)}` : '0',
+        String(r.receptions),
+        `${Math.round(r.advancementYards)}`,
+        String(r.touchdowns),
+        String(r.flagPulls),
+        String(r.interceptions),
+      ];
+      for (const v of vals) {
+        const td = document.createElement('td');
+        td.textContent = v;
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+
+    const signal = this.panelAbort!.signal;
+    this.container.querySelector('#settlement-replay')?.addEventListener(
+      'click',
+      () => {
+        this.close();
+        this.onEnterReplay();
+      },
+      { signal },
+    );
+    this.container.querySelector('#settlement-share')!.addEventListener(
+      'click',
+      () => {
+        this.onShare(isFinal);
+      },
+      { signal },
+    );
+    this.container.querySelector('#settlement-restart')!.addEventListener(
+      'click',
+      () => {
+        this.close();
+        this.onReset();
+      },
+      { signal },
+    );
+  }
+
+  /** Displays a brief bottom toast override (e.g. after screenshot download/share). */
+  flashToast(text: string): void {
+    const el = this.container.querySelector('#match-toast');
+    if (el) el.textContent = text;
+  }
+
+  setReplayAvailable(available: boolean): void {
+    const btn = this.container.querySelector<HTMLButtonElement>('#replay-entry-btn');
+    if (btn) btn.hidden = !available;
+  }
+
+  setReplayOpen(open: boolean): void {
+    const bar = this.container.querySelector<HTMLElement>('#replay-bar');
+    if (bar) bar.hidden = !open;
+    this.left.hidden = open;
+    this.right.hidden = open;
+    const dock = this.container.querySelector<HTMLElement>('.bottom-hud-dock');
+    if (dock) dock.hidden = open;
+  }
+
+  updateReplayBar(state: { playing: boolean; speed: number; time: number; duration: number; progress: number }, view: ReplayView): void {
+    const toggle = this.container.querySelector('#replay-toggle');
+    if (toggle) toggle.textContent = state.playing ? '⏸ 暂停' : '▶ 播放';
+    const spd = this.container.querySelector('#replay-speed');
+    if (spd) spd.textContent = `${state.speed.toFixed(1)}x`;
+    const timeEl = this.container.querySelector('#replay-time');
+    if (timeEl) timeEl.textContent = `${state.time.toFixed(1)}s / ${state.duration.toFixed(1)}s`;
+    const scrub = this.container.querySelector<HTMLInputElement>('#replay-scrub');
+    if (scrub && document.activeElement !== scrub) {
+      scrub.value = String(Math.round(state.progress * 1000));
+    }
+    this.container.querySelector('#replay-cam-1')?.classList.toggle('active', view === 'broadcast');
+    this.container.querySelector('#replay-cam-2')?.classList.toggle('active', view === 'cinematic');
   }
 
   private bumpScore(el: HTMLElement): void {
@@ -437,6 +831,7 @@ export class MatchHud {
           <div class="paper-tabs" role="tablist">
             <button type="button" class="paper-tab ${isOff ? 'active' : ''}" data-ptab="offense">进攻 9 战术</button>
             <button type="button" class="paper-tab ${!isOff ? 'active' : ''}" data-ptab="defense">防守 9 阵型</button>
+            <button type="button" class="paper-tab paper-edit-btn" id="open-tactic-editor">✏️ 编辑战术</button>
           </div>
         </div>
         <div class="paper-grid">${cards}</div>
@@ -475,6 +870,11 @@ export class MatchHud {
         { signal },
       ),
     );
+    this.container.querySelector('#open-tactic-editor')?.addEventListener(
+      'click',
+      () => this.openTacticEditor(),
+      { signal },
+    );
     this.container.querySelectorAll<HTMLButtonElement>('[data-def]').forEach((b) =>
       b.addEventListener(
         'click',
@@ -489,6 +889,234 @@ export class MatchHud {
         { signal },
       ),
     );
+  }
+
+  /**
+   * Interactive Coach Paper Route Editor powered by Codex's pure TacticEditor,
+   * fromOffensePlay, and clampTacticPoint! Supports dragging waypoints, dragging formation spots,
+   * adding/removing route nodes, and saving directly onto the live match pitch.
+   */
+  private openTacticEditor(): void {
+    const play = getOffensePlay(this.currentOffenseId);
+    const slotIds: Record<OffenseSlot, string> = {
+      QB: 'home-O-QB',
+      C: 'home-O-C',
+      X: 'home-O-X',
+      Y: 'home-O-Y',
+      Z: 'home-O-Z',
+    };
+    const initial = fromOffensePlay(play, slotIds, this.currentLos, this.currentDir, DEFAULT_TACTIC_BOUNDS);
+    const editor = new TacticEditor(initial, DEFAULT_TACTIC_BOUNDS);
+    let selectedSlot: 'C' | 'X' | 'Y' | 'Z' = 'X';
+    const slots: ('C' | 'X' | 'Y' | 'Z')[] = ['C', 'X', 'Y', 'Z'];
+
+    const W = 560;
+    const H = 310;
+    const zMin = this.currentLos - 20;
+    const zMax = this.currentLos + 7;
+    const toSvgX = (wx: number) => ((wx - DEFAULT_TACTIC_BOUNDS.minX) / (DEFAULT_TACTIC_BOUNDS.maxX - DEFAULT_TACTIC_BOUNDS.minX)) * (W - 44) + 22;
+    const toSvgY = (wz: number) => ((wz - zMin) / (zMax - zMin)) * (H - 36) + 18;
+    const toWorld = (sx: number, sy: number) =>
+      clampTacticPoint(
+        {
+          x: DEFAULT_TACTIC_BOUNDS.minX + ((sx - 22) / (W - 44)) * (DEFAULT_TACTIC_BOUNDS.maxX - DEFAULT_TACTIC_BOUNDS.minX),
+          z: zMin + ((sy - 18) / (H - 36)) * (zMax - zMin),
+        },
+        DEFAULT_TACTIC_BOUNDS,
+      );
+
+    this.open(
+      `<div class="paper-sheet tactic-editor-sheet">
+        <div class="paper-holes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="paper-header">
+          <div class="paper-title">
+            <span class="paper-stamp">TACTIC EDITOR</span>
+            <h2>编辑战术：${play.name}（拖拽节点 / 阵型）</h2>
+          </div>
+          <div class="paper-tabs">
+            <button type="button" class="paper-tab" id="te-back">← 返回战术板</button>
+            <button type="button" class="paper-tab active" id="te-save">✓ 保存并应用</button>
+          </div>
+        </div>
+        <div class="te-toolbar">
+          <div class="te-slots" id="te-slots">
+            ${slots.map((s) => `<button type="button" data-eslot="${s}" class="${s === selectedSlot ? 'active' : ''}" style="--slot-col:${SLOT_INK[s]}">${s} 路线</button>`).join('')}
+          </div>
+          <div class="te-ops">
+            <button type="button" id="te-add-node">+ 添点</button>
+            <button type="button" id="te-del-node">- 删末点</button>
+            <button type="button" id="te-reset">重置预设</button>
+          </div>
+        </div>
+        <svg class="te-canvas" id="te-svg" viewBox="0 0 ${W} ${H}" aria-label="交互式战术路线画板"></svg>
+        <div class="paper-footer"><span>拖拽彩色圆点调整路线折点 · 拖拽球员圆圈调整站位 · 点击“保存并应用”立即同步到 3D 球场</span></div>
+      </div>`,
+      true,
+    );
+
+    const svgEl = this.container.querySelector<SVGSVGElement>('#te-svg')!;
+    const signal = this.panelAbort!.signal;
+    let dragging: { kind: 'node'; playerId: string; index: number } | { kind: 'formation'; playerId: string } | null = null;
+
+    const renderSvg = () => {
+      const snap = editor.snapshot();
+      const losY = toSvgY(this.currentLos);
+      const parts: string[] = [
+        `<rect x="10" y="10" width="${W - 20}" height="${H - 20}" rx="6" fill="rgba(255,252,240,0.72)" stroke="#2b2118" stroke-width="2"/>`,
+        `<line x1="16" y1="${losY.toFixed(1)}" x2="${W - 16}" y2="${losY.toFixed(1)}" stroke="#2563eb" stroke-width="2.4" stroke-dasharray="7 5"/>`,
+        `<text x="24" y="${(losY - 6).toFixed(1)}" fill="#1d4ed8" font-size="11" font-weight="900">LOS 启球线</text>`,
+      ];
+
+      // Draw routes
+      for (const slot of slots) {
+        const pid = slotIds[slot];
+        const col = SLOT_INK[slot];
+        const route = snap.routes.find((r) => r.playerId === pid);
+        const start = snap.formation?.[pid];
+        if (!route || !start) continue;
+        const pts = [start, ...route.waypoints];
+        const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${toSvgX(p.x).toFixed(1)} ${toSvgY(p.z).toFixed(1)}`).join(' ');
+        const isSel = slot === selectedSlot;
+        parts.push(
+          `<path d="${d}" fill="none" stroke="${col}" stroke-width="${isSel ? 4.2 : 2.6}" stroke-linecap="round" stroke-linejoin="round" opacity="${isSel ? 1 : 0.62}"/>`,
+        );
+        route.waypoints.forEach((wp, idx) => {
+          const cx = toSvgX(wp.x).toFixed(1);
+          const cy = toSvgY(wp.z).toFixed(1);
+          parts.push(
+            `<circle cx="${cx}" cy="${cy}" r="${isSel ? 8.5 : 6}" fill="#ffffff" stroke="${col}" stroke-width="3" data-drag-node="${pid}" data-node-idx="${idx}" style="cursor:grab"/>`,
+          );
+        });
+      }
+
+      // Draw formation players
+      for (const slot of ['QB', 'C', 'X', 'Y', 'Z'] as const) {
+        const pid = slotIds[slot];
+        const pt = snap.formation?.[pid];
+        if (!pt) continue;
+        const cx = toSvgX(pt.x).toFixed(1);
+        const cy = toSvgY(pt.z).toFixed(1);
+        const col = slot === 'QB' ? '#1e293b' : SLOT_INK[slot];
+        parts.push(
+          `<g data-drag-form="${pid}" style="cursor:grab">
+            <circle cx="${cx}" cy="${cy}" r="11" fill="${col}" stroke="#1b1230" stroke-width="2.4"/>
+            <text x="${cx}" y="${(Number(cy) + 4).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="900" pointer-events="none">${slot}</text>
+          </g>`,
+        );
+      }
+      svgEl.innerHTML = parts.join('');
+    };
+
+    const clientToSvg = (e: PointerEvent) => {
+      const rect = svgEl.getBoundingClientRect();
+      return {
+        x: ((e.clientX - rect.left) / Math.max(1, rect.width)) * W,
+        y: ((e.clientY - rect.top) / Math.max(1, rect.height)) * H,
+      };
+    };
+
+    svgEl.addEventListener(
+      'pointerdown',
+      (e) => {
+        const target = (e.target as Element | null)?.closest('[data-drag-node],[data-drag-form]');
+        if (!target) return;
+        const nodePid = target.getAttribute('data-drag-node');
+        if (nodePid) {
+          dragging = { kind: 'node', playerId: nodePid, index: Number(target.getAttribute('data-node-idx')) };
+          svgEl.setPointerCapture(e.pointerId);
+          return;
+        }
+        const formPid = target.getAttribute('data-drag-form');
+        if (formPid) {
+          dragging = { kind: 'formation', playerId: formPid };
+          svgEl.setPointerCapture(e.pointerId);
+        }
+      },
+      { signal },
+    );
+    svgEl.addEventListener(
+      'pointermove',
+      (e) => {
+        if (!dragging) return;
+        const pt = clientToSvg(e);
+        const w = toWorld(pt.x, pt.y);
+        try {
+          if (dragging.kind === 'node') editor.moveNode(dragging.playerId, dragging.index, w);
+          else editor.setFormation(dragging.playerId, w);
+          renderSvg();
+        } catch {
+          // Reject overlapping adjacent points cleanly without corrupting draft
+        }
+      },
+      { signal },
+    );
+    for (const ev of ['pointerup', 'pointercancel'] as const) {
+      svgEl.addEventListener(ev, () => (dragging = null), { signal });
+    }
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-eslot]').forEach((btn) =>
+      btn.addEventListener(
+        'click',
+        () => {
+          selectedSlot = btn.dataset.eslot as 'C' | 'X' | 'Y' | 'Z';
+          this.container.querySelectorAll('[data-eslot]').forEach((b) => b.classList.toggle('active', b === btn));
+          renderSvg();
+        },
+        { signal },
+      ),
+    );
+    this.container.querySelector('#te-add-node')!.addEventListener(
+      'click',
+      () => {
+        const pid = slotIds[selectedSlot];
+        const snap = editor.snapshot();
+        const route = snap.routes.find((r) => r.playerId === pid);
+        const last = route?.waypoints[route.waypoints.length - 1] ?? snap.formation?.[pid] ?? { x: 0, z: this.currentLos };
+        const nextPt = clampTacticPoint({ x: last.x + (last.x >= 0 ? -1.8 : 1.8), z: last.z + this.currentDir * 3.2 }, DEFAULT_TACTIC_BOUNDS);
+        try {
+          editor.insertNode(pid, route ? route.waypoints.length : 0, nextPt);
+          renderSvg();
+        } catch {
+          // ignore if too close
+        }
+      },
+      { signal },
+    );
+    this.container.querySelector('#te-del-node')!.addEventListener(
+      'click',
+      () => {
+        const pid = slotIds[selectedSlot];
+        const route = editor.snapshot().routes.find((r) => r.playerId === pid);
+        if (route && route.waypoints.length > 0) {
+          editor.removeNode(pid, route.waypoints.length - 1);
+          renderSvg();
+        }
+      },
+      { signal },
+    );
+    this.container.querySelector('#te-reset')!.addEventListener(
+      'click',
+      () => {
+        this.openTacticEditor();
+      },
+      { signal },
+    );
+    this.container.querySelector('#te-back')!.addEventListener(
+      'click',
+      () => this.renderPaperPlaybook(),
+      { signal },
+    );
+    this.container.querySelector('#te-save')!.addEventListener(
+      'click',
+      () => {
+        const saved = editor.snapshot();
+        editor.save(saved);
+        this.onSaveCustomTactic(saved);
+        this.close();
+      },
+      { signal },
+    );
+    renderSvg();
   }
 
   open(html: string, paper = false): void {
@@ -541,6 +1169,8 @@ export class MatchHud {
     this.currentOffenseId = m.userOffensePlayId;
     this.currentDefenseId = m.userDefensePlanId;
     this.currentPossession = m.possession;
+    this.currentLos = m.los;
+    this.currentDir = m.direction(m.possession) as 1 | -1;
     if (this.autoPlayActive !== m.autoPlay) {
       this.autoPlayActive = m.autoPlay;
       this.syncAutoButton();
@@ -566,12 +1196,35 @@ export class MatchHud {
         : m.rbIndex === m.controlled && m.rbTask === 'carrying'
           ? 'RB'
           : (['QB', 'C', 'X', 'Y', 'Z'][p.slot] ?? 'WR');
-    this.container.querySelector('#control-info')!.textContent = `${roleLabel} ${'★'.repeat(p.stars)}${p.cooldown > 0.05 ? ' · ' + p.cooldown.toFixed(1) + 's' : ''}`;
+    const fancyStatus = m.skillCooldowns.status('fancy');
+    const activeCd = Math.max(p.cooldown, fancyStatus.remaining);
+    const roleEl = this.container.querySelector('#control-role');
+    if (roleEl) {
+      roleEl.textContent = `${roleLabel} ${'★'.repeat(p.stars)}${activeCd > 0.05 ? ' · ' + activeCd.toFixed(1) + 's' : ''}`;
+    }
+    const cdMeter = this.container.querySelector<HTMLElement>('#cd-meter');
+    const cdFill = this.container.querySelector<HTMLElement>('#cd-fill');
+    if (cdMeter && cdFill) {
+      const cooling = activeCd > 0.05;
+      cdMeter.hidden = !cooling;
+      if (cooling) {
+        const pct = fancyStatus.remaining > 0 ? Math.round(fancyStatus.progress * 100) : Math.max(5, Math.min(100, Math.round((1 - activeCd / 2.2) * 100)));
+        cdFill.style.width = `${pct}%`;
+      }
+    }
+    // Independent Left/Right Flag UI icons (pulled side disappears; both pulled -> both disappear)
+    const flagLeft = this.container.querySelector<HTMLElement>('#flag-left');
+    const flagRight = this.container.querySelector<HTMLElement>('#flag-right');
+    if (flagLeft && flagRight) {
+      flagLeft.classList.toggle('pulled', !m.carrierFlags.leftFlag);
+      flagRight.classList.toggle('pulled', !m.carrierFlags.rightFlag);
+    }
     this.canvas.dataset.result = m.lastResult;
     this.canvas.dataset.phase = m.phase;
     this.canvas.dataset.owner = String(m.owner);
     this.canvas.dataset.possession = m.possession;
     this.canvas.dataset.controlled = String(m.controlled);
+    this.canvas.dataset.flags = `${m.carrierFlags.leftFlag ? 'L' : '-'}${m.carrierFlags.rightFlag ? 'R' : '-'}`;
   }
 
   dispose(): void {
