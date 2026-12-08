@@ -1,3 +1,4 @@
+import {mobileDevice,loadQuality,saveQuality} from './mobile_quality';
 import {AutoMatchSeries} from '../core/auto_match_series';
 import {sampleGodotPass} from '../core/passing';
 import {RecordedMatchAudio} from '../ui/recorded_match_audio';
@@ -262,6 +263,9 @@ export class MatchGame {
   private projected = new Vector3();
   private grip = new Vector3();
   private snapOrigin = new Vector3();
+  private ballScratch = new Vector3();
+  private readonly perfEnabled = new URLSearchParams(location.search).get("perf") === "1";
+  private perfStamp=0;private perfFrames=0;
   private snapReleased=false;
   private lastGrip = new Vector3();
   private flightCorrection = new Vector3();
@@ -300,7 +304,7 @@ export class MatchGame {
   private audioPlaySerial=-1;
   private audioOpening=true;
   private unsubscribeBallStyle = subscribeBallStyle(id=>{if(this.ball)setFootballStyle(this.ball,id);});
-  private dpr = 2;
+  private dpr = loadQuality();
   private uiTime = 0;
   private portrait = false;
   private routes: RouteRibbon[] = [];
@@ -325,12 +329,12 @@ export class MatchGame {
     this.locker = new LockerRoomOverlay(container);
     this.worldMap = new WorldMapOverlay(container, this.stadiumId, loadUiLang());
     this.onboarding = new OnboardingOverlay(container);
-    this.allowFirstTutorial = !params.has('capture') && !params.has('noTutorial');
+    this.allowFirstTutorial = !params.has('capture') && !params.has('noTutorial') && params.get('quickplay') !== '1';
     this.onboarding.onComplete = () => {
       this.hud.paused = false;
       this.hud.canvas.focus({ preventScroll: true });
     };
-    const skipMap = params.has('skipMap') || params.has('side') || params.has('capture');
+    const skipMap = params.get('quickplay') === '1' || params.has('skipMap') || params.has('side') || params.has('capture');
     if (skipMap) {
       this.worldMap.close();
       if (this.allowFirstTutorial && OnboardingOverlay.shouldShowOnFirstVisit()) {
@@ -416,6 +420,7 @@ export class MatchGame {
       },
       validOverride,
     );
+    if(mobileDevice()){try{if(!localStorage.getItem('ff_huddle_scene_outline_v1'))this.outlineMode='off';}catch{this.outlineMode='off';}}
     this.hud.canvas.dataset.tier = this.perfPolicy.tier;
 
     // Session-only PlayerNames (all 20 persistent Wave 1 IDs; NEVER persisted to localStorage!)
@@ -435,7 +440,7 @@ export class MatchGame {
     this.sunLight = sun;
     sun.position.set(-26, 29, 18);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(mobileDevice()?512:1024, mobileDevice()?512:1024);
     Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 54, bottom: -54 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.035;
@@ -535,6 +540,7 @@ export class MatchGame {
     };
     this.hud.onQuality = (v) => {
       this.dpr = v;
+      saveQuality(v);
       this.resize();
       this.budget();
     };
@@ -565,7 +571,7 @@ export class MatchGame {
       this.recordedAudio.setVolume(v);
     };
     this.hud.onOutlineMode = (mode) => {
-      const effective: OutlineMode = this.perfPolicy.tier === 'mobile-low' ? 'off' : mode;
+      const effective: OutlineMode = mode;
       this.outlineMode = effective;
       saveOutlineMode(effective);
       this.hud.setOutlineMode(effective);
@@ -969,10 +975,10 @@ export class MatchGame {
         .slice(0, 3)
         .map((v) => v.i);
     for (let i = 0; i < 10; i++) {
-      this.actors[i]?.setSecondary(this.dpr > 1 || nearest.includes(i));
-      this.actors[i]?.setShadows(i === controlled || (this.dpr > 1 && nearest.includes(i)));
+      this.actors[i]?.setSecondary(!mobileDevice() && this.dpr > 1 || nearest.includes(i));
+      this.actors[i]?.setShadows(mobileDevice()?i === (this.match?.owner ?? controlled):i === controlled || (this.dpr > 1 && nearest.includes(i)));
       // Crisp inverted-hull black ink outlines on all 10 players at standard/high quality, nearest 3 on economy
-      this.actors[i]?.setOutline(this.dpr > 1 || i === controlled || nearest.includes(i));
+      this.actors[i]?.setOutline(this.outlineMode !== 'off' && (!mobileDevice() || i === controlled));
     }
   }
 
@@ -1170,6 +1176,14 @@ export class MatchGame {
     }
   }
 
+  private updatePerf():void {
+    if(!this.perfEnabled)return;
+    const now=performance.now();if(!this.perfStamp)this.perfStamp=now;this.perfFrames++;
+    if(now-this.perfStamp<500)return;
+    let bar=document.getElementById('ff-perf');if(!bar){bar=document.createElement('output');bar.id='ff-perf';bar.style.cssText='position:fixed;left:4px;top:3px;z-index:999;pointer-events:none;background:#000b;color:#bff;padding:3px;font:10px monospace';this.hud.canvas.parentElement?.append(bar);}
+    const r=this.renderer.info;bar.textContent=`FPS ${Math.round(this.perfFrames*1000/(now-this.perfStamp))} | DPR ${this.renderer.getPixelRatio().toFixed(2)} | calls ${r.render.calls} | tri ${r.render.triangles} | G/T ${r.memory.geometries}/${r.memory.textures}`;
+    this.perfFrames=0;this.perfStamp=now;
+  }
   private loop(now: number): void {
     if (this.disposed) return;
     this.frame = requestAnimationFrame((t) => this.loop(t));
@@ -1209,6 +1223,8 @@ export class MatchGame {
       this.hud.updateReplayBar(this.replayPlayer.state, this.replayCamera.selectedView);
       this.renderer.info.reset();
       this.renderer.render(this.scene, this.camera);
+    this.updatePerf();
+
       return;
     }
 
@@ -1316,7 +1332,7 @@ export class MatchGame {
           }
           this.lastGrip.copy(this.grip);
         } else {
-          if (this.lastOwner !== null) this.flightCorrection.copy(this.lastGrip).sub(new Vector3(m.ball.x, m.ball.y, m.ball.z));
+          if (this.lastOwner !== null) this.flightCorrection.copy(this.lastGrip).sub(this.ballScratch.set(m.ball.x, m.ball.y, m.ball.z));
           const blend = m.flight ? Math.max(0, 1 - m.flight.elapsed / 0.14) : 0;
           this.ball.position.set(m.ball.x, m.ball.y, m.ball.z).addScaledVector(this.flightCorrection, blend);
           if (m.flight) {
@@ -1456,6 +1472,9 @@ export class MatchGame {
     }
     this.renderer.info.reset();
     this.renderer.render(this.scene, this.camera);
+    this.updatePerf();
+
+
     if (active && this.capture.active) {
       const info = this.frameInfo;
       info.calls = this.renderer.info.render.calls;
@@ -1583,6 +1602,7 @@ export class MatchGame {
     if (!this.match) return;
     // Render one fresh frame right before capture so WebGL framebuffer is guaranteed up-to-date
     this.renderer.render(this.scene, this.camera);
+
     const rows = this.matchStats.snapshot();
     const sorted = [...rows].sort(
       (a, b) => b.touchdowns * 100 + b.advancementYards + b.flagPulls * 12 - (a.touchdowns * 100 + a.advancementYards + a.flagPulls * 12),
@@ -1610,7 +1630,7 @@ export class MatchGame {
     saveSelectedStadium(id);
     const meta = getStadiumMeta(id);
     const desiredKind = isCityStadium(id) ? id : 'classic';
-    const effectiveOutline: OutlineMode = this.perfPolicy.tier === 'mobile-low' ? 'off' : this.outlineMode;
+    const effectiveOutline: OutlineMode = this.outlineMode;
 
     if (desiredKind !== this.streetKind) {
       this.scene.remove(this.street.root);
@@ -1746,6 +1766,7 @@ export class MatchGame {
     this.scene.environment = null;
     disposeTree(this.scene);
     this.scene.clear();
+    document.getElementById("ff-perf")?.remove();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }

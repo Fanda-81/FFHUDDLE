@@ -1,0 +1,26 @@
+移动性能首批修改记录 2026-12-08
+基线：863d403（已fetch，包含origin/main 5d712bb及origin/feat/codex-logic ed126c9）。独立仓库FFHUDDLE，原生TS/Three，非React。
+本次不修改core/logic比赛规则与物理。
+已改：统一mobile_quality检测/偏好；移动无偏好DPR1.35桌面2；新增均衡选项并同步已保存选择；移动512阴影，仅持球人/人控投影；移动近三人次级动态、默认无描边，手动可开启；独立Vector3替代帧内分配；perf=1两Hz只读监控；两步引导沿用完成存储；quickplay=1跳地图和引导；明暗标签与说明书按钮排版。
+审计public/src资源总计73759910字节。Top10：
+27654940 assets/player-runtime.glb
+26817384 assets/player-female-runtime.glb
+3254124 assets/stadiums/sydney_env.glb
+2212256 assets/qb/male.glb
+2174244 assets/qb/female.glb
+1373753 assets/football/normal.png
+670507 assets/uniforms/nova/clean-sheet.png
+500913 assets/equipment/uniforms.png
+500086 assets/stadiums/sydney_grass_nor.jpg
+428879 assets/equipment/shoes.png
+移动主要风险为男女GLB约52MiB与解码/纹理显存。没有实际压缩资产；原几何/UV/动画未更改。
+压缩候选命令（仅派生输出，先验证CLI帮助及解码器集成，不直接覆盖运行GLB）：
+npx @gltf-transform/cli draco input.glb output-draco.glb
+npx @gltf-transform/cli meshopt input.glb output-meshopt.glb
+npx @gltf-transform/cli uastc input.glb output-ktx2.glb
+需配套Three DRACOLoader/MeshoptDecoder/KTX2Loader，重新生成清单指纹与验证UV/权重/动画，再决定接入。
+未完成项：非首屏装备/城市完整网络瀑布验证和懒加载改造；换装页关闭时GPU资源/上下文回收；重复静态模型进一步合批；设备模拟/浏览器手测、iOS真机热量/崩溃验收；构建前后同基线产物差量。
+现有构建JS394.50KB（gzip129.54KB），Three604.92KB（gzip155.01KB），CSS51.56KB（gzip10.90KB），本次未记录修改前构建，不声称体积下降。
+自检：check通过；现有64测试通过；build通过。无50–60fps真机证明。
+手机验收：同设备横屏分别无参数与?quickplay=1&perf=1；新隐私会话确认默认DPR<=1.35，手动选择1/1.35/2并刷新；桌面无偏好仍2。quickplay一次点右杆开球；正常地图进入后跳过全部再开球，核对点击数；保持实际多点触控，连续比赛10分钟记录FPS/温升；来回地图与换装20轮观察G/T是否持续增长；iPhone Safari切后台/恢复/旋转并检查上下文丢失。
+该报告是首批交付与缺口记录，任务二不能视为已完成。

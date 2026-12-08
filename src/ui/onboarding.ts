@@ -10,41 +10,8 @@ export interface OnboardingStep {
 const STORAGE_KEY = 'ff_huddle_tutorial_done_v1';
 
 const STEPS: readonly OnboardingStep[] = [
-  {
-    speaker: '李燕',
-    role: '接球手 · WR',
-    title: '开球与奔跑 · 随时打断切跑',
-    body: '点按右侧摇杆即可开球！推动左侧摇杆（或 WASD / 方向键）控制跑位；无论球员正在做什么动作，只要再次推动左摇杆，就会立刻切回全速奔跑。',
-    portrait: '/assets/tutorial/guide_1.png',
-  },
-  {
-    speaker: '郭铁军',
-    role: '四分卫 · QB',
-    title: '头顶点传 · 吊高球与平快子弹球',
-    body: '开球后点击队友头顶的彩色圆标即可传球：轻点＝吊高弧线球，长按蓄力＝高速平快子弹球。圆标外圈亮起绿色光环时，代表队友已跑出大空位！',
-    portrait: '/assets/tutorial/guide_2.png',
-  },
-  {
-    speaker: '林雪儿',
-    role: '跑锋 · RB',
-    title: '全员 3★ 满星花式过人',
-    body: '场上所有球员均为 3★ 满星，可施展全部花式！持球时滑动右摇杆：左右滑＝转髋、同向双滑＝侧跳、左右连滑＝锐切变向、下滑＝急停、下滑按住＝鸭子步躲旗。',
-    portrait: '/assets/tutorial/guide_3.png',
-  },
-  {
-    speaker: '张铭扬',
-    role: '线卫 · LB',
-    title: '一侧拔旗即死球 · 队友自动协防',
-    body: '防守时点击任意己方防守球员可随时切人，朝持球人方向滑动右摇杆即可精准拔旗——拔掉任意一侧腰旗立刻死球！未控制的队友也会自动杀四冲传与协防拔旗。',
-    portrait: '/assets/tutorial/guide_4.png',
-  },
-  {
-    speaker: '王心依',
-    role: '队长 · CAPTAIN',
-    title: '战术簿、10 位置更衣室与球场设置',
-    body: '开球前点上方「战术簿」挑选进攻/防守战术；右侧可进入「更衣室」独立定制 10 位攻防球员形象、贴图球衣与多色防撞头套，或在「⚙ 设置」中切换夜晚彩灯与背景音乐。',
-    portrait: '/assets/tutorial/guide_5.png',
-  },
+ {speaker:'李燕',role:'移动与开球',title:'左杆移动，右杆点按开球',body:'推动左摇杆移动；点按右摇杆开球。准备好即可跳过全部，直接开始。',portrait:'/assets/tutorial/guide_1.png'},
+ {speaker:'郭铁军',role:'传球与防守',title:'点头顶传球，滑右杆拔旗',body:'持球时点击队友头顶标识传球；防守时朝持球人方向滑动右摇杆拔旗。',portrait:'/assets/tutorial/guide_2.png'},
 ];
 
 export class OnboardingOverlay {

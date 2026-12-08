@@ -1,3 +1,4 @@
+import {loadQuality} from '../app/mobile_quality';
 import {OUTFIT_PRESETS} from '../render/wardrobe';
 import type {AutoMatchOptions} from '../core/auto_match_series';
 import { DEF_SLOT_BY_INDEX, type MatchSimulation } from '../core/match';
@@ -548,13 +549,13 @@ export class MatchHud {
           </div>
         </section>
         <label>${zh ? '背景音乐曲目' : 'BGM Track'}<select id="bgm-track">${BGM_TRACKS.map((t) => `<option value="${t.id}" ${t.id === this.audio.trackId ? 'selected' : ''}>${zh ? t.label : t.labelEn}</option>`).join('')}</select></label>
-        <label>${zh ? '画面明暗' : 'Brightness'} (<b id="brightness-val">${Math.round(this.brightness * 100)}%</b>)<input id="brightness" type="range" min="0.7" max="1.35" step="0.05" value="${this.brightness}"></label>
+        <label>${zh ? '画面明暗' : 'Brightness'}（<b id="brightness-val">${Math.round(this.brightness * 100)}%</b>）<input id="brightness" type="range" min="0.7" max="1.35" step="0.05" value="${this.brightness}"></label>
         <label>${zh ? '昼夜模式' : 'Time of Day'}<select id="night-mode"><option value="day" ${!this.nightMode ? 'selected' : ''}>${zh ? '☀ 日间晴朗球场' : '☀ Day Stadium'}</option><option value="night" ${this.nightMode ? 'selected' : ''}>${zh ? '🌙 夜晚荧光彩灯' : '🌙 Night Neon'}</option></select></label>
         <label>${zh ? '音乐音量' : 'Music Vol'}<input id="volume" type="range" min="0" max="1" step=".05" value="${this.audio.volume}"></label>
         <label>${zh ? '赛场音效' : 'SFX Vol'}<input id="sfx-volume" type="range" min="0" max="1" step=".05" value="${this.sfxVolume}"></label>
         <label>${zh ? '界面语言' : 'Language'}<select id="ui-lang"><option value="zh" ${this.lang === 'zh' ? 'selected' : ''}>简体中文</option><option value="en" ${this.lang === 'en' ? 'selected' : ''}>English</option></select></label>
         <label>${zh ? '场景描边' : 'Scene Outline'}<select id="scene-outline"><option value="off" ${this.outlineMode === 'off' ? 'selected' : ''}>${zh ? '关闭 · 纯 PBR' : 'Off · Pure PBR'}</option><option value="subtle-ink" ${this.outlineMode === 'subtle-ink' ? 'selected' : ''}>${zh ? '轻描边 · 英雄件' : 'Subtle Ink'}</option><option value="rim-glow" ${this.outlineMode === 'rim-glow' ? 'selected' : ''}>${zh ? '边缘光 · 零损耗' : 'Rim Glow'}</option></select></label>
-        <label>${zh ? '画质' : 'Quality'}<select id="quality"><option value="1">${zh ? '省电 · DPR 1' : 'Eco · 1x'}</option><option value="1.5">${zh ? '标准 · DPR 1.5' : 'Standard · 1.5x'}</option><option value="2" selected>${zh ? '最高 · DPR 2' : 'High · 2x'}</option></select></label>
+        <label>${zh ? '画质' : 'Quality'}<select id="quality"><option value="1">${zh ? '省电 · DPR 1' : 'Eco · 1x'}</option><option value="1.35">均衡 · DPR 1.35</option><option value="1.5">${zh ? '标准 · DPR 1.5' : 'Standard · 1.5x'}</option><option value="2" selected>${zh ? '最高 · DPR 2' : 'High · 2x'}</option></select></label>
         <div class="panel-actions">
           <button id="open-manual-from-menu">${zh ? '📖 游戏说明书' : '📖 Manual'}</button>
           <button id="open-tutorial-from-menu">${zh ? '🎓 新手讲解' : '🎓 Tutorial'}</button>
@@ -660,6 +661,7 @@ export class MatchHud {
         },
         { signal },
       );
+      (this.container.querySelector('#quality') as HTMLSelectElement).value=String(loadQuality());
       this.container
         .querySelector('#quality')!
         .addEventListener('change', (e) => this.onQuality(Number((e.target as HTMLSelectElement).value)), { signal });
