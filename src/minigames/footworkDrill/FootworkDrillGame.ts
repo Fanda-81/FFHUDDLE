@@ -1530,6 +1530,7 @@ export class FootworkDrillGame {
     this.ibl?.dispose();
     this.turfTex?.dispose();
     this.renderer?.dispose();
+    this.renderer?.forceContextLoss();
     this.renderer?.domElement.remove();
     this.renderer = undefined;
 

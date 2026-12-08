@@ -67,6 +67,10 @@ export class MiniGameHub {
     const backdrop = this.overlay.querySelector('.mg-drawer-backdrop') as HTMLDivElement;
     backdrop.addEventListener('click', () => this.closeLeaderboard());
 
+    // Isolate all Training Camp pointer/click events from underlying MatchHud / MatchInput
+    this.overlay.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.overlay.addEventListener('click', (e) => e.stopPropagation());
+
     this.host.appendChild(this.overlay);
   }
 

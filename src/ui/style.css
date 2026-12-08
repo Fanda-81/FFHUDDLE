@@ -2416,3 +2416,125 @@ dialog::backdrop {
 html,body{overflow:hidden;overscroll-behavior:none;touch-action:none;height:var(--app-height,100dvh)}#app,#world,#markers{height:var(--app-height,100dvh);width:var(--app-width,100vw)}.match-stick{bottom:max(24px,env(safe-area-inset-bottom))!important}.left-stick{left:max(24px,env(safe-area-inset-left))!important}.right-stick{right:max(24px,env(safe-area-inset-right))!important}[data-fullscreen]{min-width:40px;min-height:40px;touch-action:manipulation}
 
 .wm-overlay,.locker-overlay,.onboarding-overlay,.loading,.portrait-gate{height:var(--app-height,100dvh);max-height:var(--app-height,100dvh);box-sizing:border-box}dialog{max-height:calc(var(--app-height,100dvh) - 24px)}
+
+/* Polished Settings & Audio Modal — zero horizontal overflow, crisp aligned rows & 3x2 action grid */
+#match-dialog {
+  width: min(500px, calc(var(--app-width, 100vw) - 24px));
+  max-width: 500px;
+  padding: 20px 22px 18px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  box-sizing: border-box;
+  touch-action: pan-y;
+}
+
+#match-dialog .panel-body {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#match-dialog .eyebrow {
+  font-size: 10px;
+  font-weight: 900;
+  border-radius: 6px;
+}
+
+#match-dialog h2 {
+  font-size: 21px;
+  margin: 8px 0 12px;
+}
+
+#match-dialog .radio-shell {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  gap: 12px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+#match-dialog .radio-screen {
+  min-width: 0;
+  overflow: hidden;
+}
+
+#match-dialog label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin: 6px 0;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1.5px solid rgba(27, 18, 48, 0.14);
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #1b1230;
+  box-sizing: border-box;
+}
+
+#match-dialog label select,
+#match-dialog label input[type="range"] {
+  width: 176px;
+  max-width: 52%;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+#match-dialog label select {
+  padding: 6px 10px;
+  border: 2px solid #1b1230;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  color: #1b1230;
+  cursor: pointer;
+}
+
+#match-dialog .panel-actions {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin-top: 14px;
+  box-sizing: border-box;
+}
+
+#match-dialog .panel-actions button {
+  width: 100%;
+  min-width: 0 !important;
+  white-space: nowrap !important;
+  padding: 9px 6px;
+  font-size: 12px;
+  min-height: 40px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+#match-dialog .panel-actions button.primary {
+  background: #eaff85;
+  color: #1b1230;
+}
+
+@media (max-width: 460px) {
+  #match-dialog {
+    padding: 16px 14px 14px;
+  }
+  #match-dialog .panel-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #match-dialog label select,
+  #match-dialog label input[type="range"] {
+    width: 146px;
+  }
+}

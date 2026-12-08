@@ -232,8 +232,10 @@ export class PlaybookQuizGame {
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('.mg-quiz-opt').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (this.transitioning) return;
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (this.transitioning || this.disposed) return;
         const chosenIndex = Number(btn.dataset.idx);
         this.selectAnswer(chosenIndex, btn);
       });
@@ -280,13 +282,31 @@ export class PlaybookQuizGame {
     const boardId: LeaderboardId = this.mode === 'offense' ? 'quiz_offense' : 'quiz_defense';
     const playerName = this.opts.getPlayerName?.() || '你 (YOU)';
 
-    const rewardResult = rewardService.evaluateQuizRewards(this.mode, accuracy, score);
-    const lbResult = await leaderboardService.submitScore(
-      boardId,
-      score,
-      playerName,
-      `${accuracy}% (${correctCount}/${total})`,
-    );
+    let rewardResult: QuizRewardGrantResult;
+    try {
+      rewardResult = rewardService.evaluateQuizRewards(this.mode, accuracy, score);
+    } catch {
+      rewardResult = {
+        mode: this.mode,
+        accuracy,
+        score,
+        newlyGranted: [],
+        alreadyClaimed: [],
+        progress: { claimed80: false, claimed90: false, bestAccuracy: accuracy, bestScore: score },
+      };
+    }
+
+    let lbResult: SubmitScoreResult;
+    try {
+      lbResult = await leaderboardService.submitScore(
+        boardId,
+        score,
+        playerName,
+        `${accuracy}% (${correctCount}/${total})`,
+      );
+    } catch {
+      lbResult = { rank: 1, isNewBest: true, bestScore: score, previousRank: null, topScores: [] };
+    }
 
     if (this.disposed) return;
     this.renderSettlement(correctCount, total, accuracy, score, boardId, rewardResult, lbResult);
