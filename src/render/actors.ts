@@ -30,7 +30,7 @@ import type { ReplayActor } from '../logic';
 import { angleDelta, clamp, type PlayerState } from '../core/simulation';
 import { createDatabase, FEATURE_STRIDE, matchDatabase, type MotionDatabase, type MotionIndex } from '../motion/database';
 import { createUpperBodyClip, MOTION_LIBRARY, PROCEDURAL_RIG } from '../motion/library';
-import { deduplicateSkeletons } from './resources';
+import { deduplicateSkeletons, disposeTree } from './resources';
 import { FlagSprings } from './flag_springs';
 import { ClothSprings } from './cloth_springs';
 import {
@@ -100,6 +100,16 @@ export async function loadActorAsset(progress: (text: string) => void, looks?:re
   ]);
   gltf.animations.push(...qbMale.animations);femaleGltf?.animations.push(...(qbFemale?.animations??[]));
   manifest.clips.push(...qbManifest.clips);
+  const mocapManifest:MotionManifest=await fetch('/assets/mocap-20261208/motion.json').then(r=>{if(!r.ok)throw new Error('Missing mocap manifest');return r.json();});
+  const mocapMale=await loader.loadAsync('/assets/mocap-20261208/male.glb');
+  const mocapFemale=femaleGltf?await loader.loadAsync('/assets/mocap-20261208/female.glb'):undefined;
+  gltf.animations.push(...mocapMale.animations);femaleGltf?.animations.push(...(mocapFemale?.animations??[]));
+  manifest.clips.push(...mocapManifest.clips);
+  disposeTree(mocapMale.scene);if(mocapFemale)disposeTree(mocapFemale.scene);
+  const forward=mocapManifest.clips.find(c=>c.name==='front_catch');
+  if(forward){Object.assign(manifest.clips.find(c=>c.name==='catch')!,forward,{name:'catch'});
+    for(const clips of [gltf.animations,femaleGltf?.animations]){if(!clips)continue;const source=clips.find(c=>c.name==='front_catch');if(source){const at=clips.findIndex(c=>c.name==='catch');const replacement=source.clone();replacement.name='catch';if(at>=0)clips[at]=replacement;}}}
+
   return {
     model: gltf.scene,
     clips: gltf.animations,
@@ -931,6 +941,10 @@ export class ActorView {
     ) {
       if (this.current !== 'backpedal') this.switchTo('backpedal');
       this.actionWasActive = false;
+    } else if (p.role === 'rusher' && (p.movementPhase === 'accelerating' || p.speed < 0.2)) {
+      const next:MotionKind=p.speed<0.2?'rusher_ready':'rusher_accel';
+      if(this.current!==next)this.switchTo(next);
+      this.actionWasActive=false;
     } else if (p.motion === 'wr_stance' || p.motion === 'cb_stance' || p.motion === 'snap') {
       if (this.current !== p.motion) this.switchTo(p.motion, p.motion === 'snap' ? 0.02 : undefined);
       this.actionWasActive = false;

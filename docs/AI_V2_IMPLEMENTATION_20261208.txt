@@ -1,0 +1,51 @@
+FF-HUDDLE Web AI V2 implementation / 2026-12-08
+
+范围与基线
+实际运行入口为three-demo（Three.js + TypeScript）；本轮改动接入此现有网页比赛，并非新建Demo。开始时基线71e402d，期间工作区合入9c6c95d训练营提交，已保留。Godot根工程scripts/main.gd的AI未在本轮同步重构。本报告不宣称文档所有验收项已经完成。
+
+根因
+1. 旧防守逻辑将非深区slot0强制冲传，角色与战术职责混用，甚至另派fallback冲传。
+2. 短区球员独立选最近威胁，缺少共享ownership和锁定/交接。
+3. 旧出球防守存在未分配者默认追同一隐藏落点的问题；V2职责控制器不读取未来路线/隐藏传球目标。
+4. 深区被超身后才解除后退，失去提前转身机会。
+5. 接球后统一近点追逐，依赖额外1.18倍速度补救，缺少可达截点。
+
+实际改动
+src/core/ai/coordinator.ts: DefensiveCoordinator、共享coverage ownership、ZoneHandoffManager、ReceiverThreatEvaluator、RuleValidator、FieldCoordinates、FSM职责输出。保留既有球员运动器与球物理。低频决策按难度，球权/阶段变化立即刷新；深区优先、提前转身、紧急补位。
+src/core/ai/pursuit.ts: 根据持球人实际位置/速度求短时截点，无速度加成。
+src/core/ai/interception_predictor.ts: 仅用观察到的球位置、速度、加速度作短时落点估计，无读取选定目标/路线。
+src/core/ai/coach.ts: 最近12档记录、情境加权AICoach、限制连续Double Blitz、末段领先提高Quarters、端区选Goal Line。
+src/core/match.ts: 现有手动/自动比赛均进入同一AI职责入口；七秒QB超时、开球位置冲传资格快照、非法越线约束、禁跑区过滤跑球战术、QB阅读顺序与推进价值；继承原传球/接球/拔旗空间检测与死球幂等guard。aiV2=false可用于旧逻辑对照。
+src/core/playbook.ts: 九进攻O01-O09、九防守D01-D09、路线偏移与基础元数据；旧ID兼容查询。战术簿和比赛共用配置。
+src/app/ai_debug.ts + src/app/match_game.ts: 开发态?aidebug=1，显示战术/角色/职责/状态/目标/威胁/交接/深区/冲传资格。?aiDifficulty=Rookie|Pro|All-Pro|Elite选择难度。正式构建默认无AI调试条。
+tests/ai_v2.test.ts: 战术/边界/坐标镜像/冲传资格/深区防短传诱导/出球与交递后转换/预测可达性/追防测试。
+tools/ai_benchmark.ts: 81组合×100档无渲染生产模拟；固定900001起100个种子。
+
+18套战术位置
+src/core/playbook.ts的OFFENSE_PLAYS：O01 Quick Slants、O02 Mesh、O03 Smash、O04 Flood、O05 Four Verticals、O06 Dagger、O07 Curl Flat、O08 Jet Sweep、O09 Red Zone Pivot。
+DEFENSE_PLANS：D01 Cover0、D02 Cover1 Robber、D03 Cover2 Rush、D04 Cover2 Drop、D05 Cover3、D06 Quarters、D07 Double Blitz、D08 Bracket Match、D09 Goal Line。
+
+验证
+npm run check通过；npm test 80/80通过；npm run build通过。
+浏览器实际打开5182开发服务器，首屏、自动一场比赛、接球后追防与AI调试文字均出现；读取浏览器错误日志为空。桌面调试条的FPS不代表手机真机结果。
+初始旧版81×100基线保留baseline.json；同一新战术库的旧控制器对照与新控制器各8100档分别在final-control.json/final-v2.json；换向8100档在final-mirror.json。
+以下是生产无渲染模拟样本均值，非完整比赛胜率、非真人胜率；统计了单档达阵，未单独区分传球达阵与跑球达阵。Sack字段是接球前拔旗代理，不能当正式Sack率。coverage字段按职责图统计，不等于空间覆盖率；旧控制器无图的项为null而非0。
+final-control: {"yardsPerPlay": 20.834195986184262, "explosiveRate": 0.4279012345679012, "touchdownRate": 0.27012345679012345, "completionRate": 0.8128395061728395, "yacPerPlay": 14.163746045518936}
+final-v2: {"yardsPerPlay": 16.094182434332183, "explosiveRate": 0.25382716049382714, "touchdownRate": 0.25098765432098763, "completionRate": 0.8240740740740741, "yacPerPlay": 10.008846776580294}
+final-mirror: {"yardsPerPlay": 13.909474767914965, "explosiveRate": 0.1871604938271605, "touchdownRate": 0.1845679012345679, "completionRate": 0.8240740740740741, "yacPerPlay": 8.098591314647408}
+
+当前未完成/边界（必须保留）
+1. D08当前是盯人+强侧区域夹击的简化版，尚非完整路线释放Match规则；交接是共享所有权+冷却+容量检查，尚无完整请求/确认/失败事件队列。
+2. RuleValidator覆盖七秒、基本开球位置冲传资格与禁跑区选战术。身体最前缘使用0.25世界单位代理，不是逐蒙皮/手脚精确边界；完整Blitzer手势有效性、假交递解锁、禁跑区传球必须实际越过LOS后的全部罚则，尚未完整统一。既有QB规则模块继续处理越线/交递例外。
+3. 场地沿用既有美术与世界尺寸；FieldCoordinates增加横向25yd坐标适配，未重做整块球场几何。路线速度/窗口元数据目前仅基础描述，未全部进入实际执行器。
+4. Debug是文字版，尚缺完整世界空间区域边框、落点/拔旗结果可视化和重复覆盖提醒的完整展示。
+5. Rookie/Pro/All-Pro/Elite已区分反应、预测与决策误差；handoff能力字段仍待完整独立策略使用，教练难度差异未全面细化。
+6. 同种子换向统计仍存在差异，不能声称所有战术/传球/晃动逻辑已完全镜像对称。未完成所有速度组合、四档长距离、端区8100档及加速/可视/无渲染全链一致性矩阵，手机性能/抖动需真机验收。
+7. 没有宣称20yd以上推进、长传达阵和YAC已达到最终平衡标准；当前覆盖图仍有无人分配的深区威胁样本。
+
+参数入口
+AI_CONFIG/DIFFICULTIES在src/core/ai/coordinator.ts；DEFENSE_WEIGHTS、战术/路线在src/core/playbook.ts；教练权重修正在src/core/ai/coach.ts；原球员运动/速度参数仍由src/core/match.ts与movement.ts维护。
+
+参考规则（已读取官方2023手册对应段落）
+https://footballcanada.com/wp-content/uploads/2026/02/2023-IFAF-Flag-Rulebook-English-.pdf
+R7-1-3g七秒、R7-1-4 Blitzer声明数量与冲传资格分离、R7-1-3f禁跑区。未完整实现的罚则不能以此报告作为已合规证明。

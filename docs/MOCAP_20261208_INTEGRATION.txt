@@ -1,0 +1,17 @@
+FF-HUDDLE 2026-12-08 新动捕接入记录
+
+基线：网页71e402d；已fetch并核对main、feat/gemini-visuals、feat/codex-logic。既有未提交小游戏改动保留。
+源目录：D:/3D资产合集/新动捕模型；只读原文件，工作副本art/mocap_20261208/source，指纹见import-plan.json。
+
+拆分：30fps，0起算；冲传0-3准备、3-33加速、33-49盖帽、49-61衔接、61-91急停拔旗；45度0-20急停、21-42转身起跑、42-64横向跑。端点用于插值采样，不向缺失65帧外推。
+另收录开球姿势、外接手/中锋启动加速、右晃左突、正面接球。
+总计12片段+12镜像。镜像交换左右骨骼并反射姿态和根轨迹，不对模型负缩放。
+事件接触帧尚未逐项手工标定，当前manifest明确event_estimated=true。用户给定的分段边界不是接触事件帧。
+
+Godot：AnimLibrary统一登记，综合tools/motion_lab.tscn自动出现24新条目；state_clips开放全部24片段。比赛替换SnapReady为开球姿势、Catch为正面接球、Blitz为冲传加速、JukeLeft/Right为新连晃及镜像。新开球文件仅0.3秒站姿，不替换中锋真正出球片段和出手判定。
+Web：assets/mocap-20261208含男女各24动画，按阵容性别加载；源GLB附带的临时网格释放。正面接球替换catch；左右连滑使用新连晃及镜像；下滑急停用45度片段；冲传手准备/加速和非飞扑拔旗接新动作。其余新片段已进入资源库和诊断预览，但尚未全部绑定独立比赛触发条件，尤其盖帽、转身起跑、横移的完整状态衔接仍需进一步接线。
+
+验证：Godot综合Lab94项全量加载failures=[]（退出时有既有4个ObjectDB泄漏提示）；Web比赛/动作等67项回归通过。已生成build/MC_*.png实际渲染截图，检查了右晃左突及镜像；尚未完成男女全片段多视角视觉验收。
+npm run check和npm run build被当前工作区minigames既有类型错误阻塞（排行榜接口LeaderboardGameId/SubmitScoreResult以及renderDiagramSvg导出）；全量npm test也含小游戏失败，单独67项比赛回归通过。未将此状态称作可部署新包，未覆盖旧发布包，未推送失败构建。
+
+入口与工具：tools/import_mocap_20261208.gd（导入）、scripts/mocap_20261208_clips.gd（分段）、scripts/mocap_20261208.gd（裁切与镜像）、tools/export_mocap_20261208.gd（网页导出）、tools/capture_mocap_20261208.gd（截图）。

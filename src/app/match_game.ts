@@ -922,6 +922,8 @@ export class MatchGame {
       setFootballStyle(ball,getBallStyle());
       this.scene.add(ball);
       this.match = new MatchSimulation(new Map(asset.manifest.clips.map((c) => [c.name, c])));
+      const aiDifficulty=new URLSearchParams(location.search).get('aiDifficulty');
+      if(aiDifficulty&&['Rookie','Pro','All-Pro','Elite'].includes(aiDifficulty))this.match.defensiveCoordinator.difficulty=aiDifficulty as import('../core/ai/coordinator').Difficulty;
       this.match.getReleasePosition=index=>{
         const player=this.match!.players[index],actor=this.actors[index];
         actor.update(player,0,player.position.x,player.position.z,player.yaw);

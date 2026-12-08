@@ -1,0 +1,23 @@
+{
+  "final-control": {
+    "yardsPerPlay": 20.834195986184262,
+    "explosiveRate": 0.4279012345679012,
+    "touchdownRate": 0.27012345679012345,
+    "completionRate": 0.8128395061728395,
+    "yacPerPlay": 14.163746045518936
+  },
+  "final-v2": {
+    "yardsPerPlay": 16.094182434332183,
+    "explosiveRate": 0.25382716049382714,
+    "touchdownRate": 0.25098765432098763,
+    "completionRate": 0.8240740740740741,
+    "yacPerPlay": 10.008846776580294
+  },
+  "final-mirror": {
+    "yardsPerPlay": 13.909474767914965,
+    "explosiveRate": 0.1871604938271605,
+    "touchdownRate": 0.1845679012345679,
+    "completionRate": 0.8240740740740741,
+    "yacPerPlay": 8.098591314647408
+  }
+}

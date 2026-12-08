@@ -99,13 +99,13 @@ test('FF RB auto-handoff transfers ball within 1.25m on run plays and cancels if
   assert.equal(m2.handoffDone, false);
 });
 
-test('FF 0.3.4 deep defense AI picks deep shells ~75%, deep safeties cushion, and beaten defenders trigger recoveryChase', () => {
-  assert.ok(DEFENSE_PLANS.filter((d) => d.deepShell).length === 3);
+test('AI V2 defense weights favor coverage and beaten deep defenders recover', () => {
+  assert.ok(DEFENSE_PLANS.filter((d) => d.deepShell).length === 8);
   let seed = 12345;
   const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
   let deepCount = 0;
   for (let i = 0; i < 400; i++) if (pickAiDefense(rnd).deepShell) deepCount++;
-  assert.ok(deepCount > 260 && deepCount < 340, `expected ~75% deep defense, got ${deepCount}/400`);
+  assert.ok(deepCount > 340 && deepCount < 395, `expected configured deep-assignment weight, got ${deepCount}/400`);
 
   const m = new MatchSimulation(specs);
   m.setDefensePlan('cover2');

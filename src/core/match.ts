@@ -1,3 +1,5 @@
+import {AICoach,MatchAnalytics} from './ai/coach';
+import {DefensiveCoordinator, type Observation} from './ai/coordinator';
 import {sampleRoot} from './simulation';
 import {sampleGodotPass,chooseQbPass} from './passing';
 import type {MatchCue} from './match_recordings';
@@ -177,6 +179,17 @@ export class MatchSimulation {
   private flagPullSeq = 0;
   private lastSprintCue = -1;
 
+  readonly aiCoach=new AICoach();
+  readonly aiAnalytics=new MatchAnalytics();
+  private coachContext(){const d=this.direction();return {down:this.down,distance:this.distanceYards,goalDistance:(d*FIELD.goal-this.los)*d/FIELD.yard,lead:this.score[this.possession]-this.score[this.possession==='home'?'away':'home'],seconds:this.clock,noRun:this.defensiveCoordinator.rules.noRun(this.los,d,FIELD.goal,FIELD.yard),history:this.aiAnalytics};}
+  readonly defensiveCoordinator=new DefensiveCoordinator();
+  aiV2=true;
+  private aiDecisionAt=0;
+  private aiDecisionPhase='';
+  private aiDecisionOwner:number|null=null;
+  private observedBallVelocity={x:0,y:0,z:0};
+  private observedBallAcceleration={x:0,y:0,z:0};
+  private observeDefense():Observation {return {now:this.totalTime,los:this.los,direction:this.direction(),yard:FIELD.yard,halfWidth:FIELD.halfWidth,halfLength:FIELD.halfLength,goal:FIELD.goal,phase:this.phase,plan:this.activeDefensePlan,receivers:this.players.slice(this.offenseBase+1,this.offenseBase+5),defenders:this.players.slice(this.defenseBase,this.defenseBase+5),qb:this.players[this.quarterback],holder:this.owner===null?undefined:this.players[this.owner],passed:this.passed,exchanged:this.handoffDone,ball:this.ball,flight:this.flight?{position:this.ball,velocity:this.observedBallVelocity,acceleration:this.observedBallAcceleration}:undefined};}
   private routes = new Map<number, RouteRuntime>();
   private flightGoals = new Map<number, Vec2>();
   private flightAssignWait = 0;
@@ -188,6 +201,7 @@ export class MatchSimulation {
   private returning = false;
   private halfPending = false;
   private aiPassAt = 2.3;
+  private aiReleaseSeconds=0;
   private prevHumanStickActive = false;
   private recentAiOffense: string[] = [];
   private recentAiDefense: string[] = [];
@@ -195,6 +209,7 @@ export class MatchSimulation {
 
   constructor(readonly specs: ReadonlyMap<MotionKind, ClipSpec>, seed = 20261206) {
     this.rng = seed;
+    this.defensiveCoordinator.setSeed(seed);
     for (let i = 0; i < 10; i++) {
       const p = createPlayer(String(i), i < 5 ? 'home' : 'away', 0, 0);
       this.players.push({
@@ -311,7 +326,7 @@ export class MatchSimulation {
     this.flagPullSeq = 0;
 
     const pickVariedOffense = (): OffensePlaySpec => {
-      let picked = pickAiOffense(() => this.random());
+      let picked = this.aiV2?this.aiCoach.offense(this.coachContext(),()=>this.random()):pickAiOffense(() => this.random());
       for (let k = 0; k < 6 && this.recentAiOffense.includes(picked.id); k++) {
         picked = pickAiOffense(() => this.random());
       }
@@ -320,7 +335,7 @@ export class MatchSimulation {
       return picked;
     };
     const pickVariedDefense = (): DefensePlan => {
-      let picked = pickAiDefense(() => this.random());
+      let picked = this.aiV2?this.aiCoach.defense(this.coachContext(),()=>this.random()):pickAiDefense(() => this.random());
       for (let k = 0; k < 6 && this.recentAiDefense.includes(picked.id); k++) {
         picked = pickAiDefense(() => this.random());
       }
@@ -345,6 +360,7 @@ export class MatchSimulation {
       this.activeDefensePlan = this.possession === 'away' ? getDefensePlan(this.userDefensePlanId) : pickVariedDefense();
     }
 
+    if(this.aiV2&&this.activeOffensePlay.kind==='run'&&this.coachContext().noRun)this.activeOffensePlay=getOffensePlay('O09');
     this.rbIndex =
       this.activeOffensePlay.kind === 'run' && this.activeOffensePlay.rbSlot
         ? off + OFFENSE_SLOTS.indexOf(this.activeOffensePlay.rbSlot)
@@ -369,7 +385,7 @@ export class MatchSimulation {
       } else {
         const defSlot = DEF_SLOT_BY_INDEX[s];
         const start = this.activeDefensePlan.starts[defSlot];
-        const isBlitz = this.activeDefensePlan.blitzers.includes(defSlot) || s === 0;
+        const isBlitz = this.activeDefensePlan.blitzers.includes(defSlot) || (!this.aiV2 && s === 0);
         const depthYards = isBlitz ? Math.max(BLITZ_DEPTH_YARDS, start[1]) : Math.max(1.2, start[1]);
         p.position.x = clamp(start[0] * (d < 0 ? 1 : -1), -FIELD.halfWidth + 0.7, FIELD.halfWidth - 0.7);
         p.position.z = clamp(this.los + d * depthYards * FIELD.yard, -FIELD.halfLength + 0.6, FIELD.halfLength - 0.6);
@@ -497,6 +513,7 @@ export class MatchSimulation {
   snap(): boolean {
     if (this.phase !== 'ready') return false;
     this.phase = 'live';
+    this.defensiveCoordinator.snap(this.observeDefense());
     this.onRecordedCue?.('snap',this.quarterback);
     this.phaseClock = 0;
     this.snapElapsed = 0;
@@ -611,6 +628,7 @@ export class MatchSimulation {
     this.pendingPass = undefined;
     this.passed = true;
     this.phase = 'flight';
+    this.aiReleaseSeconds=this.playClock;
     if(solved.high)this.onRecordedCue?.('lob',this.quarterback);
     this.flightAssignWait = 0;
 
@@ -658,7 +676,7 @@ export class MatchSimulation {
     else if (g === 'left' || g === 'right') p.gestureWindowUntil = this.totalTime + 0.38;
     const tier = STARS[p.stars - 1];
     let kind: MotionKind | undefined;
-    let skill: 'cut_left' | 'cut_right' | 'juke' | undefined;
+    let skill: 'cut_left' | 'cut_right' | 'juke' | 'juke_rl' | 'juke_rl_mirror' | undefined;
     if (g === 'left') {
       kind = 'spin_left';
       this.lastAction = '转髋';
@@ -684,7 +702,7 @@ export class MatchSimulation {
         this.message = '连续晃动需要 2 星';
         return;
       }
-      skill = g === 'left_right' ? 'cut_right' : 'cut_left';
+      skill = g === 'left_right' ? 'juke_rl_mirror' : 'juke_rl';
       this.lastAction = g === 'left_right' ? '左晃右突' : '右晃左突';
     }
     if (g === 'down') {
@@ -693,6 +711,7 @@ export class MatchSimulation {
         return;
       }
       p.hardStopping = true;
+      kind = 'stop_45_l';
       this.lastAction = '急停';
     }
     if (g === 'duck_start') {
@@ -770,7 +789,11 @@ export class MatchSimulation {
     if (dive) {
       p.action = { kind: 'dive', elapsed: 0, startYaw: p.yaw, origin: { ...p.position }, serial: ++p.actionSerial };
       p.visual = undefined;
-    } else this.visual(p, 'flag');
+    } else {
+      const kind:MotionKind=p.role==='rusher'?'rusher_stop_flag':'flag';
+      this.visual(p,kind);
+      if(p.visual)p.visual.rate=(this.specs.get(kind)?.event_seconds??.2)/.2;
+    }
     // Snappy, accurate flag-pull contact timing (0.20s reach / 0.28s dive)
     const contact = dive ? 0.28 : 0.2;
     p.attempt = { player: id, elapsed: 0, contact, done: false, dive, direction };
@@ -930,7 +953,7 @@ export class MatchSimulation {
     const candidates: number[] = [];
     for (let i = this.defenseBase; i < this.defenseBase + 5; i++) {
       const p = this.players[i];
-      if (i === this.controlled && p.team === 'home') continue;
+      if (!this.autoPlay && i === this.controlled && p.team === 'home') continue;
       if (p.recovery > 0 || p.action?.kind === 'dive') continue;
       candidates.push(i);
     }
@@ -981,6 +1004,9 @@ export class MatchSimulation {
     const t = clamp(f.elapsed / f.duration, 0, 1);
     const arc=sampleGodotPass(f.from,f.to,f.duration,f.elapsed,f.drag,f.gravityScale);
     Object.assign(this.ball,arc.position);
+    const previous={...this.observedBallVelocity};
+    Object.assign(this.observedBallVelocity,arc.velocity);
+    for(const axis of ['x','y','z'] as const)this.observedBallAcceleration[axis]=f.elapsed>dt*1.5?(arc.velocity[axis]-previous[axis])/Math.max(dt,.001):0;
 
     // FF 0.3.3/0.3.4: High reachable defenders also jump-contest; high lob clears mid-arc underneath coverage
     const maxContestY = f.high ? 2.55 : 2.25;
@@ -1152,7 +1178,9 @@ export class MatchSimulation {
             let best = this.offenseBase + 2,
               bestScore = -Infinity;
             for (let j = this.offenseBase + 1; j < this.offenseBase + 5; j++) {
-              const score = this.receiverOpenness(j);
+              const readIndex=this.activeOffensePlay.readOrder?.indexOf(OFFENSE_SLOTS[this.players[j].slot])??-1;
+              const advance=(this.players[j].position.z-this.los)*d/FIELD.yard;
+              const score = this.receiverOpenness(j)+Math.min(advance,25)*.006+(advance>=this.distanceYards?.12:0)+(readIndex>=0?(4-readIndex)*.025:0);
               if (score > bestScore) {
                 bestScore = score;
                 best = j;
@@ -1222,6 +1250,18 @@ export class MatchSimulation {
         }
       }
     } else {
+      if(this.aiV2){
+        const decision=this.defensiveCoordinator.decisions.get(p.id);
+        p.maxSpeed=SPEED.defender*SPEED.matchScale;
+        if(decision){target=decision.target;p.role=decision.state==='RUSH_QB'?'rusher':'runner';
+          p.recoveryChase=this.defenderBeaten(p)||!!(decision.deep&&decision.predicted&&(decision.predicted.z-p.position.z)*d>-4*FIELD.yard);
+          p.defenseBackpedal=!p.recoveryChase&&decision.deep&&(target.z-p.position.z)*d>.15;
+          p.defenseFacing=d>0?Math.PI:0;
+          if(p.role==='rusher')out.faceTarget=this.players[this.quarterback].position;
+          const holder=this.owner===null?undefined:this.players[this.owner];
+          if(holder&&this.snapElapsed>=SNAP_RECEIVE_SECONDS&&decision.legalRush&&Math.hypot(holder.position.x-p.position.x,holder.position.z-p.position.z)<2.25&&p.cooldown<=0)this.attemptFlag(i,'up',true);
+        }
+      } else {
       // === FF 0.3.4 / 0.3.5 DEFENSE AI ===
       const defSlot = DEF_SLOT_BY_INDEX[p.slot];
       const assignment = this.activeDefensePlan.assignments[defSlot];
@@ -1349,6 +1389,7 @@ export class MatchSimulation {
       }
     }
 
+    }
     if (target) {
       const dx = target.x - p.position.x,
         dz = target.z - p.position.z,
@@ -1415,6 +1456,10 @@ export class MatchSimulation {
         p.yaw = isOff ? offYaw : defYaw;
         p.lastIntentYaw = p.yaw;
       }
+      if(this.aiV2&&this.activeOffensePlay.id==='O08'&&this.rbIndex>=0){
+        const motion=this.players[this.rbIndex];
+        motion.position.x=clamp(motion.position.x+dt*d*1.5,-6,6);motion.velocity.x=d*1.5;motion.velocity.z=0;motion.speed=1.5;motion.motion='jog';motion.yaw=d>0?Math.PI/2:-Math.PI/2;
+      }
       const qb=this.players[this.quarterback];
       if(qb){
         qb.speed=0;qb.velocity.x=qb.velocity.z=0;
@@ -1438,6 +1483,7 @@ export class MatchSimulation {
     if (this.clock === 0) this.halfPending = true;
     this.playClock += dt;
     this.snapElapsed += dt;
+    if(this.aiV2&&this.defensiveCoordinator.rules.qbExpired(this.playClock,!this.passed&&!this.handoffDone&&this.owner===this.quarterback)){this.endPlay('七秒出球超时',this.los);return;}
     if (this.playClock > 18) {
       this.endPlay('进攻时间到', this.players[this.owner ?? this.quarterback].position.z);
       return;
@@ -1460,6 +1506,9 @@ export class MatchSimulation {
       }
     }
 
+    if(this.aiV2&&(this.totalTime>=this.aiDecisionAt||this.aiDecisionPhase!==this.phase||this.aiDecisionOwner!==this.owner)){
+      this.defensiveCoordinator.update(this.observeDefense(),true);this.aiDecisionAt=this.totalTime+this.defensiveCoordinator.decisionInterval;this.aiDecisionPhase=this.phase;this.aiDecisionOwner=this.owner;
+    }
     for (let i = 0; i < 10; i++) {
       const p = this.players[i],
         input = this.aiIntents[i];
@@ -1559,6 +1608,10 @@ export class MatchSimulation {
       const prevZ = p.position.z;
       const actionStepDt = p.action && p.action.kind !== 'dive' ? dt * 1.65 : dt;
       stepPlayer(p, input, actionStepDt, this.specs);
+      if(this.aiV2&&p.team!==this.possession&&!this.defensiveCoordinator.rules.legalRush(p.id,this.passed,this.handoffDone)){
+        const boundary=this.los+this.direction()*.25;
+        if((p.position.z-boundary)*this.direction()<0){p.position.z=boundary;p.velocity.z=0;}
+      }
       if(i===this.quarterback&&this.specs.has('qb_snap')&&this.snapElapsed<SNAP_RECEIVE_SECONDS){p.position.z=this.qbSnapZ;p.velocity.x=p.velocity.z=0;}
       if(dropping){const t=dropTime/.8;p.position.z=clamp(this.qbSnapZ-1.45*(1-(1-t)*(1-t))*this.direction(),-FIELD.goal+1.15,FIELD.goal-1.15);p.yaw=this.direction()<0?Math.PI:0;}
 
@@ -1692,6 +1745,7 @@ export class MatchSimulation {
   private endPlay(reason: string, spot: number, advance = true, scored = false): void {
     if (this.resultApplied) return;
     this.resultApplied = true;
+    if(this.aiV2)this.aiAnalytics.record({yards:(spot-this.los)*this.direction()/FIELD.yard,depth:Math.max(0,(this.ball.z-this.los)*this.direction()/FIELD.yard),receiver:this.owner===null?undefined:this.players[this.owner].id,releaseSeconds:this.aiReleaseSeconds,run:!this.passed});
     this.onRecordedCue?.(scored?(this.extra?'score':'whistle'):(reason==='传球未完成'||reason==='破坏传球')?'incomplete':'whistle');
     if(reason==='拔旗'&&this.possession==='away')this.onRecordedCue?.('defense_stop');
     // Resolve any pending pass or commit final YAC / rushing yards to MatchStats

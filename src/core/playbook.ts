@@ -1,6 +1,6 @@
 import type { Vec2 } from '../contracts';
 
-export type RouteId = 'go' | 'slant' | 'out' | 'in' | 'curl' | 'post' | 'corner' | 'drag' | 'short_out';
+export type RouteId = string | 'go' | 'slant' | 'out' | 'in' | 'curl' | 'post' | 'corner' | 'drag' | 'short_out';
 export type OffenseSlot = 'QB' | 'C' | 'X' | 'Y' | 'Z';
 export type DefenseSlot = 'CB1' | 'CB2' | 'LB' | 'SS' | 'FS';
 
@@ -10,6 +10,8 @@ export const FIELD_YARD = 0.85;
 export const BLITZ_DEPTH_YARDS = 7.35; // 7-yard rush line (scaled by FIELD_YARD)
 
 export interface OffensePlaySpec {
+  readOrder?: readonly OffenseSlot[];
+  canonicalId?: string;
   id: string;
   name: string;
   hint: string;
@@ -99,7 +101,7 @@ export const ROUTE_OFFSETS: Record<RouteId, readonly [number, number][]> = {
 };
 
 /** Ported from FF scripts/playbook.gd (6 official offense plays including RB handoff runs) */
-export const OFFENSE_PLAYS: readonly OffensePlaySpec[] = [
+export const LEGACY_OFFENSE_PLAYS: readonly OffensePlaySpec[] = [
   {
     id: 'mesh',
     name: '网式',
@@ -261,7 +263,7 @@ function buildDeepDefense(index: 0 | 1 | 2): DefensePlan {
 }
 
 /** Ported from FF scripts/tactical_play_data.gd (3 deep shells + zone + man + blitz) */
-export const DEFENSE_PLANS: readonly DefensePlan[] = [
+export const LEGACY_DEFENSE_PLANS: readonly DefensePlan[] = [
   buildDeepDefense(0),
   buildDeepDefense(1),
   buildDeepDefense(2),
@@ -351,23 +353,51 @@ export const DEFENSE_PLANS: readonly DefensePlan[] = [
   },
 ];
 
+// V2 route library: depths are yards from the receiver release point, authored once for UI and AI.
+Object.assign(ROUTE_OFFSETS,{
+ slant3:[[0,1.5],[2.5,3]],out3:[[0,3],[3,3]],out10:[[0,10],[4,10]],cross3:[[0,3],[8,3]],cross5:[[0,5],[-8,5]],dig12:[[0,12],[-6,12]],corner8:[[0,5],[4,8]],hitch5:[[0,5],[0,4.5]],post12:[[0,7],[-4,12]],flat2:[[2,1],[4,2]],seam_l:[[-1,8],[-1,20]],seam_r:[[1,8],[1,20]],slant5:[[0,2],[3,5]],curl8:[[0,8],[0,6.5]],out6:[[0,6],[4,6]],sit3:[[0,1.5],[0,3]],pivot:[[0,2],[-2,3],[2,3]],short_corner:[[0,3],[3,5]],clear:[[0,8],[0,16]],sweep:[[3,-2],[7,2]]
+});
+const formation=LEGACY_OFFENSE_PLAYS[0].formation;
+const makeOff=(id:string,name:string,routes:OffensePlaySpec['routes'],readOrder:OffenseSlot[],run=false):OffensePlaySpec=>({id,canonicalId:id,name,hint:name,kind:run?'run':'pass',rbSlot:run?'Y':undefined,formation:run?LEGACY_OFFENSE_PLAYS[8].formation:formation,routes,readOrder});
+export const OFFENSE_PLAYS:readonly OffensePlaySpec[]=[
+ makeOff('O01','Quick Slants',{X:'slant3',C:'out3',Y:'slant3',Z:'out10'},['Y','X','C','Z']),
+ makeOff('O02','Mesh',{X:'go',C:'cross3',Y:'cross5',Z:'dig12'},['C','Y','Z','X']),
+ makeOff('O03','Smash',{X:'go',C:'out3',Y:'corner8',Z:'hitch5'},['Y','Z','C','X']),
+ makeOff('O04','Flood',{X:'post12',C:'flat2',Y:'out10',Z:'go'},['Y','C','Z','X']),
+ makeOff('O05','Four Verticals',{X:'go',C:'seam_l',Y:'seam_r',Z:'go'},['X','Z','Y','C']),
+ makeOff('O06','Dagger',{X:'slant5',C:'flat2',Y:'seam_r',Z:'dig12'},['Z','X','C','Y']),
+ makeOff('O07','Curl Flat',{X:'curl8',C:'flat2',Y:'out6',Z:'go'},['X','C','Y','Z']),
+ makeOff('O08','Jet Sweep',{X:'go',C:'clear',Y:'sweep',Z:'go'},['Y'],true),
+ makeOff('O09','Red Zone Pivot',{X:'slant3',C:'sit3',Y:'pivot',Z:'short_corner'},['Y','X','C','Z'])
+];
+const man=(target:OffenseSlot):DefenseAssignment=>({mode:'man',target});
+const zone=(x1:number,x2:number,d1:number,d2:number,deep=false):DefenseAssignment=>({mode:'zone',target:'X',deep,zone:{shape:'rect',a:[x1,d1],b:[x2,d2]}});
+const def=(id:string,name:string,a:Record<DefenseSlot,DefenseAssignment>,blitzers:DefenseSlot[]=[]):DefensePlan=>{const starts={} as DefensePlan['starts'];for(const slot of DEFENSE_SLOTS){const z=a[slot].zone;starts[slot]=blitzers.includes(slot)?[slot==='SS'?3:0,7.5]:z?[(z.a[0]+z.b[0])/2,a[slot].deep?12:5]:[slot==='CB1'?-9:slot==='CB2'?9:slot==='SS'?4:0,5];}return{id,name,deepShell:Object.values(a).some(v=>v.deep),starts,assignments:a,blitzers};};
+const flatL=()=>zone(-12.5,0,2,7),flatR=()=>zone(0,12.5,2,7),deepL=()=>zone(-12.5,0,10,40,true),deepR=()=>zone(0,12.5,10,40,true),middle=()=>zone(-12.5,12.5,10,40,true),hook=()=>zone(-6,6,4,9);
+export const DEFENSE_PLANS:readonly DefensePlan[]=[
+ def('D01','Cover 0',{CB1:man('X'),CB2:man('Z'),FS:man('C'),SS:man('Y'),LB:man('QB')},['LB']),
+ def('D02','Cover 1 Robber',{CB1:man('X'),CB2:man('Z'),FS:middle(),SS:man('Y'),LB:man('C')}),
+ def('D03','Cover 2 Rush',{CB1:flatL(),CB2:flatR(),FS:deepL(),SS:deepR(),LB:man('QB')},['LB']),
+ def('D04','Cover 2 Drop',{CB1:flatL(),CB2:flatR(),FS:deepL(),SS:deepR(),LB:hook()}),
+ def('D05','Cover 3',{CB1:zone(-12.5,-4.16,10,40,true),CB2:zone(4.16,12.5,10,40,true),FS:zone(-4.16,4.16,10,40,true),SS:flatR(),LB:flatL()}),
+ def('D06','Quarters',{CB1:zone(-12.5,-6.25,12,40,true),CB2:zone(6.25,12.5,12,40,true),FS:zone(-6.25,0,12,40,true),SS:zone(0,6.25,12,40,true),LB:hook()}),
+ def('D07','Double Blitz',{CB1:flatL(),CB2:flatR(),FS:middle(),SS:man('QB'),LB:man('QB')},['SS','LB']),
+ def('D08','Bracket Match',{CB1:man('X'),CB2:man('Z'),FS:middle(),SS:zone(0,12.5,4,12),LB:hook()}),
+ def('D09','Goal Line',{CB1:zone(-12.5,-4,0,3),CB2:zone(4,12.5,0,3),FS:zone(-12.5,0,3,10,true),SS:zone(0,12.5,3,10,true),LB:zone(-4,4,0,3)})
+];
+export const DEFENSE_WEIGHTS=[8,10,25,20,20,5,4,8,0] as const;
+export interface RouteDefinition {name:string;waypoints:readonly [number,number][];depthYards:number;breakPoint:number;breakAngle:number;speedProfile:readonly number[];timingSeconds:number;catchWindow:readonly [number,number];mirrorSupport:boolean}
+export const CANONICAL_ROUTE_LIBRARY:Readonly<Record<string,RouteDefinition>>=Object.fromEntries(Object.entries(ROUTE_OFFSETS).filter(([id])=>!['go','slant','out','in','curl','post','corner','drag','short_out'].includes(id)).map(([id,waypoints])=>[id,{name:id,waypoints,depthYards:Math.max(...waypoints.map(p=>p[1])),breakPoint:Math.max(0,waypoints.length-2),breakAngle:waypoints.length>1?Math.atan2(waypoints.at(-1)![0]-waypoints.at(-2)![0],waypoints.at(-1)![1]-waypoints.at(-2)![1]):0,speedProfile:[1,.75,1],timingSeconds:Math.max(...waypoints.map(p=>p[1]))*.85/5.4,catchWindow:[.2,1],mirrorSupport:true}]));
 export function getOffensePlay(id: string): OffensePlaySpec {
-  return OFFENSE_PLAYS.find((p) => p.id === id) ?? OFFENSE_PLAYS[0];
+  return OFFENSE_PLAYS.find((p) => p.id === id) ?? LEGACY_OFFENSE_PLAYS.find(p=>p.id===id) ?? OFFENSE_PLAYS[0];
 }
 
 export function getDefensePlan(id: string): DefensePlan {
-  return DEFENSE_PLANS.find((p) => p.id === id) ?? DEFENSE_PLANS[0];
+  return DEFENSE_PLANS.find((p) => p.id === id) ?? LEGACY_DEFENSE_PLANS.find(p=>p.id===id) ?? DEFENSE_PLANS[0];
 }
 
 /** FF 0.3.4 AI defense selection: 75% deep shells (Cover 2 62% / Cover 3 32% / Four-Deep 6%), 25% classic */
-export function pickAiDefense(rand: () => number): DefensePlan {
-  if (rand() < 0.75) {
-    const roll = rand();
-    return DEFENSE_PLANS[roll < 0.62 ? 0 : roll < 0.94 ? 1 : 2];
-  }
-  const classic = [3, 4, 5];
-  return DEFENSE_PLANS[classic[Math.floor(rand() * classic.length) % classic.length]];
-}
+export function pickAiDefense(rand:()=>number):DefensePlan {let roll=rand()*100;for(let i=0;i<DEFENSE_WEIGHTS.length;i++){roll-=DEFENSE_WEIGHTS[i];if(roll<0)return DEFENSE_PLANS[i];}return DEFENSE_PLANS[3];}
 
 export function pickAiOffense(rand: () => number): OffensePlaySpec {
   return OFFENSE_PLAYS[Math.floor(rand() * OFFENSE_PLAYS.length) % OFFENSE_PLAYS.length];
@@ -385,7 +415,7 @@ export function buildRouteWaypoints(
   const clampX = (x: number) => Math.max(-12.4, Math.min(12.4, x));
   const clampZ = (z: number) => Math.max(-maxZ + 0.8, Math.min(maxZ - 0.8, z));
   return offsets.map(([ox, oy]) => ({
-    x: clampX(start.x + ox * mirrorX * direction),
+    x: clampX(start.x + ox * (['slant3','slant5'].includes(routeId)?-Math.sign(start.x||1):['out3','out6','out10','corner8','short_corner','flat2','dig12','post12'].includes(routeId)?Math.sign(start.x||1):mirrorX*direction) * (routeId in CANONICAL_ROUTE_LIBRARY?FIELD_YARD:1)),
     z: clampZ(start.z + oy * FIELD_YARD * direction),
   }));
 }
