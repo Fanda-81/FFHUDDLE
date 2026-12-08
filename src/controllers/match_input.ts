@@ -108,7 +108,7 @@ export class MatchInput {
     window.addEventListener(
       'keydown',
       (e) => {
-        if ((e.target as HTMLElement).closest('dialog,input,select')) return;
+        if ((e.target as HTMLElement | null)?.closest?.('dialog,input,select,.mg-overlay')) return;
         if (['Space', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
         this.keys.add(e.code);
         if (!e.repeat && (e.code === 'Enter' || e.code === 'Space')) this.keyboard.push('tap');

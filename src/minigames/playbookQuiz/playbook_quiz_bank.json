@@ -1,0 +1,3084 @@
+{
+  "meta": {
+    "title": "FF-HUDDLE 战术大脑标准题库",
+    "version": "1.0.0",
+    "ruleset": "IFAF 5v5 Flag Football",
+    "svgSpec": {
+      "viewBox": "0 0 320 200",
+      "endzoneY": 28,
+      "noRunLineY": 52,
+      "rushLineY": 82,
+      "losY": 135,
+      "colors": {
+        "orange": "#ff5722",
+        "blue": "#2563eb",
+        "red": "#dc2626",
+        "green": "#16a34a",
+        "yellow": "#eab308"
+      },
+      "note": "进攻方朝上方（Y 减小方向）推进，开球线默认在 y=135；冲传线默认在 y=82；端区线在 y=28。"
+    }
+  },
+  "offense": [
+    {
+      "id": "off_01",
+      "side": "offense",
+      "category": "route_concept",
+      "difficulty": 1,
+      "question": "如图面对「双深区防守（Cover 2）」，两名安全卫分守左右深区，哪条路线最容易打穿中路深区真空？",
+      "options": [
+        "中锋或槽接手直插中路的纵深斜插（Post / Seam）",
+        "所有接球手全部停在 3 码内等平传",
+        "两侧外接手直接往边线外跑 1 码",
+        "四分卫直接自己带球中路强冲"
+      ],
+      "correctIndex": 0,
+      "coachNote": "Cover 2 最大的天然软肋就是两名安全卫之间的中路深区缝隙（Middle Hole），中路纵深直插能直接撕开防线。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 46,
+            "y": 140
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140,
+            "highlight": true
+          },
+          {
+            "label": "Y",
+            "x": 222,
+            "y": 144
+          },
+          {
+            "label": "Z",
+            "x": 276,
+            "y": 140
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 52,
+            "y": 108
+          },
+          {
+            "label": "R",
+            "x": 160,
+            "y": 82
+          },
+          {
+            "label": "CB",
+            "x": 268,
+            "y": 108
+          },
+          {
+            "label": "FS",
+            "x": 96,
+            "y": 54
+          },
+          {
+            "label": "SS",
+            "x": 224,
+            "y": 54
+          }
+        ],
+        "zones": [
+          {
+            "cx": 92,
+            "cy": 56,
+            "rx": 54,
+            "ry": 26,
+            "color": "blue",
+            "label": "深区"
+          },
+          {
+            "cx": 228,
+            "cy": 56,
+            "rx": 54,
+            "ry": 26,
+            "color": "blue",
+            "label": "深区"
+          }
+        ],
+        "routes": [
+          {
+            "from": "C",
+            "points": [
+              [
+                160,
+                140
+              ],
+              [
+                160,
+                92
+              ],
+              [
+                160,
+                38
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          },
+          {
+            "from": "X",
+            "points": [
+              [
+                46,
+                140
+              ],
+              [
+                46,
+                86
+              ],
+              [
+                24,
+                72
+              ]
+            ],
+            "color": "green",
+            "arrow": true,
+            "dashed": true
+          },
+          {
+            "from": "Z",
+            "points": [
+              [
+                276,
+                140
+              ],
+              [
+                276,
+                86
+              ],
+              [
+                298,
+                72
+              ]
+            ],
+            "color": "green",
+            "arrow": true,
+            "dashed": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_02",
+      "side": "offense",
+      "category": "route_concept",
+      "difficulty": 1,
+      "question": "面对对手全场紧逼「人盯人防守（Man-to-Man）」，哪种战术配合最容易甩开防守人制造空位？",
+      "options": [
+        "浅层横向交叉路线（Mesh / Shallow Cross）",
+        "原地站着不动等球",
+        "四个人全部跑往同一个角落",
+        "放弃传球，全员站在开球线后"
+      ],
+      "correctIndex": 0,
+      "coachNote": "人盯人最怕横向高速交叉：两名接球手反方向擦肩而过，防守人绕行瞬间就会落后半个身位（注意严禁故意阻挡掩护）。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 50,
+            "y": 140,
+            "highlight": true
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140
+          },
+          {
+            "label": "Y",
+            "x": 218,
+            "y": 144,
+            "highlight": true
+          },
+          {
+            "label": "Z",
+            "x": 276,
+            "y": 140
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 54,
+            "y": 116
+          },
+          {
+            "label": "LB",
+            "x": 212,
+            "y": 116
+          },
+          {
+            "label": "R",
+            "x": 160,
+            "y": 82
+          },
+          {
+            "label": "CB",
+            "x": 272,
+            "y": 116
+          },
+          {
+            "label": "S",
+            "x": 160,
+            "y": 54
+          }
+        ],
+        "routes": [
+          {
+            "from": "X",
+            "points": [
+              [
+                50,
+                140
+              ],
+              [
+                66,
+                106
+              ],
+              [
+                248,
+                102
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          },
+          {
+            "from": "Y",
+            "points": [
+              [
+                218,
+                144
+              ],
+              [
+                202,
+                94
+              ],
+              [
+                64,
+                92
+              ]
+            ],
+            "color": "red",
+            "arrow": true
+          },
+          {
+            "from": "Z",
+            "points": [
+              [
+                276,
+                140
+              ],
+              [
+                276,
+                52
+              ]
+            ],
+            "color": "blue",
+            "arrow": true,
+            "dashed": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_03",
+      "side": "offense",
+      "category": "route_concept",
+      "difficulty": 2,
+      "question": "对手摆出「Cover 3（三深区防守）」，把 3 名防守人拉到深区防长传。此时进攻方最稳定的拿码选择是？",
+      "options": [
+        "强行把长传砸进三名深区防守人中间",
+        "攻击浅区平传与短距外切（Flat / Quick Out / Curl）",
+        "拖满 7 秒等防守人自己跑开",
+        "把球往后扔出自己端区"
+      ],
+      "correctIndex": 1,
+      "coachNote": "Cover 3 把重兵压在深区，中浅区尤其是两侧 Flat 区域必然空虚，稳吃短传拿码就能逼对方收防。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 46,
+            "y": 140
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140
+          },
+          {
+            "label": "Y",
+            "x": 220,
+            "y": 144,
+            "highlight": true
+          },
+          {
+            "label": "Z",
+            "x": 276,
+            "y": 140
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 58,
+            "y": 62
+          },
+          {
+            "label": "FS",
+            "x": 160,
+            "y": 48
+          },
+          {
+            "label": "CB",
+            "x": 262,
+            "y": 62
+          },
+          {
+            "label": "LB",
+            "x": 115,
+            "y": 100
+          },
+          {
+            "label": "R",
+            "x": 182,
+            "y": 82
+          }
+        ],
+        "zones": [
+          {
+            "cx": 60,
+            "cy": 54,
+            "rx": 42,
+            "ry": 22,
+            "color": "blue"
+          },
+          {
+            "cx": 160,
+            "cy": 48,
+            "rx": 44,
+            "ry": 22,
+            "color": "blue"
+          },
+          {
+            "cx": 260,
+            "cy": 54,
+            "rx": 42,
+            "ry": 22,
+            "color": "blue"
+          },
+          {
+            "cx": 258,
+            "cy": 110,
+            "rx": 38,
+            "ry": 18,
+            "color": "green",
+            "label": "空档"
+          }
+        ],
+        "routes": [
+          {
+            "from": "Z",
+            "points": [
+              [
+                276,
+                140
+              ],
+              [
+                276,
+                56
+              ]
+            ],
+            "color": "blue",
+            "arrow": true,
+            "dashed": true
+          },
+          {
+            "from": "Y",
+            "points": [
+              [
+                220,
+                144
+              ],
+              [
+                220,
+                112
+              ],
+              [
+                272,
+                110
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_04",
+      "side": "offense",
+      "category": "route_concept",
+      "difficulty": 2,
+      "question": "图中「右翼洪水（Flood）」战术安排 3 名接球手在右侧跑出浅、中、深三层路线，核心意图是？",
+      "options": [
+        "让右侧接球手互相挡住彼此的视线",
+        "在球场单侧形成人数局部过载，让同侧区域防守人顾此失彼",
+        "掩护中锋偷偷跑去踢任意球",
+        "故意把所有防守人吸引到左侧"
+      ],
+      "correctIndex": 1,
+      "coachNote": "洪水战术是破区域防守的神器：同侧三层拉扯下，防守人只能顾及浅层或深层之一，四分卫看谁空就传给谁。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 48,
+            "y": 140
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140,
+            "highlight": true
+          },
+          {
+            "label": "Y",
+            "x": 222,
+            "y": 144,
+            "highlight": true
+          },
+          {
+            "label": "Z",
+            "x": 274,
+            "y": 140,
+            "highlight": true
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 56,
+            "y": 106
+          },
+          {
+            "label": "R",
+            "x": 160,
+            "y": 82
+          },
+          {
+            "label": "CB",
+            "x": 266,
+            "y": 106
+          },
+          {
+            "label": "FS",
+            "x": 104,
+            "y": 54
+          },
+          {
+            "label": "SS",
+            "x": 228,
+            "y": 54
+          }
+        ],
+        "routes": [
+          {
+            "from": "Z",
+            "points": [
+              [
+                274,
+                140
+              ],
+              [
+                274,
+                72
+              ],
+              [
+                294,
+                42
+              ]
+            ],
+            "color": "red",
+            "arrow": true
+          },
+          {
+            "from": "Y",
+            "points": [
+              [
+                222,
+                144
+              ],
+              [
+                222,
+                86
+              ],
+              [
+                286,
+                86
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          },
+          {
+            "from": "C",
+            "points": [
+              [
+                160,
+                140
+              ],
+              [
+                186,
+                118
+              ],
+              [
+                262,
+                116
+              ]
+            ],
+            "color": "green",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_05",
+      "side": "offense",
+      "category": "route_concept",
+      "difficulty": 1,
+      "question": "对手派出速度极快的冲传手（Rusher）全力直线扑向 QB，出手时间不足 2 秒，最克制重度冲传的快攻路线是？",
+      "options": [
+        "需要跑 4 秒才能到位的超长双假动作深传",
+        "快速斜插（Slant）或中锋短距回身接球（Center Dump）",
+        "四分卫一直往后退 15 码慢慢看",
+        "把球高高抛向空中看运气"
+      ],
+      "correctIndex": 1,
+      "coachNote": "快传克快冲！冲传手直线扑过来时，他身后中路必然露出一片真空，1.5 秒出球的 Slant 或中锋短接最致命。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 50,
+            "y": 140,
+            "highlight": true
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140,
+            "highlight": true
+          },
+          {
+            "label": "Y",
+            "x": 222,
+            "y": 144
+          },
+          {
+            "label": "Z",
+            "x": 276,
+            "y": 140
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 52,
+            "y": 108
+          },
+          {
+            "label": "R",
+            "x": 160,
+            "y": 82,
+            "highlight": true
+          },
+          {
+            "label": "CB",
+            "x": 272,
+            "y": 108
+          },
+          {
+            "label": "FS",
+            "x": 100,
+            "y": 58
+          },
+          {
+            "label": "SS",
+            "x": 220,
+            "y": 58
+          }
+        ],
+        "routes": [
+          {
+            "from": "R",
+            "points": [
+              [
+                160,
+                82
+              ],
+              [
+                160,
+                152
+              ]
+            ],
+            "color": "red",
+            "arrow": true,
+            "dashed": true
+          },
+          {
+            "from": "X",
+            "points": [
+              [
+                50,
+                140
+              ],
+              [
+                50,
+                114
+              ],
+              [
+                128,
+                86
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          },
+          {
+            "from": "C",
+            "points": [
+              [
+                160,
+                140
+              ],
+              [
+                186,
+                112
+              ],
+              [
+                176,
+                118
+              ]
+            ],
+            "color": "green",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_06",
+      "side": "offense",
+      "category": "route_concept",
+      "difficulty": 2,
+      "question": "跑「回身接球（Curl / Hitch）」路线时，接球手前冲 8–10 码后急停转身，怎样才能大幅降低被防守人抢断的风险？",
+      "options": [
+        "站在原地背对球等球落下来",
+        "前冲做足纵深压迫逼退防守人，急停后主动迎球上步接球",
+        "转身后继续往后退 3 码等球飞到怀里",
+        "举起双手提前 5 秒大喊要球"
+      ],
+      "correctIndex": 1,
+      "coachNote": "接 Curl 球的大忌是“站着等球”——防守人会从你身侧超车抄截。急停后必须压低重心、迎向来球把球抢在胸前。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 56,
+            "y": 140,
+            "highlight": true
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140
+          },
+          {
+            "label": "Y",
+            "x": 218,
+            "y": 144
+          },
+          {
+            "label": "Z",
+            "x": 272,
+            "y": 140,
+            "highlight": true
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 56,
+            "y": 86
+          },
+          {
+            "label": "R",
+            "x": 160,
+            "y": 82
+          },
+          {
+            "label": "CB",
+            "x": 272,
+            "y": 86
+          },
+          {
+            "label": "FS",
+            "x": 115,
+            "y": 54
+          },
+          {
+            "label": "SS",
+            "x": 210,
+            "y": 54
+          }
+        ],
+        "routes": [
+          {
+            "from": "X",
+            "points": [
+              [
+                56,
+                140
+              ],
+              [
+                56,
+                86
+              ],
+              [
+                70,
+                98
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          },
+          {
+            "from": "Z",
+            "points": [
+              [
+                272,
+                140
+              ],
+              [
+                272,
+                86
+              ],
+              [
+                258,
+                98
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_07",
+      "side": "offense",
+      "category": "situation",
+      "difficulty": 1,
+      "question": "当前第 4 档进攻，球停在距离端区仅 4 码处（已进入 5 码禁跑区 No-Run Zone），以下哪种战术合法？",
+      "options": [
+        "交递给跑卫直接中路冲进端区",
+        "必须执行向前传球战术（如端区短平传或角球）",
+        "四分卫假动作后自己带球冲线",
+        "连续两次向后抛球然后跑进端区"
+      ],
+      "correctIndex": 1,
+      "coachNote": "5 码禁跑区（中线前 5 码 & 端区前 5 码）的核心规则就是「必须向前传球」，任何跑球过线都会直接被判违例丢档。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": true,
+        "showRushLine": false,
+        "losY": 44,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 54,
+            "y": 56
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 56
+          },
+          {
+            "label": "Y",
+            "x": 216,
+            "y": 60
+          },
+          {
+            "label": "Z",
+            "x": 270,
+            "y": 56
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 86,
+            "highlight": true
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 54,
+            "y": 32
+          },
+          {
+            "label": "LB",
+            "x": 124,
+            "y": 34
+          },
+          {
+            "label": "LB",
+            "x": 196,
+            "y": 34
+          },
+          {
+            "label": "CB",
+            "x": 270,
+            "y": 32
+          },
+          {
+            "label": "S",
+            "x": 160,
+            "y": 18
+          }
+        ],
+        "zones": [
+          {
+            "cx": 160,
+            "cy": 40,
+            "rx": 146,
+            "ry": 11,
+            "color": "red",
+            "label": "5码禁跑区（必须传球）"
+          }
+        ],
+        "routes": [
+          {
+            "from": "X",
+            "points": [
+              [
+                54,
+                56
+              ],
+              [
+                54,
+                34
+              ],
+              [
+                28,
+                16
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          },
+          {
+            "from": "Z",
+            "points": [
+              [
+                270,
+                56
+              ],
+              [
+                270,
+                34
+              ],
+              [
+                234,
+                16
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_08",
+      "side": "offense",
+      "category": "situation",
+      "difficulty": 2,
+      "question": "比赛仅剩 12 秒，你落后 4 分，球在对方半场 18 码线且已无暂停。最聪明的进攻策略是？",
+      "options": [
+        "中路跑球慢慢推进 3 码耗光时间",
+        "打边线外切（Out / Corner）接球后迅速出界停表，或直接找端区高点达阵",
+        "传给中路短接手然后在场内绕圈躲旗",
+        "故意传球出界拖延时间"
+      ],
+      "correctIndex": 1,
+      "coachNote": "没有暂停读秒阶段，每一秒都值千金：要么走边线出界停表多留一档，要么直击端区终结比赛，绝不能在中路被拔旗走表。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": true,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 48,
+            "y": 140,
+            "highlight": true
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140
+          },
+          {
+            "label": "Y",
+            "x": 220,
+            "y": 144
+          },
+          {
+            "label": "Z",
+            "x": 274,
+            "y": 140,
+            "highlight": true
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 62,
+            "y": 76
+          },
+          {
+            "label": "R",
+            "x": 160,
+            "y": 82
+          },
+          {
+            "label": "CB",
+            "x": 258,
+            "y": 76
+          },
+          {
+            "label": "FS",
+            "x": 116,
+            "y": 42
+          },
+          {
+            "label": "SS",
+            "x": 204,
+            "y": 42
+          }
+        ],
+        "routes": [
+          {
+            "from": "X",
+            "points": [
+              [
+                48,
+                140
+              ],
+              [
+                48,
+                88
+              ],
+              [
+                16,
+                86
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          },
+          {
+            "from": "Z",
+            "points": [
+              [
+                274,
+                140
+              ],
+              [
+                274,
+                62
+              ],
+              [
+                302,
+                20
+              ]
+            ],
+            "color": "red",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_09",
+      "side": "offense",
+      "category": "situation",
+      "difficulty": 1,
+      "question": "终场前刚刚完成达阵（得 6 分），此时你仍落后 2 分。进入附加分（Try）选择，应该打哪一档？",
+      "options": [
+        "5 码线 1 分附加分（只能传球）",
+        "10 码线 2 分附加分（可传可跑），力争直接扳平比分",
+        "放弃附加分直接认输",
+        "申请踢 3 分任意球"
+      ],
+      "correctIndex": 1,
+      "coachNote": "IFAF 5v5 无踢球得分：1 分从 5 码线开球（禁跑），2 分从 10 码线开球（传跑皆可）。落后 2 分必须果断打 2 分转换。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": true,
+        "showRushLine": false,
+        "losY": 96,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 50,
+            "y": 102
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 102
+          },
+          {
+            "label": "Y",
+            "x": 216,
+            "y": 106
+          },
+          {
+            "label": "Z",
+            "x": 272,
+            "y": 102
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 132,
+            "highlight": true
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 54,
+            "y": 68
+          },
+          {
+            "label": "LB",
+            "x": 124,
+            "y": 62
+          },
+          {
+            "label": "R",
+            "x": 160,
+            "y": 46
+          },
+          {
+            "label": "LB",
+            "x": 204,
+            "y": 62
+          },
+          {
+            "label": "CB",
+            "x": 268,
+            "y": 68
+          }
+        ],
+        "zones": [
+          {
+            "cx": 160,
+            "cy": 16,
+            "rx": 144,
+            "ry": 11,
+            "color": "yellow",
+            "label": "2分端区目标（10码线起攻）"
+          }
+        ],
+        "routes": [
+          {
+            "from": "Y",
+            "points": [
+              [
+                216,
+                106
+              ],
+              [
+                190,
+                62
+              ],
+              [
+                250,
+                20
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          },
+          {
+            "from": "X",
+            "points": [
+              [
+                50,
+                102
+              ],
+              [
+                50,
+                56
+              ],
+              [
+                116,
+                20
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_10",
+      "side": "offense",
+      "category": "situation",
+      "difficulty": 2,
+      "question": "进攻方在自家 5 码线开球，四分卫后撤一步进入自家端区内持球，此时被冲传手拔掉腰旗，如何判罚？",
+      "options": [
+        "原地重新开球，不扣分",
+        "安全分（Safety）：防守方得 2 分，且获得接下来的进攻球权",
+        "防守方直接得 6 分达阵",
+        "进攻方获得自动首攻"
+      ],
+      "correctIndex": 1,
+      "coachNote": "在自家端区内被拔旗或球掉出自家底线都会送出 Safety（2 分 + 换发球权），背靠端区开球时 QB 切忌退太深。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 48,
+            "y": 140
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140
+          },
+          {
+            "label": "Z",
+            "x": 274,
+            "y": 140
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 182,
+            "highlight": true
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "R",
+            "x": 160,
+            "y": 82,
+            "highlight": true
+          },
+          {
+            "label": "CB",
+            "x": 54,
+            "y": 104
+          },
+          {
+            "label": "CB",
+            "x": 268,
+            "y": 104
+          }
+        ],
+        "zones": [
+          {
+            "cx": 160,
+            "cy": 182,
+            "rx": 148,
+            "ry": 14,
+            "color": "red",
+            "label": "自家端区危险带（Safety）"
+          }
+        ],
+        "routes": [
+          {
+            "from": "R",
+            "points": [
+              [
+                160,
+                82
+              ],
+              [
+                160,
+                174
+              ]
+            ],
+            "color": "red",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_11",
+      "side": "offense",
+      "category": "ifaf_rule",
+      "difficulty": 1,
+      "question": "根据 IFAF 5v5 腰旗橄榄球规则，关于四分卫（QB）开球后的持球与传球限制，哪项描述准确？",
+      "options": [
+        "QB 可以无限时长持球，也可以直接自己冲过开球线",
+        "QB 不能直接自己带球跑过开球线，且若不交递队友必须在 7 秒内向前传球",
+        "QB 必须在 3 秒内出手，且不能向后交递给跑卫",
+        "QB 只能往自己身后传球"
+      ],
+      "correctIndex": 1,
+      "coachNote": "7 秒传球倒计时 + QB 不能直接持球过线，是 5v5 腰旗最基础的两条节奏规则；若想跑球必须先在开球线后交递或后抛给队友。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 48,
+            "y": 140
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140
+          },
+          {
+            "label": "RB",
+            "x": 208,
+            "y": 168
+          },
+          {
+            "label": "Z",
+            "x": 274,
+            "y": 140
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168,
+            "highlight": true
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "R",
+            "x": 160,
+            "y": 82
+          },
+          {
+            "label": "CB",
+            "x": 54,
+            "y": 106
+          },
+          {
+            "label": "CB",
+            "x": 268,
+            "y": 106
+          }
+        ],
+        "routes": [
+          {
+            "from": "QB",
+            "points": [
+              [
+                160,
+                168
+              ],
+              [
+                202,
+                168
+              ]
+            ],
+            "color": "green",
+            "arrow": true,
+            "dashed": true
+          },
+          {
+            "from": "RB",
+            "points": [
+              [
+                208,
+                168
+              ],
+              [
+                234,
+                102
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_12",
+      "side": "offense",
+      "category": "ifaf_rule",
+      "difficulty": 1,
+      "question": "持球人带球冲刺躲避防守人拔旗时，以下哪种动作在 IFAF 规则中是完全合法的？",
+      "options": [
+        "用手掌拍打或按住腰旗防止对方抓到（护旗）",
+        "鱼跃前扑飞身越过防守人",
+        "急停变向（Cut）、欧洲步（Juke）或原地转身（Spin）晃开防守人",
+        "伸直手臂把防守人推开（Stiff-arm）"
+      ],
+      "correctIndex": 2,
+      "coachNote": "腰旗橄榄球严禁护旗、身体接触和飞身前扑躲旗，真正的帅气和高手差距全靠急停变向、假动作与转身脚步！",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": false,
+        "showRushLine": false,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "Y",
+            "x": 160,
+            "y": 146,
+            "highlight": true
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "LB",
+            "x": 160,
+            "y": 96
+          },
+          {
+            "label": "FS",
+            "x": 196,
+            "y": 54
+          }
+        ],
+        "routes": [
+          {
+            "from": "Y",
+            "points": [
+              [
+                160,
+                146
+              ],
+              [
+                134,
+                114
+              ],
+              [
+                192,
+                92
+              ],
+              [
+                156,
+                36
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_13",
+      "side": "offense",
+      "category": "ifaf_rule",
+      "difficulty": 1,
+      "question": "关于 5v5 腰旗橄榄球里的中锋（Center），把球开（Snap）给四分卫之后，他的身份是？",
+      "options": [
+        "只能留在开球线原地当人墙",
+        "合法接球手，可立刻跑出路线接四分卫传球",
+        "只能接向后抛的球，不能接向前传球",
+        "必须站在开球线后保护四分卫"
+      ],
+      "correctIndex": 1,
+      "coachNote": "和 11 人制装备橄榄球不同，5v5 腰旗里全员都是合法接球手，中锋开球后立刻切出往往是防守人最容易漏掉的安全阀。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 48,
+            "y": 140
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140,
+            "highlight": true
+          },
+          {
+            "label": "Y",
+            "x": 220,
+            "y": 144
+          },
+          {
+            "label": "Z",
+            "x": 274,
+            "y": 140
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "R",
+            "x": 160,
+            "y": 82
+          },
+          {
+            "label": "CB",
+            "x": 54,
+            "y": 106
+          },
+          {
+            "label": "CB",
+            "x": 268,
+            "y": 106
+          }
+        ],
+        "routes": [
+          {
+            "from": "C",
+            "points": [
+              [
+                160,
+                140
+              ],
+              [
+                160,
+                108
+              ],
+              [
+                112,
+                98
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_14",
+      "side": "offense",
+      "category": "ifaf_rule",
+      "difficulty": 2,
+      "question": "持球接球手冲刺时意外脱手掉球（Fumble），橄榄球滚落到草坪上，按 IFAF 规则如何判罚？",
+      "options": [
+        "谁先扑上去抢到球，球权归谁",
+        "球落地即死球，球权仍归进攻方，在掉球点进入下一档",
+        "自动算防守方抄截，立即攻守互换",
+        "进攻方被罚退 15 码"
+      ],
+      "correctIndex": 1,
+      "coachNote": "为了防止球员为了抢球飞扑相撞受伤，腰旗橄榄球取消了掉球争抢（Fumble Recovery）——球落地即停表，只有空中抄截才会转换球权。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": false,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "Z",
+            "x": 212,
+            "y": 98,
+            "highlight": true
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 244,
+            "y": 90
+          },
+          {
+            "label": "SS",
+            "x": 176,
+            "y": 68
+          }
+        ],
+        "zones": [
+          {
+            "cx": 212,
+            "cy": 98,
+            "rx": 24,
+            "ry": 14,
+            "color": "yellow",
+            "label": "落地即死球"
+          }
+        ],
+        "routes": [
+          {
+            "from": "Z",
+            "points": [
+              [
+                212,
+                140
+              ],
+              [
+                212,
+                104
+              ]
+            ],
+            "color": "orange",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "off_15",
+      "side": "offense",
+      "category": "ifaf_rule",
+      "difficulty": 2,
+      "question": "开球后，一名无球进攻队友看到防守冲传手正直线扑向自家四分卫，他应该怎么做才不犯规？",
+      "options": [
+        "横跨一步用胸口挡住冲传手去路",
+        "张开双臂跟着冲传手做移动挡拆",
+        "迅速跑开路线拉开空间，严禁故意阻挡或制造身体掩护",
+        "伸脚绊一下冲传手减慢对方速度"
+      ],
+      "correctIndex": 2,
+      "coachNote": "IFAF 规则保障直线冲传手的「路权（Right of Way）」，进攻方严禁任何形式的阻挡或移动掩护（Screening/Blocking）。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140,
+            "highlight": true
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "R",
+            "x": 160,
+            "y": 82,
+            "highlight": true
+          }
+        ],
+        "routes": [
+          {
+            "from": "R",
+            "points": [
+              [
+                160,
+                82
+              ],
+              [
+                160,
+                156
+              ]
+            ],
+            "color": "red",
+            "arrow": true
+          },
+          {
+            "from": "C",
+            "points": [
+              [
+                160,
+                140
+              ],
+              [
+                214,
+                114
+              ],
+              [
+                252,
+                92
+              ]
+            ],
+            "color": "green",
+            "arrow": true
+          }
+        ]
+      }
+    }
+  ],
+  "defense": [
+    {
+      "id": "def_01",
+      "side": "defense",
+      "category": "coverage_read",
+      "difficulty": 1,
+      "question": "图中所示的防守站位（1 名冲传手 + 2 名浅区角卫 + 2 名深区安全卫）是哪种最经典的 5v5 阵型？",
+      "options": [
+        "全场人盯人（Cover 0）",
+        "双深区区域防守（Cover 2）",
+        "四深区防长传（Cover 4）",
+        "五人全线冲传（All-Out Blitz）"
+      ],
+      "correctIndex": 1,
+      "coachNote": "Cover 2 是 5v5 腰旗使用率最高的万能基础阵型，兼顾施压四分卫、浅区边线覆盖与双深区兜底。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 48,
+            "y": 140
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140
+          },
+          {
+            "label": "Y",
+            "x": 222,
+            "y": 144
+          },
+          {
+            "label": "Z",
+            "x": 274,
+            "y": 140
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 60,
+            "y": 110,
+            "highlight": true
+          },
+          {
+            "label": "R",
+            "x": 160,
+            "y": 82
+          },
+          {
+            "label": "CB",
+            "x": 260,
+            "y": 110,
+            "highlight": true
+          },
+          {
+            "label": "FS",
+            "x": 100,
+            "y": 54,
+            "highlight": true
+          },
+          {
+            "label": "SS",
+            "x": 220,
+            "y": 54,
+            "highlight": true
+          }
+        ],
+        "zones": [
+          {
+            "cx": 66,
+            "cy": 108,
+            "rx": 40,
+            "ry": 18,
+            "color": "green",
+            "label": "浅区"
+          },
+          {
+            "cx": 254,
+            "cy": 108,
+            "rx": 40,
+            "ry": 18,
+            "color": "green",
+            "label": "浅区"
+          },
+          {
+            "cx": 96,
+            "cy": 54,
+            "rx": 54,
+            "ry": 24,
+            "color": "blue",
+            "label": "深区"
+          },
+          {
+            "cx": 224,
+            "cy": 54,
+            "rx": 54,
+            "ry": 24,
+            "color": "blue",
+            "label": "深区"
+          }
+        ],
+        "routes": [
+          {
+            "from": "R",
+            "points": [
+              [
+                160,
+                82
+              ],
+              [
+                160,
+                152
+              ]
+            ],
+            "color": "red",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "def_02",
+      "side": "defense",
+      "category": "coverage_read",
+      "difficulty": 1,
+      "question": "对手酷爱打「全线冲刺（Four Verticals）」四路纵深长传炸弹，防守方最克制的阵型选择是？",
+      "options": [
+        "三深区区域防守（Cover 3）并保持足够纵深缓冲",
+        "全部 5 名防守人压到开球线前 2 码",
+        "派 3 个人一起冲四分卫，深区留 0 人",
+        "只防左侧，放弃右侧球场"
+      ],
+      "correctIndex": 0,
+      "coachNote": "Cover 3 用 3 名防守人把球场深区切分严密，彻底锁死对手一击达阵的长传企图，逼迫对方改打短传。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 46,
+            "y": 140
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140
+          },
+          {
+            "label": "Y",
+            "x": 220,
+            "y": 144
+          },
+          {
+            "label": "Z",
+            "x": 274,
+            "y": 140
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 58,
+            "y": 58,
+            "highlight": true
+          },
+          {
+            "label": "FS",
+            "x": 160,
+            "y": 46,
+            "highlight": true
+          },
+          {
+            "label": "CB",
+            "x": 262,
+            "y": 58,
+            "highlight": true
+          },
+          {
+            "label": "LB",
+            "x": 116,
+            "y": 102
+          },
+          {
+            "label": "R",
+            "x": 182,
+            "y": 82
+          }
+        ],
+        "zones": [
+          {
+            "cx": 60,
+            "cy": 54,
+            "rx": 44,
+            "ry": 22,
+            "color": "blue",
+            "label": "左深"
+          },
+          {
+            "cx": 160,
+            "cy": 48,
+            "rx": 46,
+            "ry": 22,
+            "color": "blue",
+            "label": "中深"
+          },
+          {
+            "cx": 260,
+            "cy": 54,
+            "rx": 44,
+            "ry": 22,
+            "color": "blue",
+            "label": "右深"
+          }
+        ],
+        "routes": [
+          {
+            "from": "X",
+            "points": [
+              [
+                46,
+                140
+              ],
+              [
+                46,
+                48
+              ]
+            ],
+            "color": "orange",
+            "arrow": true,
+            "dashed": true
+          },
+          {
+            "from": "C",
+            "points": [
+              [
+                160,
+                140
+              ],
+              [
+                160,
+                48
+              ]
+            ],
+            "color": "orange",
+            "arrow": true,
+            "dashed": true
+          },
+          {
+            "from": "Z",
+            "points": [
+              [
+                274,
+                140
+              ],
+              [
+                274,
+                48
+              ]
+            ],
+            "color": "orange",
+            "arrow": true,
+            "dashed": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "def_03",
+      "side": "defense",
+      "category": "coverage_read",
+      "difficulty": 2,
+      "question": "执行区域防守（Zone Coverage）时，如果一名接球手穿过你的责任区往深区跑，你应该怎么做？",
+      "options": [
+        "低头一路死追到底，不管自己原本的防区",
+        "原地闭眼等哨响",
+        "大声喊话交接（Pass Off）给深区队友，保持视线读四分卫并守住自己防区",
+        "立刻冲过去拉住接球手衣服"
+      ],
+      "correctIndex": 2,
+      "coachNote": "区域防守最怕“被钓走”：只要你跟着一个人跑出防区，后面跟进的第二名接球手就会在你身后的空档轻松接球。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 52,
+            "y": 140
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 64,
+            "y": 106,
+            "highlight": true
+          },
+          {
+            "label": "FS",
+            "x": 96,
+            "y": 54,
+            "highlight": true
+          }
+        ],
+        "zones": [
+          {
+            "cx": 66,
+            "cy": 106,
+            "rx": 42,
+            "ry": 18,
+            "color": "green",
+            "label": "CB 守此区"
+          },
+          {
+            "cx": 96,
+            "cy": 54,
+            "rx": 50,
+            "ry": 22,
+            "color": "blue",
+            "label": "FS 接管"
+          }
+        ],
+        "routes": [
+          {
+            "from": "X",
+            "points": [
+              [
+                52,
+                140
+              ],
+              [
+                52,
+                50
+              ]
+            ],
+            "color": "orange",
+            "arrow": true,
+            "dashed": true
+          },
+          {
+            "from": "C",
+            "points": [
+              [
+                160,
+                140
+              ],
+              [
+                116,
+                114
+              ],
+              [
+                58,
+                108
+              ]
+            ],
+            "color": "red",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "def_04",
+      "side": "defense",
+      "category": "coverage_read",
+      "difficulty": 2,
+      "question": "如图，进攻方摆出「单侧三人堆叠（Trips Right）」，3 名接球手挤在右侧，左侧只有 1 人。防守方如何调整站位最合理？",
+      "options": [
+        "左右平均站位，左侧放 3 个防守人看空气",
+        "防守重心整体向右（强侧）偏移，弱侧角卫单防左侧孤立接球手",
+        "全员挤在左侧等对方换阵",
+        "放弃防守右侧"
+      ],
+      "correctIndex": 1,
+      "coachNote": "面对 Trips 强侧堆叠，防线必须随人数倾斜，在强侧形成 3v3 或 3v2+安全卫协防，避免被右侧洪水战术直接冲垮。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 44,
+            "y": 140
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140
+          },
+          {
+            "label": "Y",
+            "x": 216,
+            "y": 144,
+            "highlight": true
+          },
+          {
+            "label": "Z",
+            "x": 254,
+            "y": 140,
+            "highlight": true
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 48,
+            "y": 106
+          },
+          {
+            "label": "R",
+            "x": 152,
+            "y": 82
+          },
+          {
+            "label": "LB",
+            "x": 208,
+            "y": 106,
+            "highlight": true
+          },
+          {
+            "label": "CB",
+            "x": 266,
+            "y": 106,
+            "highlight": true
+          },
+          {
+            "label": "SS",
+            "x": 230,
+            "y": 54,
+            "highlight": true
+          }
+        ],
+        "zones": [
+          {
+            "cx": 236,
+            "cy": 88,
+            "rx": 62,
+            "ry": 36,
+            "color": "blue",
+            "label": "重心右移协防"
+          }
+        ],
+        "routes": []
+      }
+    },
+    {
+      "id": "def_05",
+      "side": "defense",
+      "category": "coverage_read",
+      "difficulty": 2,
+      "question": "防守方祭出「0 冲传（Drop 5 / 全员退防）」，不派人冲 QB、5 人全部覆盖传球区，最适合在什么时机使用？",
+      "options": [
+        "对手在第 1 档中场可以随便跑球时",
+        "对手处于 5 码禁跑区（必须传球）或长码数绝命第 4 档时",
+        "想靠冲传手 2 秒擒杀四分卫时",
+        "我方已经落后 20 分急需赌球权时"
+      ],
+      "correctIndex": 1,
+      "coachNote": "对手不能跑球时，Drop 5 等于场上 5 个防守人看死 4 个接球手，能把传球窗口压到窒息，直接耗死对方 7 秒传球时钟。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": true,
+        "showRushLine": false,
+        "losY": 62,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 48,
+            "y": 68
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 68
+          },
+          {
+            "label": "Y",
+            "x": 218,
+            "y": 72
+          },
+          {
+            "label": "Z",
+            "x": 274,
+            "y": 68
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 98
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 54,
+            "y": 42,
+            "highlight": true
+          },
+          {
+            "label": "LB",
+            "x": 116,
+            "y": 42,
+            "highlight": true
+          },
+          {
+            "label": "LB",
+            "x": 204,
+            "y": 42,
+            "highlight": true
+          },
+          {
+            "label": "CB",
+            "x": 268,
+            "y": 42,
+            "highlight": true
+          },
+          {
+            "label": "FS",
+            "x": 160,
+            "y": 18,
+            "highlight": true
+          }
+        ],
+        "zones": [
+          {
+            "cx": 160,
+            "cy": 28,
+            "rx": 146,
+            "ry": 20,
+            "color": "blue",
+            "label": "5人全面封锁传球窗口"
+          }
+        ],
+        "routes": []
+      }
+    },
+    {
+      "id": "def_06",
+      "side": "defense",
+      "category": "situation",
+      "difficulty": 1,
+      "question": "进攻方推进到距你方端区线仅 4 码（5 码禁跑区内），此时防守组沟通的第一句话应该是什么？",
+      "options": [
+        "小心对方跑球，全部压上防跑！",
+        "已进禁跑区，对手只能传球！守死端区线和角落！",
+        "放开中路不管，全部退到场外！",
+        "冲传手可以站到开球线前 1 码！"
+      ],
+      "correctIndex": 1,
+      "coachNote": "高水平防守队在进入 5 码线后会齐声喊出“No-Run Zone! Pass Only!”，彻底排除跑球假动作干扰，全神贯注防传。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": true,
+        "showRushLine": false,
+        "losY": 46,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 52,
+            "y": 54
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 54
+          },
+          {
+            "label": "Y",
+            "x": 218,
+            "y": 58
+          },
+          {
+            "label": "Z",
+            "x": 270,
+            "y": 54
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 86
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 52,
+            "y": 24,
+            "highlight": true
+          },
+          {
+            "label": "LB",
+            "x": 124,
+            "y": 30,
+            "highlight": true
+          },
+          {
+            "label": "LB",
+            "x": 196,
+            "y": 30,
+            "highlight": true
+          },
+          {
+            "label": "CB",
+            "x": 270,
+            "y": 24,
+            "highlight": true
+          },
+          {
+            "label": "S",
+            "x": 160,
+            "y": 14,
+            "highlight": true
+          }
+        ],
+        "zones": [
+          {
+            "cx": 160,
+            "cy": 18,
+            "rx": 144,
+            "ry": 12,
+            "color": "blue",
+            "label": "严防端区线与底角"
+          }
+        ],
+        "routes": []
+      }
+    },
+    {
+      "id": "def_07",
+      "side": "defense",
+      "category": "situation",
+      "difficulty": 1,
+      "question": "终场前 25 秒，你方领先 7 分，对手在自家半场发动最后绝杀进攻。此时防守铁律是？",
+      "options": [
+        "全员贴身赌抢断，漏人也没关系",
+        "绝不丢头顶深球（Prevent），宁可放 5 码短传在场内拔旗耗光时间",
+        "派 4 名队员疯狂冲传四分卫",
+        "站成一排挡在开球线前"
+      ],
+      "correctIndex": 1,
+      "coachNote": "领先读秒阶段只有一件事能让你输——被长传打穿头顶！把一切进攻留在自己身前，场内拔旗走表就能稳稳锁胜。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 142,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 46,
+            "y": 146
+          },
+          {
+            "label": "C",
+            "x": 160,
+            "y": 146
+          },
+          {
+            "label": "Y",
+            "x": 220,
+            "y": 150
+          },
+          {
+            "label": "Z",
+            "x": 274,
+            "y": 146
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 174
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 54,
+            "y": 54,
+            "highlight": true
+          },
+          {
+            "label": "FS",
+            "x": 124,
+            "y": 40,
+            "highlight": true
+          },
+          {
+            "label": "SS",
+            "x": 196,
+            "y": 40,
+            "highlight": true
+          },
+          {
+            "label": "CB",
+            "x": 266,
+            "y": 54,
+            "highlight": true
+          },
+          {
+            "label": "LB",
+            "x": 160,
+            "y": 82
+          }
+        ],
+        "zones": [
+          {
+            "cx": 160,
+            "cy": 44,
+            "rx": 144,
+            "ry": 20,
+            "color": "blue",
+            "label": "深区四防铁桶（绝不丢身后）"
+          }
+        ],
+        "routes": []
+      }
+    },
+    {
+      "id": "def_08",
+      "side": "defense",
+      "category": "situation",
+      "difficulty": 1,
+      "question": "在开阔地带 1v1 面对持球人准备拔旗时，怎样才最不容易被对方的欧洲步假动作晃飞？",
+      "options": [
+        "全速闷头直冲，盯着对方的头和肩膀晃动",
+        "盯住对方髋部（腰带重心），靠近时碎步减速压低重心，双手合围拔旗",
+        "提前 3 米飞身扑出去抓空气",
+        "只伸出一根手指去勾腰旗"
+      ],
+      "correctIndex": 1,
+      "coachNote": "头、肩、球都会骗人，但腰带重心永远不会撒谎！减速降重心 + 盯髋部 + 利用边线压缩空间，拔旗成功率翻倍。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": false,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "Y",
+            "x": 210,
+            "y": 136,
+            "highlight": true
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "LB",
+            "x": 176,
+            "y": 76,
+            "highlight": true
+          }
+        ],
+        "routes": [
+          {
+            "from": "Y",
+            "points": [
+              [
+                210,
+                136
+              ],
+              [
+                234,
+                108
+              ],
+              [
+                218,
+                76
+              ]
+            ],
+            "color": "orange",
+            "arrow": true,
+            "dashed": true
+          },
+          {
+            "from": "LB",
+            "points": [
+              [
+                176,
+                76
+              ],
+              [
+                202,
+                86
+              ],
+              [
+                218,
+                92
+              ]
+            ],
+            "color": "blue",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "def_09",
+      "side": "defense",
+      "category": "situation",
+      "difficulty": 2,
+      "question": "开球后，四分卫在开球线后把球真实交递（Handoff）给了跑卫。此时站在开球线前 3 码的防守队员可以怎么做？",
+      "options": [
+        "必须继续等在开球线外，直到跑卫自己冲过线",
+        "立刻越过开球线冲进去拔旗，不再受 7 码冲传线限制",
+        "必须先退回 7 码线再往前冲",
+        "只能等满 7 秒后再行动"
+      ],
+      "correctIndex": 1,
+      "coachNote": "一旦发生真实交递（Handoff）或后抛，7 码冲传限制立刻解除，所有防守队员都能第一时间冲过开球线围堵跑卫（注意别被假交递骗过线！）。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          },
+          {
+            "label": "RB",
+            "x": 206,
+            "y": 164,
+            "highlight": true
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "LB",
+            "x": 196,
+            "y": 110,
+            "highlight": true
+          },
+          {
+            "label": "CB",
+            "x": 266,
+            "y": 110,
+            "highlight": true
+          },
+          {
+            "label": "R",
+            "x": 152,
+            "y": 82
+          }
+        ],
+        "routes": [
+          {
+            "from": "QB",
+            "points": [
+              [
+                160,
+                168
+              ],
+              [
+                200,
+                164
+              ]
+            ],
+            "color": "orange",
+            "arrow": true,
+            "dashed": true
+          },
+          {
+            "from": "LB",
+            "points": [
+              [
+                196,
+                110
+              ],
+              [
+                206,
+                152
+              ]
+            ],
+            "color": "blue",
+            "arrow": true
+          },
+          {
+            "from": "CB",
+            "points": [
+              [
+                266,
+                110
+              ],
+              [
+                224,
+                148
+              ]
+            ],
+            "color": "blue",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "def_10",
+      "side": "defense",
+      "category": "situation",
+      "difficulty": 2,
+      "question": "你判断出对方外接手要跑边线外切（Out Route），且四分卫已经抬臂瞄准该侧，什么时候启动冲刺抄截最稳？",
+      "options": [
+        "开球前就越过开球线去站位",
+        "确认四分卫转头锁定并启动出手瞬间，斜插切入球路抢在接球手身前截断",
+        "等接球手稳稳抱住球 2 秒后再去抢球",
+        "背对四分卫只盯着接球手的鞋子"
+      ],
+      "correctIndex": 1,
+      "coachNote": "顶级球商角卫都靠“读 QB 眼神和肩膀朝向”抄截——抢在接球手身前切断球路（Jump the Route），一旦抄截往往就是一条龙回攻达阵（Pick-6）！",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "Z",
+            "x": 258,
+            "y": 140
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 252,
+            "y": 84,
+            "highlight": true
+          }
+        ],
+        "routes": [
+          {
+            "from": "Z",
+            "points": [
+              [
+                258,
+                140
+              ],
+              [
+                258,
+                102
+              ],
+              [
+                296,
+                102
+              ]
+            ],
+            "color": "orange",
+            "arrow": true,
+            "dashed": true
+          },
+          {
+            "from": "QB",
+            "points": [
+              [
+                160,
+                168
+              ],
+              [
+                284,
+                102
+              ]
+            ],
+            "color": "yellow",
+            "arrow": true,
+            "dashed": true
+          },
+          {
+            "from": "CB",
+            "points": [
+              [
+                252,
+                84
+              ],
+              [
+                278,
+                102
+              ]
+            ],
+            "color": "blue",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "def_11",
+      "side": "defense",
+      "category": "ifaf_rule",
+      "difficulty": 1,
+      "question": "根据 IFAF 5v5 规则，打算在开球后直接冲向四分卫的冲传手（Rusher），开球瞬间必须站在哪里？",
+      "options": [
+        "贴在开球线前 1 码处",
+        "距离开球线（LOS）至少 7 码之后的冲传线位置",
+        "距离开球线 3 码即可",
+        "球场任意位置都可以直接冲"
+      ],
+      "correctIndex": 1,
+      "coachNote": "7 码冲传线（通常由裁判放标志豆标记）是 5v5 腰旗的铁规，任何开球时双脚未在 7 码线后的防守人直接冲过 LOS 都会被判非法冲传。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "C",
+            "x": 160,
+            "y": 140
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "R",
+            "x": 160,
+            "y": 78,
+            "highlight": true
+          },
+          {
+            "label": "CB",
+            "x": 56,
+            "y": 112
+          },
+          {
+            "label": "CB",
+            "x": 264,
+            "y": 112
+          }
+        ],
+        "zones": [
+          {
+            "cx": 160,
+            "cy": 78,
+            "rx": 142,
+            "ry": 10,
+            "color": "yellow",
+            "label": "7码冲传线（合法起冲位）"
+          }
+        ],
+        "routes": [
+          {
+            "from": "R",
+            "points": [
+              [
+                160,
+                78
+              ],
+              [
+                160,
+                154
+              ]
+            ],
+            "color": "red",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "def_12",
+      "side": "defense",
+      "category": "ifaf_rule",
+      "difficulty": 1,
+      "question": "冲传手（Rusher）冲到四分卫面前干扰出手时，以下哪种动作会被裁判立刻判犯规？",
+      "options": [
+        "在四分卫身前原地垂直起跳伸手封盖传球视线",
+        "加速绕到四分卫身侧直接拔掉其腰旗",
+        "冲撞四分卫身体或挥手打到四分卫传球手臂（Roughing the Passer）",
+        "大声干扰但保持无身体接触"
+      ],
+      "correctIndex": 2,
+      "coachNote": "冲传手目标是“腰旗”和“封盖视线”，绝不能碰触四分卫的手臂或身体，哪怕在球刚出手后撞到对方也会被判重罚+自动首攻。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": true,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168,
+            "highlight": true
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "R",
+            "x": 160,
+            "y": 82,
+            "highlight": true
+          }
+        ],
+        "zones": [
+          {
+            "cx": 160,
+            "cy": 168,
+            "rx": 28,
+            "ry": 16,
+            "color": "red",
+            "label": "严禁触碰QB身体/手臂"
+          }
+        ],
+        "routes": [
+          {
+            "from": "R",
+            "points": [
+              [
+                160,
+                82
+              ],
+              [
+                160,
+                148
+              ]
+            ],
+            "color": "blue",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "def_13",
+      "side": "defense",
+      "category": "ifaf_rule",
+      "difficulty": 1,
+      "question": "高空长传飞行过程中，防守队员在球尚未到达前用手拉拽或推搡接球手导致对方无法起跳接球，应判罚？",
+      "options": [
+        "好防！比赛继续",
+        "防守方传球干扰（DPI），进攻方获得罚码与自动首攻",
+        "判进攻方掉球死球",
+        "双方重打本档不罚码"
+      ],
+      "correctIndex": 1,
+      "coachNote": "在空中争球时，防守人和接球手享有同等“找球权”，但必须回头看球、避免提前拉拽或推挡对手，否则就是昂贵的 DPI 犯规。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": false,
+        "showRushLine": false,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "X",
+            "x": 86,
+            "y": 64,
+            "highlight": true
+          },
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 168
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 102,
+            "y": 68,
+            "highlight": true
+          }
+        ],
+        "zones": [
+          {
+            "cx": 94,
+            "cy": 66,
+            "rx": 26,
+            "ry": 16,
+            "color": "red",
+            "label": "禁提前拉拽推人"
+          }
+        ],
+        "routes": [
+          {
+            "from": "QB",
+            "points": [
+              [
+                160,
+                168
+              ],
+              [
+                90,
+                68
+              ]
+            ],
+            "color": "yellow",
+            "arrow": true,
+            "dashed": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "def_14",
+      "side": "defense",
+      "category": "ifaf_rule",
+      "difficulty": 3,
+      "question": "进攻方在打 1 分或 2 分附加分转换（Try）时传球被你方防守队员抄截（Interception），且防守方一路狂奔回攻至对方端区，结果如何？",
+      "options": [
+        "抄截瞬间死球，不能回攻",
+        "防守方直接获得 2 分（Defensive 2-Point Conversion）",
+        "防守方直接获得 6 分达阵",
+        "进攻方重新打一次附加分"
+      ],
+      "correctIndex": 1,
+      "coachNote": "高能翻盘神规则！在 IFAF 5v5 规则中，附加分转换抄截回攻到底，防守方直接进账 2 分，实战里经常凭这一球逆转比分。",
+      "diagram": {
+        "showEndzone": true,
+        "showNoRunZone": true,
+        "showRushLine": false,
+        "losY": 64,
+        "offensePlayers": [
+          {
+            "label": "QB",
+            "x": 160,
+            "y": 92
+          },
+          {
+            "label": "Z",
+            "x": 252,
+            "y": 38
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "CB",
+            "x": 236,
+            "y": 46,
+            "highlight": true
+          }
+        ],
+        "routes": [
+          {
+            "from": "QB",
+            "points": [
+              [
+                160,
+                92
+              ],
+              [
+                234,
+                48
+              ]
+            ],
+            "color": "yellow",
+            "arrow": true,
+            "dashed": true
+          },
+          {
+            "from": "CB",
+            "points": [
+              [
+                236,
+                46
+              ],
+              [
+                236,
+                184
+              ]
+            ],
+            "color": "green",
+            "arrow": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "def_15",
+      "side": "defense",
+      "category": "ifaf_rule",
+      "difficulty": 2,
+      "question": "接球手跑动过程中腰旗意外自行脱落（并非防守方拔掉），随后他在无旗状态下完成了接球，防守方怎么让他停表？",
+      "options": [
+        "把对方抱摔放倒在地",
+        "单手轻触持球人肩部至膝盖之间的身体部位（One-hand Touch）即可死球",
+        "无法防守，只能目送他直接达阵",
+        "必须先帮他把腰旗捡起来再拔掉"
+      ],
+      "correctIndex": 1,
+      "coachNote": "记住“无旗一触即死（One-hand Touch）”规则：只要持球人身上已无腰旗，防守人只需单手轻拍其肩到膝盖之间即可瞬间终结本档。",
+      "diagram": {
+        "showEndzone": false,
+        "showNoRunZone": false,
+        "showRushLine": false,
+        "losY": 135,
+        "offensePlayers": [
+          {
+            "label": "Y",
+            "x": 160,
+            "y": 98,
+            "highlight": true
+          }
+        ],
+        "defensePlayers": [
+          {
+            "label": "SS",
+            "x": 198,
+            "y": 82,
+            "highlight": true
+          }
+        ],
+        "zones": [
+          {
+            "cx": 160,
+            "cy": 98,
+            "rx": 28,
+            "ry": 15,
+            "color": "green",
+            "label": "单手轻触即死球"
+          }
+        ],
+        "routes": [
+          {
+            "from": "SS",
+            "points": [
+              [
+                198,
+                82
+              ],
+              [
+                172,
+                94
+              ]
+            ],
+            "color": "blue",
+            "arrow": true
+          }
+        ]
+      }
+    }
+  ]
+}

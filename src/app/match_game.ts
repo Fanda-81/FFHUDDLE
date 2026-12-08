@@ -1,3 +1,4 @@
+import {AIDebugOverlay} from './ai_debug';
 import {viewportWidth,viewportHeight} from './viewport';
 import {mobileDevice,loadQuality,saveQuality} from './mobile_quality';
 import {AutoMatchSeries} from '../core/auto_match_series';
@@ -78,6 +79,7 @@ import { FrameCapture, type FrameInfo } from './performance';
 import { LockerRoomOverlay } from '../ui/locker_room';
 import { MatchHud } from '../ui/match_hud';
 import { OnboardingOverlay } from '../ui/onboarding';
+import { MiniGameHub } from '../minigames/MiniGameHub';
 import { getStadiumMeta, loadSelectedStadium, loadUiLang, saveSelectedStadium, type StadiumId } from '../ui/stadiums';
 import { WorldMapOverlay } from '../ui/world_map';
 
@@ -207,11 +209,14 @@ function updateRouteRibbon(ribbon: RouteRibbon, poly: readonly Vec2[]): void {
 }
 
 export class MatchGame {
+  private aiDebug=new AIDebugOverlay();
   private scene = new Scene();
   private camera = new PerspectiveCamera(44, 1, 0.1, 520);
   private renderer: WebGLRenderer;
   private hud: MatchHud;
   private locker: LockerRoomOverlay;
+  private miniGames: MiniGameHub;
+  private miniGamesOpen = false;
   private worldMap: WorldMapOverlay;
   private onboarding: OnboardingOverlay;
   private allowFirstTutorial = true;
@@ -329,6 +334,17 @@ export class MatchGame {
     if(params.get('quickplay')==='1')this.stadiumId='xmas';
     this.hud = new MatchHud(container);
     this.locker = new LockerRoomOverlay(container);
+    this.miniGames = new MiniGameHub(container, {
+      onClose: () => {
+        this.miniGamesOpen = false;
+        this.hud.paused = false;
+        this.hud.canvas.focus({ preventScroll: true });
+      },
+      getActorAsset: () => this.asset,
+      getPlayerLook: () => this.rosterLooks[2] ?? this.rosterLooks[0],
+      getQbLook: () => this.rosterLooks[0],
+      getPlayerName: () => this.playerNames?.list()[2]?.name ?? '你 (YOU)',
+    });
     this.worldMap = new WorldMapOverlay(container, this.stadiumId, loadUiLang());
     this.onboarding = new OnboardingOverlay(container);
     this.allowFirstTutorial = !params.has('capture') && !params.has('noTutorial') && params.get('quickplay') !== '1';
@@ -692,6 +708,16 @@ export class MatchGame {
       this.charging = undefined;
       this.accumulator = 0;
       this.onboarding.open(0);
+    };
+    this.hud.onOpenMiniGames = () => {
+      this.miniGamesOpen = true;
+      this.hud.paused = true;
+      this.recordedAudio.setPaused(true);
+      this.input.reset();
+      this.charging = undefined;
+      this.accumulator = 0;
+      this.capture.cancel();
+      this.miniGames.open();
     };
     this.hud.onOpenLocker = () => {
       if (!this.asset || !this.match) return;
@@ -1189,6 +1215,10 @@ export class MatchGame {
   private loop(now: number): void {
     if (this.disposed) return;
     this.frame = requestAnimationFrame((t) => this.loop(t));
+    if (this.miniGamesOpen) {
+      this.last = now;
+      return;
+    }
     const cpuStart = performance.now(),
       rawDt = this.last ? (now - this.last) / 1000 : 0,
       dt = Math.min(0.1, rawDt);
@@ -1463,6 +1493,7 @@ export class MatchGame {
       if (this.uiTime > 0.12) {
         this.uiTime = 0;
         this.hud.update(m);
+        this.aiDebug.update(m);
         this.budget();
         this.hud.canvas.dataset.render = JSON.stringify({
           calls: this.renderer.info.render.calls,
@@ -1741,6 +1772,7 @@ export class MatchGame {
   }
 
   dispose(): void {
+    this.aiDebug.dispose();
     if (this.disposed) return;
     this.disposed = true;
     this.unsubscribeBallStyle();
@@ -1755,6 +1787,7 @@ export class MatchGame {
     this.input.dispose();
     this.worldMap.dispose();
     this.onboarding.dispose();
+    this.miniGames.dispose();
     this.locker.dispose();
     this.hud.dispose();
     for (const a of this.actors) a.dispose();
