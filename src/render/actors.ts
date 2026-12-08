@@ -1,3 +1,4 @@
+import {skillTuning,GAMEPLAY_V21} from '../core/gameplay_v21';
 import {mobileDevice} from '../app/mobile_quality';
 import {atlasTexture,equipmentRow,prepareEquipmentUv} from './equipment';
 import {
@@ -976,12 +977,13 @@ export class ActorView {
         this.currentAction.setEffectiveTimeScale(0);
       } else {
         const refSpeed = this.current ? MOTION_LIBRARY[this.current]?.refSpeed ?? 0 : 0;
+        const animationAdjustment=GAMEPLAY_V21.normalAnimation/GAMEPLAY_V21.normalRun;
         const speedBoost = this.current === 'backpedal' ? 1.32 : this.current === 'run' || this.current === 'jog' ? 1.15 : 1;
-        this.currentAction.setEffectiveTimeScale(refSpeed ? clamp((p.speed / refSpeed) * speedBoost, 0.18, 1.55) : 1);
+        this.currentAction.setEffectiveTimeScale(refSpeed ? clamp((p.speed / refSpeed) * speedBoost * animationAdjustment, 0.18, 1.55) : 1);
       }
     }
     if (fullAction && this.currentAction) {
-      this.currentAction.time = Math.max(0, resolvedTime ?? fullAction.elapsed);
+      this.currentAction.time = Math.min(this.currentAction.getClip().duration,Math.max(0, resolvedTime ?? fullAction.elapsed)*(skillTuning(fullAction.kind)?.animation??1));
       this.currentAction.setEffectiveTimeScale(0);
     }
 

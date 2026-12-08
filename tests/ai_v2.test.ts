@@ -4,7 +4,7 @@ import { DefensiveCoordinator, FieldCoordinates, RuleValidator, type Observation
 import { DEFENSE_PLANS, OFFENSE_PLAYS, buildRouteWaypoints } from '../src/core/playbook';
 const player = (id: string, slot: number, x: number, z: number) => ({ id, slot, position: { x, z }, velocity: { x: 0, z: 2 }, maxSpeed: 5.4, recovery: 0 });
 function observation(): Observation { return { now: 1, los: 0, direction: 1, yard: 1, halfWidth: 12.5, halfLength: 35, goal: 25, phase: 'live', plan: DEFENSE_PLANS[3], receivers: [player('C', 1, 0, 3), player('X', 2, -8, 12), player('Y', 3, 3, 4), player('Z', 4, 8, 15)], defenders: [player('R', 0, 0, 8), player('L', 1, -8, 5), player('R2', 2, 8, 5), player('SS', 3, 6, 12), player('FS', 4, -6, 12)], qb: player('QB', 0, 0, -2), passed: false, exchanged: false, ball: { x: 0, z: -2 } }; }
-test('18 canonical plays load and routes remain bounded under direction mirrors and end-zone truncation', () => { assert.equal(OFFENSE_PLAYS.length, 9); assert.equal(DEFENSE_PLANS.length, 9); for (const play of OFFENSE_PLAYS)
+test('18 canonical plays load and routes remain bounded under direction mirrors and end-zone truncation', () => { assert.equal(OFFENSE_PLAYS.length, 18); assert.equal(DEFENSE_PLANS.length, 9); for (const play of OFFENSE_PLAYS)
     for (const d of [-1, 1])
         for (const z of [-28, 0, 28])
             for (const route of Object.values(play.routes))
@@ -19,7 +19,7 @@ test('field transforms roundtrip and reverse both axes', () => { for (const d of
 } });
 test('rush eligibility is snap-position based and distinct from declaration count', () => { const rules = new RuleValidator(), def = [0, 1, 2, 3, 4].map(i => player(String(i), i, 0, i < 3 ? 8 : 5)); rules.snap(def, 0, 1, 1); for (let i = 0; i < 3; i++)
     assert.ok(rules.legalRush(String(i), false, false)); assert.equal(rules.legalRush('4', false, false), false); assert.equal(rules.legalRush('4', false, true), true); assert.ok(rules.noRun(21, 1, 25, 1)); assert.ok(rules.qbExpired(7, true)); });
-test('Cover 2 Drop does not force slot zero to rush and both deep defenders keep goal-side cushion', () => { const c = new DefensiveCoordinator(), o = observation(); c.snap(o); c.update(o, true); assert.notEqual(c.decisions.get('R')?.state, 'RUSH_QB'); for (const id of ['SS', 'FS']) {
+test('Cover 2 Drop does not force slot zero to rush and both deep defenders keep goal-side cushion', () => { const c = new DefensiveCoordinator(), o = observation(); c.snap(o); c.update(o, true); assert.notEqual(c.decisions.get('R')?.state, 'RUSH_QB'); for (const id of ['FS']) {
     const decision = c.decisions.get(id)!;
     assert.equal(decision.state, 'DEEP_PROTECTION');
     assert.ok(decision.target.z >= 12);

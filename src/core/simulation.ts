@@ -1,3 +1,4 @@
+import {skillTuning,GAMEPLAY_V21} from './gameplay_v21';
 import type { ClipSpec, MotionKind, PlayerIntent, Skill, Team, Vec2 } from '../contracts';
 import { stepMovement, type MovementPhase } from './movement';
 
@@ -135,15 +136,19 @@ export function stepPlayer(p: PlayerState, intent: PlayerIntent, dt: number, spe
     const a = p.action,
       spec = specs.get(a.kind)!;
     a.elapsed = Math.min(a.elapsed + dt, spec.length);
-    const d = sampleRoot(spec, a.elapsed),
+    const tuning=skillTuning(a.kind);
+    const d = sampleRoot(spec, Math.min(spec.length,a.elapsed*(tuning?.animation??1))),
       c = Math.cos(a.startYaw),
       s = Math.sin(a.startYaw);
     const nx = clamp(a.origin.x + d.x * c + d.z * s, -(p.bounds?.x ?? 9.2), p.bounds?.x ?? 9.2),
       nz = clamp(a.origin.z - d.x * s + d.z * c, -(p.bounds?.z ?? 15.2), p.bounds?.z ?? 15.2);
-    p.velocity.x = (nx - p.position.x) / dt;
-    p.velocity.z = (nz - p.position.z) / dt;
-    p.position.x = nx;
-    p.position.z = nz;
+    const deltaX=nx-p.position.x,deltaZ=nz-p.position.z;
+    const cap=tuning?(p.maxSpeed??5.4)/GAMEPLAY_V21.normalRun*tuning.peak:Infinity;
+    const limited=Math.min(1,cap*dt/Math.max(.00001,Math.hypot(deltaX,deltaZ)));
+    p.velocity.x = deltaX*limited/dt;
+    p.velocity.z = deltaZ*limited/dt;
+    p.position.x += p.velocity.x*dt;
+    p.position.z += p.velocity.z*dt;
     p.speed = Math.hypot(p.velocity.x, p.velocity.z);
     p.motion = a.kind;
     p.turn = 0;

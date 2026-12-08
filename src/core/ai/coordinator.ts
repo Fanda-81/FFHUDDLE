@@ -108,6 +108,8 @@ export class DefensiveCoordinator {
     get decisionInterval() { return Math.max(AI_CONFIG.decisionSeconds, DIFFICULTIES[this.difficulty].reaction); }
     private random() { this.randomState ^= this.randomState << 13; this.randomState ^= this.randomState >>> 17; this.randomState ^= this.randomState << 5; return (this.randomState >>> 0) / 4294967296; }
     private next = 0;
+    private localSwitchUntil=0;
+    private switchTargets=new Map<string,string>();
     private play = '';
     private evaluator = new ReceiverThreatEvaluator();
     private predictor = new InterceptionPredictor();
@@ -143,7 +145,7 @@ export class DefensiveCoordinator {
                 state = 'DEAD_BALL';
             else if (o.phase === 'ready')
                 state = 'PRE_SNAP';
-            else if (o.holder && (o.exchanged || o.passed) && o.holder.id !== o.qb.id) {
+            else if (o.holder && (o.exchanged || o.passed)) {
                 state = 'PURSUE_BALL_CARRIER';
                 target = this.pursuit.target(p.position, o.holder, p.maxSpeed ?? 5.4);
             }
@@ -152,8 +154,8 @@ export class DefensiveCoordinator {
                 target = { x: o.qb.position.x + o.qb.velocity.x * cfg.prediction, z: o.qb.position.z + o.qb.velocity.z * cfg.prediction };
             }
             else {
-                if (a?.mode === 'man')
-                    primary = o.receivers.find(r => offense[r.slot] === a.target);
+                if (a?.mode === 'man'||a?.match)
+                    primary = o.receivers.find(r => r.id===this.switchTargets.get(p.id))??o.receivers.find(r => offense[r.slot] === a.target);
                 else {
                     let best = -Infinity;
                     for (const r of o.receivers) {
@@ -183,7 +185,8 @@ export class DefensiveCoordinator {
                     }
                     else {
                         state = a?.mode === 'man' ? 'MAN_TRACK' : 'ZONE_MATCH';
-                        target.z += o.direction * 1.8 * o.yard;
+                        target.z += o.direction * (a?.cushion??1.8) * o.yard;
+                        if(a?.leverage)target.x+=(a.leverage==='inside'?-1:1)*Math.sign(primary.position.x||1)*.5*o.yard;
                     }
                 }
                 else {
@@ -213,6 +216,15 @@ export class DefensiveCoordinator {
             target.z = clamp(target.z, -o.halfLength + .5, o.halfLength - .5);
             this.decisions.set(p.id, { role: slot, assignment: rush ? 'rush' : a?.mode ?? 'zone', state, primary: primary?.id, target, predicted: primary ? { x: primary.position.x + primary.velocity.x * cfg.prediction, z: primary.position.z + primary.velocity.z * cfg.prediction } : undefined, threat: primary ? this.threats.get(primary.id) ?? 0 : 0, handoff, deep, legalRush });
         }
+        if(o.plan.id==='D07'&&o.now>=this.localSwitchUntil&&!o.passed&&!o.exchanged){
+          for(const pair of [['CB1','CB2'],['FS','SS']] as const){
+            const entries=Array.from(this.decisions.entries()).filter(([,row])=>pair.includes(row.role as never));if(entries.length!==2)continue;
+            const [[leftId,left],[rightId,right]]=entries;const a=o.receivers.find(r=>r.id===left.primary),b=o.receivers.find(r=>r.id===right.primary);const dl=o.defenders.find(p=>p.id===leftId),dr=o.defenders.find(p=>p.id===rightId);
+            if(!a||!b||!dl||!dr||distance(a.position,b.position)>3*o.yard||distance(dl.position,dr.position)>5*o.yard)continue;
+            const before=distance(dl.position,a.position)+distance(dr.position,b.position),after=distance(dl.position,b.position)+distance(dr.position,a.position);
+            if(after+.8>=before)continue;this.switchTargets.set(leftId,b.id);this.switchTargets.set(rightId,a.id);left.primary=b.id;right.primary=a.id;left.target={...b.position};right.target={...a.position};left.handoff=right.handoff='confirmed';this.localSwitchUntil=o.now+.6;
+          }
+        }
         // Emergency reassignment uses only observed depth and current coverage ownership.
         if (o.plan.deepShell && (o.phase === 'live' || o.phase === 'flight')) {
             const owners = new Map<string, number>();
@@ -227,7 +239,7 @@ export class DefensiveCoordinator {
                 let replacementId: string | undefined;
                 let lowest = Infinity;
                 for (const [id, row] of this.decisions) {
-                    if (row.state === 'RUSH_QB' || row.deep || row.state === 'PURSUE_BALL_CARRIER')
+                    if (o.plan.assignments[row.role]?.mode==='man'||row.state === 'RUSH_QB' || row.deep || row.state === 'PURSUE_BALL_CARRIER')
                         continue;
                     const old = o.receivers.find(r => r.id === row.primary);
                     const safe = !old || (owners.get(old.id) ?? 0) > 1 || field.local(old.position).d < 6;

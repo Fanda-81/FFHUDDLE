@@ -32,7 +32,7 @@ const specs = new Map(manifest.clips.map((c) => [c.name, c]));
 const idle: PlayerIntent = { move: { x: 0, z: 0 }, sprint: true };
 
 test('FF offense playbook generates bounded routes and RouteCutDetector detects >=30deg cuts and merges <1.5m jitter', () => {
-  assert.equal(OFFENSE_PLAYS.length, 9);
+  assert.equal(OFFENSE_PLAYS.length, 18);
   assert.equal(DEFENSE_PLANS.length, 9);
   for (const play of OFFENSE_PLAYS) {
     for (const slot of ['C', 'X', 'Y', 'Z'] as const) {
@@ -100,12 +100,12 @@ test('FF RB auto-handoff transfers ball within 1.25m on run plays and cancels if
 });
 
 test('AI V2 defense weights favor coverage and beaten deep defenders recover', () => {
-  assert.ok(DEFENSE_PLANS.filter((d) => d.deepShell).length === 8);
+  assert.ok(DEFENSE_PLANS.filter((d) => d.deepShell).length === 4);
   let seed = 12345;
   const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
   let deepCount = 0;
   for (let i = 0; i < 400; i++) if (pickAiDefense(rnd).deepShell) deepCount++;
-  assert.ok(deepCount > 340 && deepCount < 395, `expected configured deep-assignment weight, got ${deepCount}/400`);
+  assert.ok(deepCount > 140 && deepCount < 220, `expected configured deep-assignment weight, got ${deepCount}/400`);
 
   const m = new MatchSimulation(specs);
   m.setDefensePlan('cover2');

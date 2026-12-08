@@ -1,0 +1,2 @@
+export const GAMEPLAY_V21={normalRun:.90,normalAnimation:.90,skills:{duck:{peak:1.20,animation:1.35},juke:{peak:1.25,animation:1.35},spin:{peak:1.15,animation:1.30},cut:{peak:1.25,animation:1.35}}} as const;
+export function skillTuning(name:string){if(name==='duck')return GAMEPLAY_V21.skills.duck;if(name.startsWith('spin_'))return GAMEPLAY_V21.skills.spin;if(name.startsWith('cut_')||name==='stop_45_l')return GAMEPLAY_V21.skills.cut;if(['juke','hop_right','juke_rl','juke_rl_mirror'].includes(name))return GAMEPLAY_V21.skills.juke;return undefined;}

@@ -1,0 +1,35 @@
+FF-HUDDLE Web V2.1 / 2026-12-08
+基线：9e2e23e（已fetch核对main、feat/gemini-visuals、feat/codex-logic；保留训练营和设置修复）。
+
+实现
+- src/core/playbook.ts：18套进攻、9套替换防守、阵型/开球深度/接球人/交递事件/阅读顺序/可选分支/禁跑区兼容元数据。旧ID兼容入口仍保留。战术簿取消9套截断，禁跑区过滤纯跑球选项。
+- STANDARD 3yd、SHOTGUN 5yd、DEEP_SNAP 8yd；DOUBLE_QB由Y担当第二QB，不增人数。近己方端线沿用边界夹取；修正后撤动画不再将深开球QB瞬移到原近口袋上限。
+- 长开球通过现有连续球路和按深度增加的接收窗口实现。输入、动画、中心到QB球路共用snapReceiveSeconds；七秒仍从snap开始。
+- O12根据实际接球空位选择传球或交递，禁跑区关闭其跑球分支。O13实际交递给Y，Y可按空位选择传球或跑球；O14开球给Y并开放QB1作为传球/合法向后传球目标；O15近距离交递后返回原QB。交递需真实距离及LOS条件，向后传球有独立连续球路、接球范围检查与一次限制，沿用recordExchange和向前传球一次限制。
+- src/core/rush_lane_avoidance.ts：snap时记录最多两条实际合法声明冲传通道；按预测接近时间侧向微调释放，不改路线索引。出球/交递、停止或明显改向后取消相应通道，不作为永久墙。
+- 新防守：Man Inside / Man Outside / Man Off / Cover1 Man / Cover2 Match / Box Match / Banjo Switch / Bracket Robber / Red Zone Man。权重20/10/15/15/15/10/10/5，红区情境选D09；默认列表不含Quarters/Double Blitz，双冲传底层支持保留。
+- 明确盯人目标、内外侧leverage和cushion；局部匹配以指定释放对象及真实运动趋势追踪；Banjo只在预设双方接近且换防确有收益时原子交换，否则保持目标。No Rush职责不再被slot0自动朝QB锁定覆盖。
+
+冲传拔旗定位与修复
+原版本已有attemptFlag调用，不能声称完全没有请求逻辑。查到固定2.25世界单位请求阈值与实际分星/阵营范围不一致，且rusher_stop_flag缺失时无普通flag动画回退，缺少请求/判定可观测信息。
+本版玩家与AI进入统一requestFlagPull，AI按原拔旗半径及小幅接近提前量请求，不修改判定半径、成功率或碰撞体；实际分辨率/死球仍走原contact/endPlay。补专属动作缺失回退。交递后按实际持球人追踪，包括持球QB已切换的情况。增加请求数、分辨率计数、范围、结果调试信息。
+静止QB测试已实际走请求->动作->判定->拔旗死球，不通过强置被拔旗完成测试。
+
+参数（集中在src/core/gameplay_v21.ts）
+相对旧普通移动：Normal Run 1.00->0.90；普通步频按实际速度匹配，normalAnimation=0.90。
+Duck peak=1.20 animation=1.35；Juke peak=1.25 animation=1.35；Spin peak=1.15 animation=1.30；Cut peak=1.25 animation=1.35。
+根轨迹按加速视觉采样并受原基础能力对应的峰值上限限制，不累积倍率。逻辑elapsed、原冷却、打断窗口、恢复片段长度不随视觉时间加速。动画提前到末帧时保留原逻辑锁定。
+原STARS冷却2.35/2.05/1.85秒不改；拔旗范围、躲旗概率、手势识别器、原碰撞体均不改。未使用全局timeScale。
+
+验证（按用户要求快速验证）
+类型检查通过；全套测试86/86通过，其中V2.1针对性6项通过：18/9目录、静止持球QB的AI真实拔旗、深开球窗口、原冷却常量、双QB真实交递、视觉加速不提前解除动作锁。
+生产构建通过。162组合仅每组合1档冒烟，数据docs/ai-v2/v21-smoke.json；不是每组合100档，也不是新旧平衡对比，因此不宣称V2.1达阵率/FPS已经改善。
+
+边界/后续
+- 本轮针对three-demo实际运行网页版，Godot根工程旧AI未同步移植。
+- Match/Box采用轻量指定目标匹配，尚不是完整专业路线识别树；ROW丢失使用可配置几何/速度近似，未建立完整裁判级身体遮挡/接触罚则。
+- 未做移动QB、双冲传避让、O12-O15所有分支的大规模真机视觉验收；未宣称这些已全面验收。向后传球不新增右摇杆手势，复用点击身后队友传球入口。
+- 双QB切换、返交递及禁跑区仍应进一步进行逐场规则审阅；没有修改原单场时长、UI结构或发布结构。
+
+改动文件
+src/core/gameplay_v21.ts、rush_lane_avoidance.ts、playbook.ts、match.ts、simulation.ts、ai/coordinator.ts、ai/coach.ts；src/render/actors.ts；src/app/match_game.ts、ai_debug.ts；src/ui/match_hud.ts；tests/v21.test.ts及与新要求冲突的旧数量/速度/动画采样/接收时长断言；本报告与v21-smoke.json。

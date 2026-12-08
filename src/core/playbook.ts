@@ -9,7 +9,16 @@ export const DEFENSE_SLOTS: readonly DefenseSlot[] = ['CB1', 'CB2', 'LB', 'SS', 
 export const FIELD_YARD = 0.85;
 export const BLITZ_DEPTH_YARDS = 7.35; // 7-yard rush line (scaled by FIELD_YARD)
 
+export type FormationType='STANDARD'|'SHOTGUN'|'DEEP_SNAP'|'DOUBLE_QB'|'SPLIT_BACK'|'MOTION'|'BUNCH'|'STACK'|'SPREAD';
 export interface OffensePlaySpec {
+  formationType?:FormationType;
+  snapDepth?:number;
+  snapTarget?:'QB'|'Y';
+  motionSlot?:'Y'|'Z';
+  option?:'rpo'|'double'|'switch'|'return';
+  transfers?:readonly {from:OffenseSlot;to:OffenseSlot;kind:'handoff'}[];
+  rushLaneAvoidance?:boolean;
+  redZoneCompatible?:boolean;
   readOrder?: readonly OffenseSlot[];
   canonicalId?: string;
   id: string;
@@ -32,6 +41,10 @@ export interface DefenseAssignment {
   target: OffenseSlot;
   deep?: boolean;
   press?: boolean;
+  leverage?:'inside'|'outside';
+  cushion?:number;
+  localGroup?:'wide'|'inside';
+  match?:boolean;
   zone?: DefenseZone;
 }
 
@@ -358,34 +371,56 @@ Object.assign(ROUTE_OFFSETS,{
  slant3:[[0,1.5],[2.5,3]],out3:[[0,3],[3,3]],out10:[[0,10],[4,10]],cross3:[[0,3],[8,3]],cross5:[[0,5],[-8,5]],dig12:[[0,12],[-6,12]],corner8:[[0,5],[4,8]],hitch5:[[0,5],[0,4.5]],post12:[[0,7],[-4,12]],flat2:[[2,1],[4,2]],seam_l:[[-1,8],[-1,20]],seam_r:[[1,8],[1,20]],slant5:[[0,2],[3,5]],curl8:[[0,8],[0,6.5]],out6:[[0,6],[4,6]],sit3:[[0,1.5],[0,3]],pivot:[[0,2],[-2,3],[2,3]],short_corner:[[0,3],[3,5]],clear:[[0,8],[0,16]],sweep:[[3,-2],[7,2]]
 });
 const formation=LEGACY_OFFENSE_PLAYS[0].formation;
-const makeOff=(id:string,name:string,routes:OffensePlaySpec['routes'],readOrder:OffenseSlot[],run=false):OffensePlaySpec=>({id,canonicalId:id,name,hint:name,kind:run?'run':'pass',rbSlot:run?'Y':undefined,formation:run?LEGACY_OFFENSE_PLAYS[8].formation:formation,routes,readOrder});
+function tactical(id:string,name:string,type:FormationType,routes:OffensePlaySpec['routes'],readOrder:OffenseSlot[],option?:OffensePlaySpec['option']):OffensePlaySpec{
+ const run=['O10','O11'].includes(id),depth=type==='DEEP_SNAP'?8:type==='SHOTGUN'?5:3;
+ const align=Object.fromEntries(Object.entries(formation).map(([k,v])=>[k,{...v}])) as OffensePlaySpec['formation'];align.QB.dz=-depth;
+ if(type==='DOUBLE_QB'||type==='SPLIT_BACK'||run)align.Y={x:2.2,dz:-depth-.5};
+ if(type==='DOUBLE_QB')align.QB.dz=-depth-1.5;
+ if(type==='BUNCH'){align.X.x=3;align.Y.x=4.5;align.Z.x=6;}
+ if(type==='STACK'){align.X={x:-6,dz:-.4};align.Y={x:-6,dz:-1.5};align.Z={x:7,dz:-.4};}
+ const transfers:OffensePlaySpec['transfers']=run||option?[{from:'QB',to:'Y',kind:'handoff'},...(option==='return'?[{from:'Y' as const,to:'QB' as const,kind:'handoff' as const}]:[])]:[];
+ return {id,canonicalId:id,name,hint:name,kind:run?'run':'pass',formationType:type,snapDepth:Math.abs((option==='switch'?align.Y:align.QB).dz),snapTarget:option==='switch'?'Y':'QB',motionSlot:type==='MOTION'?'Y':undefined,option,transfers,rushLaneAvoidance:true,redZoneCompatible:!run,rbSlot:run||option?'Y':undefined,formation:align,routes,readOrder};
+}
 export const OFFENSE_PLAYS:readonly OffensePlaySpec[]=[
- makeOff('O01','Quick Slants',{X:'slant3',C:'out3',Y:'slant3',Z:'out10'},['Y','X','C','Z']),
- makeOff('O02','Mesh',{X:'go',C:'cross3',Y:'cross5',Z:'dig12'},['C','Y','Z','X']),
- makeOff('O03','Smash',{X:'go',C:'out3',Y:'corner8',Z:'hitch5'},['Y','Z','C','X']),
- makeOff('O04','Flood',{X:'post12',C:'flat2',Y:'out10',Z:'go'},['Y','C','Z','X']),
- makeOff('O05','Four Verticals',{X:'go',C:'seam_l',Y:'seam_r',Z:'go'},['X','Z','Y','C']),
- makeOff('O06','Dagger',{X:'slant5',C:'flat2',Y:'seam_r',Z:'dig12'},['Z','X','C','Y']),
- makeOff('O07','Curl Flat',{X:'curl8',C:'flat2',Y:'out6',Z:'go'},['X','C','Y','Z']),
- makeOff('O08','Jet Sweep',{X:'go',C:'clear',Y:'sweep',Z:'go'},['Y'],true),
- makeOff('O09','Red Zone Pivot',{X:'slant3',C:'sit3',Y:'pivot',Z:'short_corner'},['Y','X','C','Z'])
+ tactical('O01','Quick Slants','STANDARD',{X:'slant3',C:'out3',Y:'slant3',Z:'out10'},['Y','X','C','Z']),
+ tactical('O02','Mesh','STANDARD',{X:'go',C:'cross3',Y:'cross5',Z:'dig12'},['C','Y','Z','X']),
+ tactical('O03','Stick','SHOTGUN',{X:'go',C:'flat2',Y:'sit3',Z:'out3'},['Y','C','Z','X']),
+ tactical('O04','Smash','SHOTGUN',{X:'go',C:'out3',Y:'corner8',Z:'hitch5'},['Y','Z','C','X']),
+ tactical('O05','Flood','SHOTGUN',{X:'post12',C:'flat2',Y:'out10',Z:'go'},['Y','C','Z','X']),
+ tactical('O06','Curl Flat','SHOTGUN',{X:'curl8',C:'flat2',Y:'out6',Z:'go'},['X','C','Y','Z']),
+ tactical('O07','Four Verticals','DEEP_SNAP',{X:'go',C:'seam_l',Y:'seam_r',Z:'go'},['X','Z','Y','C']),
+ tactical('O08','Dagger','DEEP_SNAP',{X:'slant5',C:'flat2',Y:'seam_r',Z:'dig12'},['Z','X','C','Y']),
+ tactical('O09','Deep Cross','DEEP_SNAP',{X:'post12',C:'flat2',Y:'cross5',Z:'dig12'},['Z','Y','X','C']),
+ tactical('O10','Jet Sweep','MOTION',{X:'go',C:'clear',Y:'sweep',Z:'go'},['Y'],undefined),
+ tactical('O11','Reverse','MOTION',{X:'go',C:'out3',Y:'cross3',Z:'go'},['Y'],undefined),
+ tactical('O12','Run Pass Option','SPLIT_BACK',{X:'slant3',C:'out3',Y:'flat2',Z:'go'},['X','C','Z','Y'],'rpo'),
+ tactical('O13','Double QB Option','DOUBLE_QB',{X:'go',C:'out3',Y:'flat2',Z:'post12'},['Z','X','C'],'double'),
+ tactical('O14','Double QB Switch','DOUBLE_QB',{X:'slant3',C:'flat2',Y:'sit3',Z:'go'},['QB','X','C','Z'],'switch'),
+ tactical('O15','QB Give & Return','DOUBLE_QB',{X:'go',C:'cross3',Y:'flat2',Z:'out6'},['Z','C','X'],'return'),
+ tactical('O16','Red Zone Pivot','BUNCH',{X:'slant3',C:'sit3',Y:'pivot',Z:'short_corner'},['Y','X','C','Z']),
+ tactical('O17','Red Zone Spacing','SPREAD',{X:'hitch5',C:'sit3',Y:'out3',Z:'short_corner'},['C','Y','X','Z']),
+ tactical('O18','Red Zone Switch','STACK',{X:'short_corner',C:'sit3',Y:'slant3',Z:'pivot'},['Y','X','Z','C'])
 ];
+
 const man=(target:OffenseSlot):DefenseAssignment=>({mode:'man',target});
 const zone=(x1:number,x2:number,d1:number,d2:number,deep=false):DefenseAssignment=>({mode:'zone',target:'X',deep,zone:{shape:'rect',a:[x1,d1],b:[x2,d2]}});
 const def=(id:string,name:string,a:Record<DefenseSlot,DefenseAssignment>,blitzers:DefenseSlot[]=[]):DefensePlan=>{const starts={} as DefensePlan['starts'];for(const slot of DEFENSE_SLOTS){const z=a[slot].zone;starts[slot]=blitzers.includes(slot)?[slot==='SS'?3:0,7.5]:z?[(z.a[0]+z.b[0])/2,a[slot].deep?12:5]:[slot==='CB1'?-9:slot==='CB2'?9:slot==='SS'?4:0,5];}return{id,name,deepShell:Object.values(a).some(v=>v.deep),starts,assignments:a,blitzers};};
-const flatL=()=>zone(-12.5,0,2,7),flatR=()=>zone(0,12.5,2,7),deepL=()=>zone(-12.5,0,10,40,true),deepR=()=>zone(0,12.5,10,40,true),middle=()=>zone(-12.5,12.5,10,40,true),hook=()=>zone(-6,6,4,9);
+const middle=()=>zone(-12.5,12.5,10,40,true),hook=()=>zone(-6,6,4,9);
+const marked=(target:OffenseSlot,cushion=1.8,leverage?:'inside'|'outside',localGroup?:'wide'|'inside'):DefenseAssignment=>({...man(target),cushion,leverage,localGroup});
+const matched=(target:OffenseSlot,left:boolean,deep=false):DefenseAssignment=>({...zone(left?-12.5:0,left?0:12.5,deep?10:2,deep?40:9,deep),target,match:true});
 export const DEFENSE_PLANS:readonly DefensePlan[]=[
- def('D01','Cover 0',{CB1:man('X'),CB2:man('Z'),FS:man('C'),SS:man('Y'),LB:man('QB')},['LB']),
- def('D02','Cover 1 Robber',{CB1:man('X'),CB2:man('Z'),FS:middle(),SS:man('Y'),LB:man('C')}),
- def('D03','Cover 2 Rush',{CB1:flatL(),CB2:flatR(),FS:deepL(),SS:deepR(),LB:man('QB')},['LB']),
- def('D04','Cover 2 Drop',{CB1:flatL(),CB2:flatR(),FS:deepL(),SS:deepR(),LB:hook()}),
- def('D05','Cover 3',{CB1:zone(-12.5,-4.16,10,40,true),CB2:zone(4.16,12.5,10,40,true),FS:zone(-4.16,4.16,10,40,true),SS:flatR(),LB:flatL()}),
- def('D06','Quarters',{CB1:zone(-12.5,-6.25,12,40,true),CB2:zone(6.25,12.5,12,40,true),FS:zone(-6.25,0,12,40,true),SS:zone(0,6.25,12,40,true),LB:hook()}),
- def('D07','Double Blitz',{CB1:flatL(),CB2:flatR(),FS:middle(),SS:man('QB'),LB:man('QB')},['SS','LB']),
- def('D08','Bracket Match',{CB1:man('X'),CB2:man('Z'),FS:middle(),SS:zone(0,12.5,4,12),LB:hook()}),
- def('D09','Goal Line',{CB1:zone(-12.5,-4,0,3),CB2:zone(4,12.5,0,3),FS:zone(-12.5,0,3,10,true),SS:zone(0,12.5,3,10,true),LB:zone(-4,4,0,3)})
+ def('D01','Man Inside',{CB1:marked('X',1.8,'inside'),CB2:marked('Z',1.8,'inside'),FS:marked('C',1.8,'inside'),SS:marked('Y',1.8,'inside'),LB:man('QB')},['LB']),
+ def('D02','Man Outside',{CB1:marked('X',1.8,'outside'),CB2:marked('Z',1.8,'outside'),FS:marked('C',1.8,'outside'),SS:marked('Y',1.8,'outside'),LB:man('QB')},['LB']),
+ def('D03','Man Off',{CB1:marked('X',3),CB2:marked('Z',3),FS:marked('C',3),SS:marked('Y',3),LB:man('QB')},['LB']),
+ def('D04','Cover 1 Man',{CB1:man('X'),CB2:man('Z'),FS:middle(),SS:man('Y'),LB:man('C')}),
+ def('D05','Cover 2 Match',{CB1:matched('X',true),CB2:matched('Z',false),FS:matched('C',true,true),SS:matched('Y',false,true),LB:man('QB')},['LB']),
+ def('D06','Box Match',{CB1:matched('X',true),CB2:matched('Z',false),FS:matched('C',true,true),SS:matched('Y',false,true),LB:man('QB')},['LB']),
+ def('D07','Banjo Switch',{CB1:marked('X',1.8,undefined,'wide'),CB2:marked('Z',1.8,undefined,'wide'),FS:marked('C',1.8,undefined,'inside'),SS:marked('Y',1.8,undefined,'inside'),LB:man('QB')},['LB']),
+ def('D08','Bracket Robber',{CB1:man('X'),CB2:man('Z'),FS:middle(),SS:marked('Y',1.2),LB:man('C')}),
+ def('D09','Red Zone Man',{CB1:marked('X',.8),CB2:marked('Z',.8),FS:hook(),SS:marked('Y',.8),LB:marked('C',.8)})
 ];
-export const DEFENSE_WEIGHTS=[8,10,25,20,20,5,4,8,0] as const;
+export const DEFENSE_WEIGHTS=[20,10,15,15,15,10,10,5,0] as const;
+
 export interface RouteDefinition {name:string;waypoints:readonly [number,number][];depthYards:number;breakPoint:number;breakAngle:number;speedProfile:readonly number[];timingSeconds:number;catchWindow:readonly [number,number];mirrorSupport:boolean}
 export const CANONICAL_ROUTE_LIBRARY:Readonly<Record<string,RouteDefinition>>=Object.fromEntries(Object.entries(ROUTE_OFFSETS).filter(([id])=>!['go','slant','out','in','curl','post','corner','drag','short_out'].includes(id)).map(([id,waypoints])=>[id,{name:id,waypoints,depthYards:Math.max(...waypoints.map(p=>p[1])),breakPoint:Math.max(0,waypoints.length-2),breakAngle:waypoints.length>1?Math.atan2(waypoints.at(-1)![0]-waypoints.at(-2)![0],waypoints.at(-1)![1]-waypoints.at(-2)![1]):0,speedProfile:[1,.75,1],timingSeconds:Math.max(...waypoints.map(p=>p[1]))*.85/5.4,catchWindow:[.2,1],mirrorSupport:true}]));
 export function getOffensePlay(id: string): OffensePlaySpec {

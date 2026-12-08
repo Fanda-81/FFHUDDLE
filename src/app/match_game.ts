@@ -1352,9 +1352,9 @@ export class MatchGame {
         if (m.owner !== null) {
           const holder = m.players[m.owner];
           this.actors[m.owner].grip(this.grip, holder.duck ? 'two' : holder.visual?.kind === 'one_hand' ? 'one' : 'normal');
-          if (m.phase === 'ready' || (m.phase === 'live' && m.owner === m.quarterback && m.snapElapsed < SNAP_RECEIVE_SECONDS)) {
+          if (m.phase === 'ready' || (m.phase === 'live' && m.owner === m.quarterback && m.snapElapsed < m.snapReceiveSeconds)) {
             const centerActor = this.actors[m.offenseBase + 1];
-            const pSnap = m.phase === 'ready' ? 0 : snapProgress(m.snapElapsed);
+            const pSnap = m.phase === 'ready' ? 0 : snapProgress(m.snapElapsed * SNAP_RECEIVE_SECONDS / m.snapReceiveSeconds);
             if(pSnap === 0){centerActor.grip(this.snapOrigin, 'two');this.snapReleased=false;}
             else if(!this.snapReleased){centerActor.grip(this.snapOrigin,'two');this.snapReleased=true;}
             this.ball.position.lerpVectors(this.snapOrigin, this.grip, pSnap);

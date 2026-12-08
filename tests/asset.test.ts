@@ -1,3 +1,4 @@
+import {skillTuning} from '../src/core/gameplay_v21';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -39,7 +40,7 @@ test('real exported rig: every clip moves, clone bones are independent, source s
     if(isReveal){actor.updatePreview(1/60,0,spec.name as MotionKind);}
     else{if(!spec.loop)p.action={kind:spec.name as Skill,elapsed:frame/60,startYaw:0,origin:{x:0,z:0},serial:1};actor.update(p,1/60);}
     actor.root.updateMatrixWorld(true);
-    if(p.action)assert.ok(Math.abs(actor.clipTime-p.action.elapsed)<1e-6,'action pose must sample the authoritative timeline once per render');
+    if(p.action)assert.ok(Math.abs(actor.clipTime-Math.min(spec.length,p.action.elapsed*(skillTuning(p.action.kind)?.animation??1)))<1e-6,'action pose must sample the authoritative timeline once per render');
     if(frame%8!==0)continue;
     for(const shoe of actorShoes){shoe.skeleton.update();for(let i=0;i<shoe.geometry.getAttribute('position').count;i++){const v=shoe.getVertexPosition(i,new Vector3());shoe.localToWorld(v);correctedMin=Math.min(correctedMin,v.y);}}
    }

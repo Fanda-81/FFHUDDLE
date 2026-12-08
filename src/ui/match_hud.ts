@@ -1,3 +1,4 @@
+import {FIELD} from '../core/match';
 import {loadQuality} from '../app/mobile_quality';
 import {OUTFIT_PRESETS} from '../render/wardrobe';
 import type {AutoMatchOptions} from '../core/auto_match_series';
@@ -212,6 +213,7 @@ export class MatchHud {
   private calloutTimer = 0;
   private activeAnnouncement?: { notice: Announcement; expiresAt: number };
   private currentOffenseId = 'mesh';
+  private noRunZone=false;
   private currentDefenseId = 'cover2';
   private currentPossession: 'home' | 'away' = 'home';
   private currentLos = 17;
@@ -916,11 +918,11 @@ export class MatchHud {
   private renderPaperPlaybook(): void {
     const isOff = this.playbookTab === 'offense';
     const cards = isOff
-      ? OFFENSE_PLAYS.slice(0, 9)
+      ? OFFENSE_PLAYS.filter(p=>!this.noRunZone||p.kind!=='run')
           .map(
             (p, idx) => `
           <button type="button" class="paper-card ${p.id === this.currentOffenseId ? 'active' : ''}" data-off="${p.id}">
-            <span class="paper-idx">0${idx + 1}</span>
+            <span class="paper-idx">${String(idx + 1).padStart(2,'0')}</span>
             ${drawOffensePlaySvg(p)}
             <b>${p.name}</b>
             <small>${p.hint}</small>
@@ -931,7 +933,7 @@ export class MatchHud {
           .map(
             (d, idx) => `
           <button type="button" class="paper-card ${d.id === this.currentDefenseId ? 'active' : ''}" data-def="${d.id}">
-            <span class="paper-idx">0${idx + 1}</span>
+            <span class="paper-idx">${String(idx + 1).padStart(2,'0')}</span>
             ${drawDefensePlanSvg(d)}
             <b>${d.name}</b>
             <small>${d.blitzers.length ? '突袭施压' : d.deepShell ? '深区防长传' : '区域/盯人'}</small>
@@ -1269,6 +1271,7 @@ export class MatchHud {
   }
 
   update(m: MatchSimulation): void {
+    this.noRunZone=m.defensiveCoordinator.rules.noRun(m.los,m.direction(),FIELD.goal,FIELD.yard);
     if (m.score.home !== this.lastHome) {
       this.homeScoreEl.textContent = String(m.score.home);
       if (m.score.home > this.lastHome) this.bumpScore(this.homeScoreEl);

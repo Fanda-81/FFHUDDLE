@@ -23,8 +23,8 @@ export interface CoachContext {
     history: MatchAnalytics;
 }
 export class AICoach {
-    private lastBlitz = -5;
-    private serial = 0;
+
+
     defense(c: CoachContext, rand: () => number): DefensePlan { if (c.goalDistance <= 7)
         return DEFENSE_PLANS[8]; const weights = Array.from(DEFENSE_WEIGHTS, Number); if (c.distance >= 12 || c.history.longRate > .4) {
         weights[4] *= 1.6;
@@ -33,15 +33,13 @@ export class AICoach {
         weights[0] *= 1.5;
         weights[7] *= 1.6;
     } if (c.lead > 0 && c.seconds < 60)
-        weights[5] *= 3; if (this.serial - this.lastBlitz < 3)
-        weights[6] = 0; let roll = rand() * weights.reduce((a, b) => a + b, 0); this.serial++; for (let i = 0; i < weights.length; i++) {
+        weights[3] *= 1.5;  let roll = rand() * weights.reduce((a, b) => a + b, 0);  for (let i = 0; i < weights.length; i++) {
         roll -= weights[i];
         if (roll < 0) {
-            if (i === 6)
-                this.lastBlitz = this.serial;
+
             return DEFENSE_PLANS[i];
         }
     } return DEFENSE_PLANS[3]; }
     offense(c: CoachContext, rand: () => number): OffensePlaySpec { const plays = OFFENSE_PLAYS.filter(p => !c.noRun || p.kind !== 'run'); if (c.goalDistance <= 7)
-        return OFFENSE_PLAYS[8]; return plays[Math.min(plays.length - 1, Math.floor(rand() * plays.length))]; }
+        return OFFENSE_PLAYS[15+Math.min(2,Math.floor(rand()*3))]; return plays[Math.min(plays.length - 1, Math.floor(rand() * plays.length))]; }
 }
