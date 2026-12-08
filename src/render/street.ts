@@ -1499,6 +1499,8 @@ export function buildStreet(vibeSeed?: number): StreetScene {
     innerGeo,
     new PointsMaterial({ size: 0.16, color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false }),
   );
+  // Local subtree only: whole rotor still animates, tree/gifts/snowman do not independently animate.
+  batchStaticMeshes(snowGlobeRotor);
   snowGlobeRotor.add(innerSnow);
   globeAnimGroup.add(snowGlobeRotor);
 

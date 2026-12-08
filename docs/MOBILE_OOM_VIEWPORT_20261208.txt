@@ -1,0 +1,121 @@
+FF-HUDDLE 第二轮移动内存与视口修复（2026-12-08）
+基线：23a8b63；已fetch比较远端main 5d712bb、gemini-visuals 863d403、codex-logic 23a8b63。沿既有集成分支增量修改。
+核心规则保护：src/core、src/logic无修改；没有改传球、跑位、拔旗、战术与计分判定。
+
+一、实际模型体检与压缩
+在改代码前已执行官方glTF Transform inspect和用户给出的optimize实验，原文件保留，没有覆盖。
+体检：男文件27,654,940字节，其中图片编码11,497,763字节，其余为几何/动画/JSON等；女文件26,817,384字节，图片编码9,337,483字节。不能把全部体积都归因于贴图。
+最初CLI optimize实验男模型约3.44MB；关结构重写的CLI量化版男女约7.97MB，但量化引入不同部件的蒙皮绑定拆分，已弃用。最终采用gltf-transform 4.5.1的Node离线脚本直接设置EXT_meshopt_compression FILTER，不调用quantize/reorder/simplify/join/flatten等结构变换。
+顶点位置/UV/skinIndex/skinWeight/原始绑定保留；仅索引Uint8提升为等值Uint16以适配Meshopt编码。法线和动画使用Meshopt滤波（有损），图片WebP+1024px（有损），不声称绝对无损。
+测试核对手套与鞋各顶点的位置/UV/权重/关节值逐值一致，并确认每个角色可去重为1个骨架调色板；动画名和时长保留，不代替视觉自然度验收。
+
+public/assets/player-runtime.glb → public/assets/player-runtime.opt.glb：27,654,940 → 4,855,004字节，减少82.44%
+public/assets/player-female-runtime.glb → public/assets/player-female-runtime.opt.glb：26,817,384 → 5,199,196字节，减少80.61%
+public/assets/qb/male.glb → public/assets/qb/male.opt.glb：2,212,256 → 531,548字节，减少75.97%
+public/assets/qb/female.glb → public/assets/qb/female.opt.glb：2,174,244 → 564,608字节，减少74.03%
+public/assets/stadiums/sydney_env.glb → public/assets/stadiums/sydney_env.opt.glb：3,254,124 → 1,170,456字节，减少64.03%
+
+最终男女合计54,472,324 → 10,054,200字节，减少81.54%。这不是早期7.97MB量化试验版。
+图片RGBA8+mipmap估计男女合计482.70MB → 152.75MB，估算不等于实际VRAM。只对相同图片去重，不对网格/材质/蒙皮合并。
+详细体检：mobile-model-audit.json；两边SHA256：public/assets/mobile-assets.json。原桌面GLB与源资产不覆盖。
+可重复命令：npm.cmd run assets:compress-mobile（tsx tools/compress_mobile.ts，离线开发依赖已锁文件）；npm.cmd run assets:prepare。
+predev/prebuild验证源与派生指纹，生成独立移动索引。移动支撑点仍为212/211，按最终移动文件重算，不盲复用旧索引。
+原版与移动版同时保留会增加服务器目录大小；减小的是手机选取的下载/解码体积，不是声称整个dist缩小81%。
+
+二、动态视口、PWA与全屏
+index.html补齐viewport参数及black-translucent；manifest保留standalone并指定landscape。
+src/app/viewport.ts统一visualViewport高度/宽度，写--app-height/--app-width，监听resize/scroll并同步相机、renderer、头顶投影和Overlay尺寸。
+CSS根高度使用动态变量+100dvh回退；根容器防滚动/overscroll，摇杆底/左右使用safe-area。
+局内功能栏与世界地图入口都加全屏按钮，监听标准/webkit状态；进入球场主动点击时静默尝试进入全屏。
+移除旧“任意首次触点自动全屏”的调用，避免玩家刚退出全屏又被摇杆/菜单触点强制拉回。
+iPhone不支持时显示要求的添加到主屏幕提示；其他环境拒绝则显示通用视口提示。不把Android拒绝错误冒称iPhone限制。
+动态视口仍是拒绝全屏后的保障，不声称所有WebKit版本可由JS强制全屏。
+
+三、加载、解码与生命周期
+统一GLTFLoader实例，共用MeshoptDecoder和限1worker的Draco，解码器自托管public/draco；pagehide/HMR释放worker。
+不使用无限期保留GLB场景树的全局缓存。同一比赛阵容只加载一份各性别源，10人从源克隆，共用几何/纹理，独立骨架。
+角色主体顺序解码，避免并行持有两份大主体的峰值。移动端选择.opt及专用索引；桌面保持原模型。
+女主体和女QB仅在传入阵容需要女性时加载。当前默认敌方明确包含女球员，因此首屏男女均属于实际使用资产，不能为了减少请求把她们换成男性。
+当前网页仍需男性基础库/动作索引；不声称已实现任意纯女性阵容完全不加载男性源的独立裁剪包。
+外置衣库图片首屏只取当前配方所需套装/脸图及选用装备图集，完整目录推迟到首次打开换装；HTML图片请求Promise缓存上限32，避免反复下载/解码。图集内部未用行和GLB内嵌的备用衣物尚未拆成独立网络资源；不能声称所有未穿戴项的字节都已从主体剥离。
+悉尼仅在建悉尼场时请求，quickplay=1强制圣诞场，不沿用可能保存的其他地图。
+换装退出：预览Actor先释放拥有的材质/动态纹理/独立几何/骨架，保留比赛共用源；再释放预览球、灯光阴影、背景、renderer并forceContextLoss。
+每次新建Canvas重新绑定拖转监听，避免已loss的旧Canvas上下文立刻重用引发precision=null。移动端不再创建独立背景WebGLRenderer，只保留前景预览上下文；桌面原背景体验保留。
+异步预览球返回时检查场景身份/可见性/销毁状态，过期结果立即dispose；旧Canvas监听用独立AbortController回收。
+disposeTree覆盖所有材质Texture字段、geometry、骨架及userData里的球原始贴图；共享资源用Set去重。关闭预览不会把比赛共用源geometry/texture一起销毁。
+perf=1显示主渲染器+预览的G/T总计及preview contexts；2Hz更新。计数不是显存字节数，关闭后应等下一次刷新再比较。
+
+四、首屏实际GLB请求
+桌面浏览器用mobileAssets=1强制移动派生包进行测试，pageAssets资源记录确认：
+/assets/player-runtime.opt.glb
+/assets/player-female-runtime.opt.glb
+/assets/qb/male.opt.glb
+/assets/qb/female.opt.glb
+/assets/football/nfl_ball.glb
+/assets/accessories/soft_headgear_male.glb
+/assets/accessories/soft_headgear_female.glb
+这些头套是当前默认配方实际使用的配件；没有/ stadiums/sydney_env.glb、sydney_env.opt.glb，也没有sydney_grass_nor.jpg。
+未打开换装不额外加载预览球；打开时预览使用自己的小球实例，关闭释放，避免共用源误dispose。
+mobileAssets=1是桌面检验压缩包的调试参数，不会把桌面UA伪装成iPhone，也不等于真实移动档位/性能验收。
+
+五、静态合批
+既有主场围栏、看台色块、树/礼物装饰已经走batchStaticMeshes，不能把它们再算成新增收益。
+新增雪景球内部树冠/积雪、雪人、礼物等无独立动画子件合批，整棵旋转父组保留动画；玻璃、粒子和广告纹理不合并。
+该局部构造16个不透明Mesh，按7个共享材质预计16→7次绘制，省9次（56.25%局部降幅），不是全场降幅。移动低档隐藏该装饰时实际额外收益为0。
+修正batchStaticMeshes在带平移/缩放父组下的局部矩阵烘焙，避免对子组二次应用世界变换；新增世界边界测试。函数记录userData.staticBatch的before/after/saved供后续实测。
+
+六、自检与实测边界
+类型检查通过；67项单元测试通过；build通过。新增压缩资产部件/骨架/动画时长/世界边界检查、变换父组合批和纹理释放检查。
+浏览器实际压缩包加载通过，没有新增加载错误。桌面内置浏览器完成五轮“更衣室打开→等计数刷新→DONE→等preview contexts 0”，G/T每次194/105，preview contexts每次0；记录mobile-preview-cycles.json。不能把这当iPhone显存或OOM消失证明。
+844×390布局检查：app底390，左右摇杆底约366，仍在可视区内。地图/局内全屏按钮存在，状态文案可同步；内置浏览器先遇到拒绝、后进入球场触发过退出全屏状态，并测试退出。真实Android和iOS不同策略尚需用户真机验收。
+本轮没有真机崩溃堆栈、进程内存/温升数据或全脸近景逐项视觉验收，因此不宣称OOM根治、50–60fps稳定、绝对不裁切或视觉完全无损。
+
+七、手机真机验收步骤
+1. 部署本分支dist到HTTPS后，清理旧站点缓存/关闭旧标签；Safari/Chrome打开 ?quickplay=1&perf=1。确认请求.opt模型和无悉尼请求，记录设备、系统、浏览器、方向与画质。
+2. Android Chrome：点全屏按钮进入，再点退出/按系统返回退出；地址栏出现/折叠、横竖屏切换，底部左右杆均应留在可视区。检查document fullscreenchange后按钮同步。
+3. iPhone Safari：点全屏时验证非阻塞提示；分享→添加到主屏幕，从图标启动，横屏验证standalone和安全区。网页不能绕过系统限制，拒绝全屏后仍应完整显示。
+4. 打开更衣室，切换发型/球衣/鞋/手套，DONE退出，等待至少0.5秒调试条刷新；重复5次，每次记录G/T与preview contexts，后者应回0，G/T不应单向持续增长。首次材质上传允许一次性增加，使用同一穿搭与相同场景比较。
+5. 同时记录Safari“重复出现问题”、WebGL context lost、后台恢复及键盘弹出/收回；连续比赛10–15分钟观察温升/卡顿。出现问题请提供型号/URL参数/操作序列，不用桌面FPS代替。
+6. 检查点传标识与球员头顶仍对齐、两个实际触点无粘杆；确认玩法/规则未回退。显存计数稳定并不能证明CPU内存无泄漏，必要时用Safari远程调试分析。
+
+八、修改文件清单
+docs/MOBILE_OOM_VIEWPORT_20261208.txt
+docs/mobile-model-audit.json
+docs/mobile-preview-cycles.json
+index.html
+package-lock.json
+package.json
+public/assets/mobile-assets.json
+public/assets/motion-features.mobile.bin
+public/assets/motion-index.mobile.json
+public/assets/player-female-runtime.opt.glb
+public/assets/player-runtime.opt.glb
+public/assets/qb/female.opt.glb
+public/assets/qb/male.opt.glb
+public/assets/stadiums/sydney_env.opt.glb
+public/draco/draco_decoder.js
+public/draco/draco_decoder.wasm
+public/draco/draco_wasm_wrapper.js
+public/manifest.json
+src/app/game.ts
+src/app/match_game.ts
+src/app/viewport.ts
+src/main.ts
+src/render/actors.ts
+src/render/city_stadiums.ts
+src/render/football.ts
+src/render/gltf_loader.ts
+src/render/resources.ts
+src/render/static_batch.ts
+src/render/street.ts
+src/render/wardrobe.ts
+src/ui/fullscreen.ts
+src/ui/locker_room.ts
+src/ui/style.css
+tests/mobile_assets.test.ts
+tools/compress_mobile.ts
+tools/numeric_asset.ts
+tools/prepare_mobile.ts
+tools/prepare_runtime.ts
+
+最终类型检查、67项测试与构建均通过。产物：主JS398.58KB/gzip131.31KB，Three633.20KB/gzip163.22KB，CSS52.47KB/gzip11.08KB；新增解码器的代码增长与角色网络包81.54%下降分开计算。iPad桌面UA同样走主屏幕提示识别，移动换装阴影限制512。

@@ -25,7 +25,7 @@ import {
   Vector3,
   type Texture,
 } from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {createGLTFLoader} from './gltf_loader';
 import type { PerformancePolicy } from '../logic';
 import { buildHorizonCyclorama, type CityBackdropTheme } from './cyclorama';
 import {
@@ -553,7 +553,7 @@ export function buildCityStadium(
     envContainer.name = 'sydney_env_glb';
     root.add(envContainer);
 
-    const gltfLoader = new GLTFLoader();
+    const gltfLoader = createGLTFLoader();
     gltfLoader.load(
       '/assets/stadiums/sydney_env.glb',
       (gltf) => {

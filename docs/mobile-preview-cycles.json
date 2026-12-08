@@ -1,0 +1,12 @@
+{
+  "url": "http://localhost:5175/?quickplay=1&perf=1&mobileAssets=1&dpr=1",
+  "pipeline": "direct meshopt FILTER + texture-only dedup; one shared skin palette",
+  "cycles": [
+    "FPS 140 | DPR 1.00 | calls 682 | tri 1127384 | G/T 194/105 | preview contexts 0",
+    "FPS 140 | DPR 1.00 | calls 682 | tri 1127384 | G/T 194/105 | preview contexts 0",
+    "FPS 142 | DPR 1.00 | calls 682 | tri 1127384 | G/T 194/105 | preview contexts 0",
+    "FPS 142 | DPR 1.00 | calls 682 | tri 1127384 | G/T 194/105 | preview contexts 0",
+    "FPS 139 | DPR 1.00 | calls 682 | tri 1127384 | G/T 194/105 | preview contexts 0"
+  ],
+  "note": "Desktop IAB; counts not VRAM bytes; waited for preview contexts 2 then 0."
+}

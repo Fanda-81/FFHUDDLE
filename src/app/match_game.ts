@@ -1,3 +1,4 @@
+import {viewportWidth,viewportHeight} from './viewport';
 import {mobileDevice,loadQuality,saveQuality} from './mobile_quality';
 import {AutoMatchSeries} from '../core/auto_match_series';
 import {sampleGodotPass} from '../core/passing';
@@ -61,7 +62,7 @@ import {
   type ReplayView,
 } from '../logic';
 import { OFFENSE_SLOTS } from '../core/playbook';
-import { installAutoFullscreen, registerGameServiceWorker } from '../../pwa-client';
+import { registerGameServiceWorker } from '../../pwa-client';
 import { captureAndShareScreenshot } from '../ui/screenshot';
 import { FieldAudioBackend } from '../ui/sfx_backend';
 import { DroppedFlagsFX, EndzoneLightFX, EndzonePylons, FoamPitSplash, PassTrail, TouchdownCelebration, type EndzoneSide } from '../render/vfx';
@@ -325,6 +326,7 @@ export class MatchGame {
     ) {
       this.stadiumId = getStadiumMeta(paramStadium).locked ? 'xmas' : paramStadium;
     }
+    if(params.get('quickplay')==='1')this.stadiumId='xmas';
     this.hud = new MatchHud(container);
     this.locker = new LockerRoomOverlay(container);
     this.worldMap = new WorldMapOverlay(container, this.stadiumId, loadUiLang());
@@ -452,7 +454,7 @@ export class MatchGame {
     this.applyStadium(this.stadiumId);
 
     // PWA mobile auto-fullscreen on first trusted gesture & service worker registration
-    this.disposeFullscreen = installAutoFullscreen(container);
+    // Fullscreen is handled by explicit controls / Enter Court only.
     if (typeof location !== 'undefined' && typeof navigator !== 'undefined') {
       const base = new URL('./', location.href).href;
       void registerGameServiceWorker(base, navigator).catch(() => {});
@@ -802,13 +804,13 @@ export class MatchGame {
 
       // 2. Directional cone from QB screen position + nearest-zone fallback
       const qbActor = this.actors[this.match.quarterback];
-      let qbX = innerWidth * 0.5;
-      let qbY = innerHeight * 0.78;
+      let qbX = viewportWidth() * 0.5;
+      let qbY = viewportHeight() * 0.78;
       if (qbActor) {
         qbActor.headPosition(this.projected).project(this.camera);
         if (this.projected.z >= 0 && this.projected.z <= 1) {
-          qbX = (this.projected.x * 0.5 + 0.5) * innerWidth;
-          qbY = (-this.projected.y * 0.5 + 0.5) * innerHeight;
+          qbX = (this.projected.x * 0.5 + 0.5) * viewportWidth();
+          qbY = (-this.projected.y * 0.5 + 0.5) * viewportHeight();
         }
       }
       const tx = x - qbX;
@@ -883,7 +885,7 @@ export class MatchGame {
   async start(): Promise<void> {
     this.frame = requestAnimationFrame((t) => this.loop(t));
     try {
-      const [asset, ball] = await Promise.all([loadActorAsset((t) => this.hud.progress(t)), loadFootball()]);
+      const [asset, ball] = await Promise.all([loadActorAsset((t) => this.hud.progress(t), [...this.rosterLooks,{...this.rosterLooks[0],gender:'female',outfit:1}]), loadFootball()]);
       if (this.disposed) {
         disposeTree(asset.model);
         disposeTree(ball);
@@ -983,25 +985,25 @@ export class MatchGame {
   }
 
   private resize(): void {
-    this.portrait = innerHeight > innerWidth;
+    this.portrait = viewportHeight() > viewportWidth();
     this.capture.cancel();
     this.input?.reset();
     this.charging = undefined;
     this.accumulator = 0;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.dpr));
-    this.renderer.setSize(innerWidth, innerHeight, false);
-    this.camera.aspect = innerWidth / innerHeight;
-    this.camera.fov = innerHeight <= 520 ? 38 : 44;
+    this.renderer.setSize(viewportWidth(), viewportHeight(), false);
+    this.camera.aspect = viewportWidth() / viewportHeight();
+    this.camera.fov = viewportHeight() <= 520 ? 38 : 44;
     this.camera.updateProjectionMatrix();
-    this.hud.overlay.width = innerWidth;
-    this.hud.overlay.height = innerHeight;
+    this.hud.overlay.width = viewportWidth();
+    this.hud.overlay.height = viewportHeight();
   }
 
   private drawMarkers(): void {
     const ctx = this.ctx,
       m = this.match!;
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
-    const compact = innerHeight <= 520;
+    ctx.clearRect(0, 0, viewportWidth(), viewportHeight());
+    const compact = viewportHeight() <= 520;
     const baseR = compact ? 12.5 : 15.5;
     const pulse = 0.5 + 0.5 * Math.sin(m.totalTime * 6.5);
     const nowMs = performance.now();
@@ -1024,15 +1026,15 @@ export class MatchGame {
       if (m.phase === 'over' || m.phase === 'dead' || (!defending && (i === m.quarterback || m.passed))) continue;
       this.actors[i].headPosition(this.projected).project(this.camera);
       if (this.projected.z < 0 || this.projected.z > 1) continue;
-      marker.x = (this.projected.x * 0.5 + 0.5) * innerWidth;
-      marker.y = (-this.projected.y * 0.5 + 0.5) * innerHeight - (compact ? 10 : 14);
+      marker.x = (this.projected.x * 0.5 + 0.5) * viewportWidth();
+      marker.y = (-this.projected.y * 0.5 + 0.5) * viewportHeight() - (compact ? 10 : 14);
       marker.eligible = m.eligible(i);
       marker.openness = marker.eligible ? m.receiverOpenness(i) : 0;
       marker.visible =
         marker.x > 22 &&
-        marker.x < innerWidth - 22 &&
+        marker.x < viewportWidth() - 22 &&
         marker.y > 70 &&
-        marker.y < innerHeight - 20 &&
+        marker.y < viewportHeight() - 20 &&
         !this.input.forbidden(marker.x, marker.y);
       if (!marker.visible) continue;
 
@@ -1181,7 +1183,7 @@ export class MatchGame {
     const now=performance.now();if(!this.perfStamp)this.perfStamp=now;this.perfFrames++;
     if(now-this.perfStamp<500)return;
     let bar=document.getElementById('ff-perf');if(!bar){bar=document.createElement('output');bar.id='ff-perf';bar.style.cssText='position:fixed;left:4px;top:3px;z-index:999;pointer-events:none;background:#000b;color:#bff;padding:3px;font:10px monospace';this.hud.canvas.parentElement?.append(bar);}
-    const r=this.renderer.info;bar.textContent=`FPS ${Math.round(this.perfFrames*1000/(now-this.perfStamp))} | DPR ${this.renderer.getPixelRatio().toFixed(2)} | calls ${r.render.calls} | tri ${r.render.triangles} | G/T ${r.memory.geometries}/${r.memory.textures}`;
+    const r=this.renderer.info,preview=this.locker.getResourceStats();bar.textContent=`FPS ${Math.round(this.perfFrames*1000/(now-this.perfStamp))} | DPR ${this.renderer.getPixelRatio().toFixed(2)} | calls ${r.render.calls} | tri ${r.render.triangles} | G/T ${r.memory.geometries+preview.geometries}/${r.memory.textures+preview.textures} | preview contexts ${preview.contexts}`;
     this.perfFrames=0;this.perfStamp=now;
   }
   private loop(now: number): void {
@@ -1388,7 +1390,7 @@ export class MatchGame {
       const desiredAzimuth = m.direction(m.possession) < 0 ? 0 : Math.PI;
       const p = m.players[m.controlled];
       const focus = m.phase === 'ready' ? m.los : m.phase === 'flight' ? (m.ball.z + p.position.z) * 0.5 : p.position.z;
-      const compact = innerHeight <= 520;
+      const compact = viewportHeight() <= 520;
       const dist = compact ? 20 : 24;
       const lookAhead = compact ? 8 : 10;
 
@@ -1484,8 +1486,8 @@ export class MatchGame {
       info.dpr = this.renderer.getPixelRatio();
       info.poseUpdates = this.poseUpdates;
       info.simSteps = this.simSteps;
-      info.width = innerWidth;
-      info.height = innerHeight;
+      info.width = viewportWidth();
+      info.height = viewportHeight();
       info.secondaryActors = this.dpr > 1 ? 10 : 3;
       info.shadowBudget = this.dpr > 1 ? 3 : 1;
       info.role = 'match-' + m.possession;

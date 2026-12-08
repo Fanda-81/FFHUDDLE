@@ -9,17 +9,23 @@
     "check": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "audit:assets": "python tools/audit_assets.py",
-    "assets:prepare": "python tools/optimize_player.py && tsx tools/prepare_runtime.ts",
+    "assets:prepare": "python tools/optimize_player.py && tsx tools/prepare_runtime.ts && tsx tools/prepare_mobile.ts",
     "prebuild": "npm run assets:prepare",
-    "predev": "npm run assets:prepare"
+    "predev": "npm run assets:prepare",
+    "assets:compress-mobile": "tsx tools/compress_mobile.ts && tsx tools/prepare_mobile.ts"
   },
   "dependencies": {
     "three": "^0.180.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@types/three": "^0.180.0",
+    "meshoptimizer": "^1.3.0",
+    "sharp": "^0.35.6",
+    "tsx": "^4.20.0",
     "typescript": "^5.9.0",
-    "vite": "^7.1.0",
-    "tsx": "^4.20.0"
+    "vite": "^7.1.0"
   }
 }

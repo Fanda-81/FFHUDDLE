@@ -1,3 +1,6 @@
+import {mobileDevice} from '../app/mobile_quality';
+import {loadOriginalUniformImages} from '../render/wardrobe';
+import {viewportWidth,viewportHeight} from '../app/viewport';
 import {BALL_STYLES, getBallStyle, setBallStyle, loadFootball, setFootballStyle, subscribeBallStyle} from '../render/football';
 import type {Group} from 'three';
 import {
@@ -74,7 +77,9 @@ export class LockerRoomOverlay {
   private raf = 0;
   private lastFrame = 0;
   private visible = false;
+  private catalogueReady=false;
   private abort = new AbortController();
+  private canvasAbort=new AbortController();
 
   onChange: (slot: number, look: PlayerLook, teamOutfitChanged: boolean) => void = () => {};
   onRename: (slot: number, name: string) => void = () => {};
@@ -342,6 +347,20 @@ export class LockerRoomOverlay {
     this.root.querySelector('#locker-done')!.addEventListener('click', () => this.close(), { signal });
 
     // Drag anywhere on the lavender stage to rotate the 3D character 360°
+    this.bindCanvasInput();
+    window.addEventListener('resize', () => this.resize(), { signal });
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (this.visible && e.code === 'Escape') this.close();
+      },
+      { signal },
+    );
+  }
+
+  private bindCanvasInput():void{
+    this.canvasAbort.abort();this.canvasAbort=new AbortController();
+    const signal=this.canvasAbort.signal;
     this.canvas.addEventListener(
       'pointerdown',
       (e) => {
@@ -364,16 +383,7 @@ export class LockerRoomOverlay {
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
       this.canvas.addEventListener(ev, () => (this.dragging = false), { signal });
     }
-    window.addEventListener('resize', () => this.resize(), { signal });
-    window.addEventListener(
-      'keydown',
-      (e) => {
-        if (this.visible && e.code === 'Escape') this.close();
-      },
-      { signal },
-    );
   }
-
   setStadium(stadiumId: StadiumId): void {
     this.stadiumId = stadiumId;
     const pill = this.root.querySelector('#locker-stadium-pill');
@@ -396,6 +406,7 @@ export class LockerRoomOverlay {
   private ensureStage(): void {
     if (this.renderer || !this.asset) return;
     // Low-cost blurred stadium backdrop renderer (0.45x resolution -> smooth Gaussian DOF via CSS blur)
+    if(!mobileDevice()){
     this.bgRenderer = new WebGLRenderer({ canvas: this.bgCanvas, antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'low-power' });
     this.bgRenderer.outputColorSpace = SRGBColorSpace;
     this.bgRenderer.toneMapping = ACESFilmicToneMapping;
@@ -405,6 +416,7 @@ export class LockerRoomOverlay {
     this.bgCamera.lookAt(0, 1.9, -18);
     this.bgScene = buildLockerBackdropScene(this.stadiumId);
 
+    }else this.bgCanvas.hidden=true;
     // Foreground sharp character renderer (alpha: true so blurred stadium shows cleanly behind player!)
     this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = SRGBColorSpace;
@@ -415,7 +427,7 @@ export class LockerRoomOverlay {
     this.scene = new Scene();
     const ballScene=this.scene;
     void loadFootball().then(ball=>{
-      if(this.abort.signal.aborted){disposeTree(ball);return;}
+      if(this.abort.signal.aborted||this.scene!==ballScene||!this.visible){disposeTree(ball);return;}
       this.previewBall=ball;setFootballStyle(ball,getBallStyle());
       ball.position.set(.46,.086,.24);ball.rotation.y=.55;ballScene.add(ball);
     }).catch(error=>console.error('更衣室球模型加载失败',error));
@@ -429,7 +441,7 @@ export class LockerRoomOverlay {
     const key = new DirectionalLight(0xfff6e5, 2.15);
     key.position.set(2.4, 4.2, 3.2);
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.mapSize.set(mobileDevice()?512:1024, mobileDevice()?512:1024);
     Object.assign(key.shadow.camera, { left: -2.2, right: 2.2, top: 2.6, bottom: -1.6, near: 0.5, far: 12 });
     key.shadow.bias = -0.0005;
     this.scene.add(key);
@@ -467,8 +479,8 @@ export class LockerRoomOverlay {
 
   private resize(): void {
     if (!this.renderer || !this.camera || !this.visible) return;
-    const w = this.root.clientWidth || innerWidth;
-    const h = this.root.clientHeight || innerHeight;
+    const w = this.root.clientWidth || viewportWidth();
+    const h = this.root.clientHeight || viewportHeight();
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / Math.max(1, h);
@@ -639,6 +651,9 @@ export class LockerRoomOverlay {
 
   open(asset: ActorAsset, looks: PlayerLook[], initialSlot = 0): void {
     this.asset = asset;
+    // Fixed catalogue only; loaded once on demand, not an unbounded URL cache.
+    if(!this.catalogueReady){this.catalogueReady=true;void loadOriginalUniformImages().then(images=>{if(this.abort.signal.aborted)return;Object.assign(asset.uniformImages??={},images);if(this.visible)this.applyPreview(true);}).catch(()=>{this.catalogueReady=false;});}
+
     this.looks = looks.map((l) => ({ ...l }));
     this.selectedSlot = Math.max(0, Math.min(SLOT_TITLES.length - 1, initialSlot));
     this.yaw = 0.08;
@@ -757,6 +772,7 @@ export class LockerRoomOverlay {
     this.visible = false;
     this.root.hidden = true;
     cancelAnimationFrame(this.raf);
+    this.releaseStage();
     this.onClose();
   }
 
@@ -772,19 +788,25 @@ export class LockerRoomOverlay {
     }
   }
 
+  getResourceStats():{geometries:number;textures:number;contexts:number}{
+    return {geometries:(this.renderer?.info.memory.geometries??0)+(this.bgRenderer?.info.memory.geometries??0),textures:(this.renderer?.info.memory.textures??0)+(this.bgRenderer?.info.memory.textures??0),contexts:Number(!!this.renderer)+Number(!!this.bgRenderer)};
+  }
+  private releaseStage():void{
+    this.previewActor?.dispose();this.previewActor=undefined;this.previewGender=undefined;
+    if(this.previewBall){disposeTree(this.previewBall);this.previewBall.removeFromParent();this.previewBall=undefined;}
+    if(this.scene){disposeTree(this.scene);this.scene.clear();this.scene=undefined;}
+    this.renderer?.dispose();this.renderer?.forceContextLoss();this.renderer=undefined;
+    const next=this.canvas.cloneNode(false) as HTMLCanvasElement;this.canvas.replaceWith(next);this.canvas=next;this.bindCanvasInput();
+    if(this.bgScene){disposeTree(this.bgScene);this.bgScene.clear();this.bgScene=undefined;}
+    this.bgRenderer?.dispose();this.bgRenderer?.forceContextLoss();this.bgRenderer=undefined;
+    const bg=this.bgCanvas.cloneNode(false) as HTMLCanvasElement;this.bgCanvas.replaceWith(bg);this.bgCanvas=bg;
+  }
   dispose(): void {
     cancelAnimationFrame(this.raf);
     this.abort.abort();
     this.unsubscribeBallStyle();
-    if(this.previewBall){disposeTree(this.previewBall);this.previewBall.removeFromParent();}
-    this.previewActor?.dispose();
-    this.scene?.clear();
-    this.renderer?.dispose();
-    if (this.bgScene) {
-      disposeTree(this.bgScene);
-      this.bgScene.clear();
-    }
-    this.bgRenderer?.dispose();
+    this.releaseStage();
+    this.canvasAbort.abort();
     this.root.remove();
   }
 }

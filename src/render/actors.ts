@@ -1,3 +1,4 @@
+import {mobileDevice} from '../app/mobile_quality';
 import {atlasTexture,equipmentRow,prepareEquipmentUv} from './equipment';
 import {
   AnimationAction,
@@ -23,7 +24,7 @@ import {
   Vector3,
 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import {createGLTFLoader} from './gltf_loader';
 import type { MotionKind, MotionManifest } from '../contracts';
 import type { ReplayActor } from '../logic';
 import { angleDelta, clamp, type PlayerState } from '../core/simulation';
@@ -66,16 +67,13 @@ export interface ActorAsset {
 const digest = async (bytes: ArrayBuffer) =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (n) => n.toString(16).padStart(2, '0')).join('');
 
-export async function loadActorAsset(progress: (text: string) => void): Promise<ActorAsset> {
+export async function loadActorAsset(progress: (text: string) => void, looks?:readonly PlayerLook[]): Promise<ActorAsset> {
   progress('正在载入男女衣库球员…');
-  const [responses, femaleResp, uniformImages] = await Promise.all([
-    Promise.all(
-      ['player-runtime.glb', 'motion.json', 'motion-index.json', 'motion-features.bin'].map((name) => fetch('/assets/' + name)),
-    ),
-    fetch('/assets/player-female-runtime.glb').catch(() => null),
-    loadOriginalUniformImages(),
-    preloadSoftHeadgearAssets(),
-  ]);
+  const mobile=typeof navigator!=='undefined'&&(mobileDevice()||new URLSearchParams(location.search).get('mobileAssets')==='1');
+  const filename=mobile?'player-runtime.opt.glb':'player-runtime.glb';
+  const responses=await Promise.all([filename,'motion.json',mobile?'motion-index.mobile.json':'motion-index.json',mobile?'motion-features.mobile.bin':'motion-features.bin'].map(name=>fetch('/assets/'+name)));
+  const uniformImages=await loadOriginalUniformImages(looks);
+  if(!looks||looks.some(l=>l.headgear>0))await preloadSoftHeadgearAssets();
   if (responses.some((r) => !r.ok)) throw new Error('缺少运行资产，请运行 npm run assets:prepare');
   const [source, manifestBytes, indexBytes, features] = await Promise.all(responses.map((r) => r.arrayBuffer()));
   const index: MotionIndex = JSON.parse(new TextDecoder().decode(indexBytes)),
@@ -89,21 +87,18 @@ export async function loadActorAsset(progress: (text: string) => void): Promise<
   )
     throw new Error('资产与离线索引不一致，请重新运行 npm run assets:prepare');
   const database = createDatabase(index, features);
-  const loader = new GLTFLoader();
-  const [gltf, femaleGltf] = await Promise.all([
-    loader.parseAsync(source, '/assets/'),
-    femaleResp && femaleResp.ok
-      ? femaleResp.arrayBuffer().then((buf) => loader.parseAsync(buf, '/assets/')).catch(() => undefined)
-      : Promise.resolve(undefined),
-  ]);
+  const loader = createGLTFLoader();
+  const gltf=await loader.parseAsync(source,'/assets/');
+  // Decode sequentially to avoid retaining two large GLB buffers at peak.
+  const femaleGltf=(!looks||looks.some(l=>l.gender==='female'))?await loader.loadAsync('/assets/'+(mobile?'player-female-runtime.opt.glb':'player-female-runtime.glb')):undefined;
   for (const spec of manifest.clips)
     if (!gltf.animations.some((c) => c.name === spec.name && Math.abs(c.duration - spec.length) < 0.002))
       throw new Error('片段与清单不一致 ' + spec.name);
   const [qbMale,qbFemale,qbManifest]=await Promise.all([
-    loader.loadAsync('/assets/qb/male.glb'),loader.loadAsync('/assets/qb/female.glb'),
+    loader.loadAsync('/assets/qb/'+(mobile?'male.opt.glb':'male.glb')),femaleGltf?loader.loadAsync('/assets/qb/'+(mobile?'female.opt.glb':'female.glb')):Promise.resolve(undefined),
     fetch('/assets/qb/motion.json').then(r=>{if(!r.ok)throw new Error('Missing QB manifest');return r.json();})
   ]);
-  gltf.animations.push(...qbMale.animations);femaleGltf?.animations.push(...qbFemale.animations);
+  gltf.animations.push(...qbMale.animations);femaleGltf?.animations.push(...(qbFemale?.animations??[]));
   manifest.clips.push(...qbManifest.clips);
   return {
     model: gltf.scene,

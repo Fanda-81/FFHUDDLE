@@ -1,0 +1,17 @@
+import{deduplicateSkeletons}from'../src/render/resources.ts';
+import{disposeTree}from'../src/render/resources.ts';
+import{test}from'node:test';import assert from'node:assert/strict';import{readFileSync}from'node:fs';import{Box3,Mesh,SkinnedMesh,Vector3,Group,BoxGeometry,MeshBasicMaterial,Texture}from'three';import{loadNumericAsset}from'../tools/numeric_asset.ts';import{batchStaticMeshes}from'../src/render/static_batch.ts';
+test('mobile compressed actors retain named parts, skeletons and clip timelines within quantization tolerance',async()=>{
+ for(const name of ['player-runtime','player-female-runtime']){const original=await loadNumericAsset(new URL('../public/assets/'+name+'.glb',import.meta.url)),mobile=await loadNumericAsset(new URL('../public/assets/'+name+'.opt.glb',import.meta.url));
+ const parts=(root:Group)=>{const names:string[]=[];root.traverse(n=>{if(n instanceof Mesh)names.push(n.name);});return names.sort();};assert.deepEqual(parts(mobile.scene),parts(original.scene));assert.equal(deduplicateSkeletons(mobile.scene).size,1,'mobile must retain one equivalent skeleton palette');
+ for(const name of ['WD_Gloves','WD_ShoeL']){const a=original.scene.getObjectByName(name) as Mesh,b=mobile.scene.getObjectByName(name) as Mesh;for(const key of ['position','skinWeight','skinIndex','uv']){const x=a.geometry.getAttribute(key),y=b.geometry.getAttribute(key);assert.equal(x.count,y.count);for(let i=0;i<x.count;i++)for(let c=0;c<x.itemSize;c++)assert.equal(x.getComponent(i,c),y.getComponent(i,c),name+key);}}
+
+ const a=new Box3().setFromObject(original.scene),b=new Box3().setFromObject(mobile.scene);assert.ok(a.min.distanceTo(b.min)<.015&&a.max.distanceTo(b.max)<.015);
+ for(const clip of original.animations){const c=mobile.animations.find(v=>v.name===clip.name);assert.ok(c,clip.name);assert.ok(Math.abs(c.duration-clip.duration)<.002);}
+ mobile.scene.traverse(n=>{if(n instanceof SkinnedMesh){assert.ok(n.skeleton.bones.length>=100);assert.ok(n.geometry.getAttribute('skinWeight'));}});
+ }
+ const index=JSON.parse(readFileSync(new URL('../public/assets/motion-index.mobile.json',import.meta.url),'utf8'));assert.equal(index.sourceBytes,readFileSync(new URL('../public/assets/player-runtime.opt.glb',import.meta.url)).length);
+});
+test('static batch under translated/scaled moving parent preserves world bounds',()=>{const parent=new Group(),root=new Group(),material=new MeshBasicMaterial();parent.position.set(8,2,-4);parent.scale.set(2,1,3);root.position.set(-3,4,2);parent.add(root);for(let i=0;i<8;i++){const m=new Mesh(new BoxGeometry(),material);m.position.set(i,0,0);root.add(m);}const a=new Box3().setFromObject(parent);batchStaticMeshes(root);const b=new Box3().setFromObject(parent);assert.ok(a.min.distanceTo(b.min)<1e-5&&a.max.distanceTo(b.max)<1e-5);assert.equal(root.userData.staticBatch.saved,7);assert.ok(new Vector3().copy(b.max).length()>0);});
+
+test('dispose releases shared maps once and includes inactive original texture stored on ball userData',()=>{const root=new Group(),geometry=new BoxGeometry(),texture=new Texture(),inactive=new Texture(),material=new MeshBasicMaterial({map:texture});let maps=0,hidden=0,geometries=0;texture.addEventListener('dispose',()=>maps++);inactive.addEventListener('dispose',()=>hidden++);geometry.addEventListener('dispose',()=>geometries++);root.userData.originalMap=inactive;root.add(new Mesh(geometry,material),new Mesh(geometry,material));disposeTree(root);assert.equal(maps,1);assert.equal(hidden,1);assert.equal(geometries,1);});

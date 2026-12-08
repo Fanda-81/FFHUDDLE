@@ -1,0 +1,466 @@
+[
+  {
+    "file": "public/assets/player-runtime.glb",
+    "bytes": 27654940,
+    "images": [
+      {
+        "name": "wardrobe_SkinProxy_D",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 557189
+      },
+      {
+        "name": "wardrobe_T_Eye_01_D",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 181809
+      },
+      {
+        "name": "wardrobe_T_Eye_01_R",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 9753
+      },
+      {
+        "name": "wardrobe_T_Eye_01_N",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 6516
+      },
+      {
+        "name": "wardrobe_T_Eye_01_R2",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 9753
+      },
+      {
+        "name": "wardrobe_T_Eye_01_N2",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 6516
+      },
+      {
+        "name": "wardrobe_male player character_PREP_Mat_Gloves_diffuse",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 1750000
+      },
+      {
+        "name": "wardrobe_male player character_PREP_Mat_Gloves",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 176596
+      },
+      {
+        "name": "wardrobe_male player character_PREP_Mat_Gloves_normal",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 24955
+      },
+      {
+        "name": "wardrobe_male player character_PREP_Mat_Head_diffuse",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 1395734
+      },
+      {
+        "name": "wardrobe_male player character_PREP_Mat_Head_R",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 610126
+      },
+      {
+        "name": "wardrobe_male player character_PREP_Mat_Head_normal",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 61166
+      },
+      {
+        "name": "wardrobe_Fabric_N",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 690048
+      },
+      {
+        "name": "wardrobe_left shoe_PREP_Mat_Cleats_diffuse",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 1553334
+      },
+      {
+        "name": "wardrobe_left shoe_PREP_Mat_Cleats",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 265060
+      },
+      {
+        "name": "wardrobe_left shoe_PREP_Mat_Cleats_normal",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 96699
+      },
+      {
+        "name": "wardrobe_Right shoe_PREP_Mat_Cleats_diffuse",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 1545289
+      },
+      {
+        "name": "wardrobe_Right shoe_PREP_Mat_Cleats",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 264365
+      },
+      {
+        "name": "wardrobe_Right shoe_PREP_Mat_Cleats_normal",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 97301
+      },
+      {
+        "name": "wardrobe_T_Jersey_01_front_NoNumber",
+        "width": 204,
+        "height": 440,
+        "encodedBytes": 71258
+      },
+      {
+        "name": "wardrobe_Fabric_N2",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 690048
+      },
+      {
+        "name": "wardrobe_T_Jersey_01_back_NoNumber",
+        "width": 184,
+        "height": 400,
+        "encodedBytes": 54152
+      },
+      {
+        "name": "wardrobe_Fabric_N3",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 690048
+      },
+      {
+        "name": "wardrobe_Fabric_N4",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 690048
+      }
+    ],
+    "encodedImageBytes": 11497763,
+    "decodedRGBA8WithMipEstimate": 325230762.6666666,
+    "meshes": 23,
+    "skins": 1,
+    "animations": 29
+  },
+  {
+    "file": "public/assets/player-runtime.opt.glb",
+    "bytes": 4855004,
+    "images": [
+      {
+        "name": "wardrobe_SkinProxy_D",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 3768
+      },
+      {
+        "name": "wardrobe_T_Eye_01_D",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 52130
+      },
+      {
+        "name": "wardrobe_T_Eye_01_R",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 3252
+      },
+      {
+        "name": "wardrobe_T_Eye_01_N",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 1944
+      },
+      {
+        "name": "wardrobe_male player character_PREP_Mat_Gloves_diffuse",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 76940
+      },
+      {
+        "name": "wardrobe_male player character_PREP_Mat_Gloves",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 53646
+      },
+      {
+        "name": "wardrobe_male player character_PREP_Mat_Gloves_normal",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 1968
+      },
+      {
+        "name": "wardrobe_male player character_PREP_Mat_Head_diffuse",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 53704
+      },
+      {
+        "name": "wardrobe_male player character_PREP_Mat_Head_R",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 56828
+      },
+      {
+        "name": "wardrobe_male player character_PREP_Mat_Head_normal",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 3028
+      },
+      {
+        "name": "wardrobe_Fabric_N",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 20732
+      },
+      {
+        "name": "wardrobe_left shoe_PREP_Mat_Cleats_diffuse",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 127580
+      },
+      {
+        "name": "wardrobe_left shoe_PREP_Mat_Cleats",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 82198
+      },
+      {
+        "name": "wardrobe_left shoe_PREP_Mat_Cleats_normal",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 2326
+      },
+      {
+        "name": "wardrobe_Right shoe_PREP_Mat_Cleats_diffuse",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 126196
+      },
+      {
+        "name": "wardrobe_Right shoe_PREP_Mat_Cleats",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 81464
+      },
+      {
+        "name": "wardrobe_Right shoe_PREP_Mat_Cleats_normal",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 2310
+      },
+      {
+        "name": "wardrobe_T_Jersey_01_front_NoNumber",
+        "width": 204,
+        "height": 440,
+        "encodedBytes": 11040
+      },
+      {
+        "name": "wardrobe_T_Jersey_01_back_NoNumber",
+        "width": 184,
+        "height": 400,
+        "encodedBytes": 5276
+      }
+    ],
+    "encodedImageBytes": 766330,
+    "decodedRGBA8WithMipEstimate": 95942144.0,
+    "meshes": 23,
+    "skins": 1,
+    "animations": 29
+  },
+  {
+    "file": "public/assets/player-female-runtime.glb",
+    "bytes": 26817384,
+    "images": [
+      {
+        "name": "wardrobe_SkinProxy_D",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 700711
+      },
+      {
+        "name": "wardrobe_T_Eye_01_D",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 51000
+      },
+      {
+        "name": "wardrobe_T_Eye_01_R",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 9544
+      },
+      {
+        "name": "wardrobe_T_Eye_01_N",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 6516
+      },
+      {
+        "name": "wardrobe_T_Female_Gloves_D",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 1959820
+      },
+      {
+        "name": "wardrobe_T_Female_Face_D",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 692032
+      },
+      {
+        "name": "wardrobe_T_Female_Face_ContourAO",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 422344
+      },
+      {
+        "name": "wardrobe_Fabric_N",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 690048
+      },
+      {
+        "name": "wardrobe_T_Female_left_shoe_PREP_D",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 1312932
+      },
+      {
+        "name": "wardrobe_T_Female_Right_shoe_PREP_D",
+        "width": 2048,
+        "height": 2048,
+        "encodedBytes": 1320800
+      },
+      {
+        "name": "wardrobe_jersey_front",
+        "width": 256,
+        "height": 324,
+        "encodedBytes": 54326
+      },
+      {
+        "name": "wardrobe_Fabric_N2",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 690048
+      },
+      {
+        "name": "wardrobe_jersey_back",
+        "width": 260,
+        "height": 320,
+        "encodedBytes": 47266
+      },
+      {
+        "name": "wardrobe_Fabric_N3",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 690048
+      },
+      {
+        "name": "wardrobe_Fabric_N4",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 690048
+      }
+    ],
+    "encodedImageBytes": 9337483,
+    "decodedRGBA8WithMipEstimate": 157473450.66666666,
+    "meshes": 24,
+    "skins": 1,
+    "animations": 30
+  },
+  {
+    "file": "public/assets/player-female-runtime.opt.glb",
+    "bytes": 5199196,
+    "images": [
+      {
+        "name": "wardrobe_SkinProxy_D",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 7904
+      },
+      {
+        "name": "wardrobe_T_Eye_01_D",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 23904
+      },
+      {
+        "name": "wardrobe_T_Eye_01_R",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 3078
+      },
+      {
+        "name": "wardrobe_T_Eye_01_N",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 1944
+      },
+      {
+        "name": "wardrobe_T_Female_Gloves_D",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 111076
+      },
+      {
+        "name": "wardrobe_T_Female_Face_D",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 38110
+      },
+      {
+        "name": "wardrobe_T_Female_Face_ContourAO",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 35756
+      },
+      {
+        "name": "wardrobe_Fabric_N",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 20732
+      },
+      {
+        "name": "wardrobe_T_Female_left_shoe_PREP_D",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 108220
+      },
+      {
+        "name": "wardrobe_T_Female_Right_shoe_PREP_D",
+        "width": 1024,
+        "height": 1024,
+        "encodedBytes": 109318
+      },
+      {
+        "name": "wardrobe_jersey_front",
+        "width": 256,
+        "height": 324,
+        "encodedBytes": 6990
+      },
+      {
+        "name": "wardrobe_jersey_back",
+        "width": 260,
+        "height": 320,
+        "encodedBytes": 5870
+      }
+    ],
+    "encodedImageBytes": 472902,
+    "decodedRGBA8WithMipEstimate": 56810154.666666664,
+    "meshes": 24,
+    "skins": 1,
+    "animations": 30
+  }
+]

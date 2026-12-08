@@ -14,7 +14,7 @@ import {
   type Material,
   type Texture,
 } from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {createGLTFLoader} from './gltf_loader';
 
 export type PlayerGender = 'male' | 'female';
 export type TopStyle = 'short_sleeve' | 'vest';
@@ -481,7 +481,12 @@ export interface OriginalUniformImages {
   teamBBack?: HTMLImageElement;
 }
 
-function loadImg(url: string): Promise<HTMLImageElement | undefined> {
+const imageRequests=new Map<string,Promise<HTMLImageElement|undefined>>();
+function loadImg(url:string):Promise<HTMLImageElement|undefined>{
+ const hit=imageRequests.get(url);if(hit)return hit;
+ const request=loadImgUncached(url);imageRequests.set(url,request);if(imageRequests.size>32)imageRequests.delete(imageRequests.keys().next().value!);return request;
+}
+function loadImgUncached(url: string): Promise<HTMLImageElement | undefined> {
   if (typeof Image === 'undefined') return Promise.resolve(undefined);
   return new Promise((resolve) => {
     const img = new Image();
@@ -492,19 +497,22 @@ function loadImg(url: string): Promise<HTMLImageElement | undefined> {
   });
 }
 
-export async function loadOriginalUniformImages(): Promise<OriginalUniformImages> {
-  const faceEntries = [...MALE_ROSTER_FACES, ...FEMALE_ROSTER_FACES].filter((f) => f.textureUrl);
+export async function loadOriginalUniformImages(looks?:readonly PlayerLook[]): Promise<OriginalUniformImages> {
+  const selectedFaces=looks?.map(l=>rosterFacesForGender(l.gender)[l.face]?.id);
+  const faceEntries = [...MALE_ROSTER_FACES, ...FEMALE_ROSTER_FACES].filter((f) => f.textureUrl&&(!selectedFaces||selectedFaces.includes(f.id)));
+  const kinds=looks?.map(l=>OUTFIT_PRESETS[l.outfit]?.kind);
+  const image=(kind:string,url:string)=>!kinds||kinds.includes(kind as typeof OUTFIT_PRESETS[number]['kind'])?loadImg(url):Promise.resolve(undefined);
   const [flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet, equipmentShoes, equipmentGloves, referenceUniforms, ...loadedFaces] = await Promise.all([
-    loadImg('/assets/uniforms/flames_front.png'),
-    loadImg('/assets/uniforms/flames_back.png'),
-    loadImg('/assets/uniforms/lug_front.png'),
-    loadImg('/assets/uniforms/lug_back.png'),
-    loadImg('/assets/uniforms/team_a_front.png'),
-    loadImg('/assets/uniforms/team_a_back.png'),
-    loadImg('/assets/uniforms/team_b_front.png'),
-    loadImg('/assets/uniforms/team_b_back.png'),
-    loadImg('/assets/uniforms/nova/clean-sheet.png'),
-    loadImg('/assets/equipment/shoes.png'),loadImg('/assets/equipment/gloves.png'),loadImg('/assets/equipment/uniforms.png'),
+    image('original_flames','/assets/uniforms/flames_front.png'),
+    image('original_flames','/assets/uniforms/flames_back.png'),
+    image('original_lug','/assets/uniforms/lug_front.png'),
+    image('original_lug','/assets/uniforms/lug_back.png'),
+    image('team_kit_a','/assets/uniforms/team_a_front.png'),
+    image('team_kit_a','/assets/uniforms/team_a_back.png'),
+    image('team_kit_b','/assets/uniforms/team_b_front.png'),
+    image('team_kit_b','/assets/uniforms/team_b_back.png'),
+    image('nova','/assets/uniforms/nova/clean-sheet.png'),
+    loadImg('/assets/equipment/shoes.png'),loadImg('/assets/equipment/gloves.png'),(!kinds||kinds.some(k=>k==='ref_green'||k==='ref_wolves')?loadImg('/assets/equipment/uniforms.png'):Promise.resolve(undefined)),
     ...faceEntries.map((f) => loadImg(f.textureUrl!)),
   ]);
   const rosterFaces: Record<string, HTMLImageElement> = {};
@@ -983,7 +991,7 @@ let headgearPreloadPromise: Promise<void> | null = null;
  */
 export function preloadSoftHeadgearAssets(): Promise<void> {
   if (headgearPreloadPromise) return headgearPreloadPromise;
-  const loader = new GLTFLoader();
+  const loader = createGLTFLoader();
   const entries: readonly [PlayerGender, string][] = [
     ['male', '/assets/accessories/soft_headgear_male.glb'],
     ['female', '/assets/accessories/soft_headgear_female.glb'],

@@ -1,0 +1,47 @@
+{
+  "tool": "gltf-transform 4.5.1, direct EXT_meshopt_compression FILTER without geometry quantize or skin splitting",
+  "textureMaxSize": 1024,
+  "note": "Position/UV/weights/bindings preserved; normal/animation filters and WebP/resizing lossy. Originals unchanged.",
+  "files": [
+    {
+      "source": "public/assets/player-runtime.glb",
+      "output": "public/assets/player-runtime.opt.glb",
+      "sourceBytes": 27654940,
+      "bytes": 4855004,
+      "sourceSha256": "3c3afe247868151d47ca8bdc2b2faaad6e5ae7a385b0ee08a49034c18d586b11",
+      "sha256": "771f2f6f51931db9e6af6b1a39408e6167010e593a0500abba9fd83e6f4a7848"
+    },
+    {
+      "source": "public/assets/player-female-runtime.glb",
+      "output": "public/assets/player-female-runtime.opt.glb",
+      "sourceBytes": 26817384,
+      "bytes": 5199196,
+      "sourceSha256": "84cdc5294c80bebfd21dcf2ee18dbafbf61aaadfd8fe0ef4845f64a89658ac95",
+      "sha256": "dd881d93db19a8dec56d363ca0cc96f4ec208e9bddceacf76602701238252bbd"
+    },
+    {
+      "source": "public/assets/qb/male.glb",
+      "output": "public/assets/qb/male.opt.glb",
+      "sourceBytes": 2212256,
+      "bytes": 531548,
+      "sourceSha256": "712cf8e7fb2e0c3928f7c4575d66a241cf305636ae2f9625ca07a37f9ea47a07",
+      "sha256": "cb44ea719fcc37e6368b6641817c899ec5cba8ad09d84d1dac82714241389695"
+    },
+    {
+      "source": "public/assets/qb/female.glb",
+      "output": "public/assets/qb/female.opt.glb",
+      "sourceBytes": 2174244,
+      "bytes": 564608,
+      "sourceSha256": "321659e3548ad2f819b13f0b11da3cd118f0e0dc2c7096c3aba70ccc6c3ed3bb",
+      "sha256": "0ea44562a707a827b253d1611b14b919df47141ae5a560bbc1ad5391ad2c2920"
+    },
+    {
+      "source": "public/assets/stadiums/sydney_env.glb",
+      "output": "public/assets/stadiums/sydney_env.opt.glb",
+      "sourceBytes": 3254124,
+      "bytes": 1170456,
+      "sourceSha256": "3e52dc76f07bfd3a728b135a6dddfeb983e856060e80f0e58b3201de5d724610",
+      "sha256": "7fa9b1cdc5c43d98a0cc9b164f8fcd8c425c481928c39156bf987cce96aba81e"
+    }
+  ]
+}

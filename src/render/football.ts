@@ -1,5 +1,5 @@
 import {Box3,CanvasTexture,Group,Mesh,MeshStandardMaterial,SRGBColorSpace,TextureLoader,Vector3} from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {createGLTFLoader} from './gltf_loader';
 /** Ball API: loadFootball(style?) -> 28.5cm, long +Z Group.
  * setFootballStyle(group,id) changes one view; setBallStyle(id) notifies match/locker.
  * Example: scene.add(await loadFootball('neon-lime')). No gender/animation dependencies.
@@ -60,7 +60,7 @@ export function setFootballStyle(root:Group,id:BallStyleId):void{
 export async function loadFootball(style:BallStyleId=getBallStyle()):Promise<Group>{
  const l=new TextureLoader();
  const [gltf,color,normal,roughness]=await Promise.all([
- new GLTFLoader().loadAsync('/assets/football/nfl_ball.glb'),
+ createGLTFLoader().loadAsync('/assets/football/nfl_ball.glb'),
  l.loadAsync('/assets/football/basecolor.png'),l.loadAsync('/assets/football/normal.png'),l.loadAsync('/assets/football/roughness.png')]);
  color.colorSpace=SRGBColorSpace;
  for(const t of [color,normal,roughness]){t.flipY=false;t.anisotropy=4;}

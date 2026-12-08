@@ -1,3 +1,4 @@
+import {viewportWidth,viewportHeight} from './viewport';
 import { ACESFilmicToneMapping,AmbientLight,Color,DirectionalLight,Fog,HemisphereLight,PerspectiveCamera,Scene,SRGBColorSpace,Vector3,WebGLRenderer } from 'three';
 import type { ClipSpec,MotionKind,PlayerIntent } from '../contracts';
 import { InputController } from '../controllers/input';
@@ -58,7 +59,7 @@ export class Game {
   }
   private applyFocus():void{for(let i=0;i<this.actors.length;i++)this.actors[i].setFocus(this.role==='rusher'&&i===(this.count===2?1:5));}
   private applyShadows():void{for(let i=0;i<this.actors.length;i++)this.actors[i].setShadows(this.pixelRatio>1?(i<3||i===5):i===0);}
-  private resize():void{const width=window.innerWidth,height=window.innerHeight;this.frameInfo.width=width;this.frameInfo.height=height;this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.pixelRatio));this.renderer.setSize(width,height,false);this.camera.aspect=width/height;this.camera.updateProjectionMatrix();}
+  private resize():void{const width=viewportWidth(),height=viewportHeight();this.frameInfo.width=width;this.frameInfo.height=height;this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.pixelRatio));this.renderer.setSize(width,height,false);this.camera.aspect=width/height;this.camera.updateProjectionMatrix();}
   private loop(now:number):void{
     if(this.disposed)return;this.frame=requestAnimationFrame(t=>this.loop(t));const cpuStart=performance.now(),rawDt=this.last?Math.max(0,(now-this.last)/1000):0,dt=Math.min(rawDt,.1);this.last=now;
     let simSteps=0,poses=0;
