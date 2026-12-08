@@ -471,7 +471,7 @@ export class MatchGame {
 
     // PWA mobile auto-fullscreen on first trusted gesture & service worker registration
     // Fullscreen is handled by explicit controls / Enter Court only.
-    if (typeof location !== 'undefined' && typeof navigator !== 'undefined') {
+    if (!import.meta.env.DEV && typeof location !== 'undefined' && typeof navigator !== 'undefined') {
       const base = new URL('./', location.href).href;
       void registerGameServiceWorker(base, navigator).catch(() => {});
     }

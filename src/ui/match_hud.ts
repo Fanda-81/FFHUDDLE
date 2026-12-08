@@ -411,7 +411,7 @@ export class MatchHud {
       img.alt='成都 NOVA 队徽';img.style.cssText='width:26px;height:26px;object-fit:contain;';
       const name=document.createElement('span');name.textContent='成都 NOVA';
       el.style.cssText='display:flex;align-items:center;gap:5px;font-style:normal;';el.append(img,name);
-    }else{el.textContent='YOU';el.style.cssText='';}
+    }else{const team=OUTFIT_PRESETS.find(p=>p.id===outfitId);el.textContent=team?.kind==='community'?team.name:'YOU';el.style.cssText='';}
   }
 
   setStadium(stadiumId: StadiumId): void {

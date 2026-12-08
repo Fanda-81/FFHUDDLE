@@ -241,9 +241,9 @@ export const OUTFIT_PRESETS: readonly OutfitPreset[] = [
   },
   {id:'green_zebra',name:'绿黑斑纹',kind:'ref_green',jerseyBg:'#080b08',jerseyStripe:'#a2ff00',numFill:'#080b08',numStroke:'#a2ff00',pants:'#080b08',sleeves:'#9be900',socks:'#101510',accent:'#a2ff00'},
   {id:'vienna_wolves',name:'VIENNA WOLVES',kind:'ref_wolves',jerseyBg:'#131013',jerseyStripe:'#e72b24',numFill:'#ffffff',numStroke:'#111111',pants:'#151013',sleeves:'#161216',socks:'#131013',accent:'#e82626'},
-  {id:'shanghai_need',name:'上海 NEED · 绿',kind:'community',textureId:'shanghai_need',jerseyBg:'#017000',jerseyStripe:'#ed80b8',numFill:'#ffffff',numStroke:'#e781b0',pants:'#017000',sleeves:'#017000',socks:'#ffffff',accent:'#017000'},
+  {id:'shanghai_need',name:'上海NEED！',kind:'community',textureId:'shanghai_need',jerseyBg:'#017000',jerseyStripe:'#ed80b8',numFill:'#ffffff',numStroke:'#e781b0',pants:'#017000',sleeves:'#017000',socks:'#ffffff',accent:'#017000'},
   {id:'xuzhou_lightning',name:'徐州闪电',kind:'community',textureId:'xuzhou_lightning',jerseyBg:'#03adcb',jerseyStripe:'#f4e5bc',numFill:'#fffdf3',numStroke:'#e0c879',pants:'#ffffff',sleeves:'#03adcb',socks:'#ffffff',accent:'#03adcb'},
-  {id:'mania_yellow',name:'MANIA · 黄',kind:'community',textureId:'mania_yellow',jerseyBg:'#ffaa08',jerseyStripe:'#11131c',numFill:'#10111a',numStroke:'#ffffff',pants:'#13141c',sleeves:'#11131c',socks:'#13141c',accent:'#ffac0a'},
+  {id:'mania_yellow',name:'广东MANIA',kind:'community',textureId:'mania_yellow',jerseyBg:'#ffaa08',jerseyStripe:'#11131c',numFill:'#10111a',numStroke:'#ffffff',pants:'#13141c',sleeves:'#11131c',socks:'#13141c',accent:'#ffac0a'},
 
 ];
 

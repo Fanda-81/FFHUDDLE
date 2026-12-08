@@ -1,0 +1,24 @@
+FF-HUDDLE 部署修复说明 / 2026-12-08
+
+为什么只显示 offline
+之前npm run build没有启用pwa.config.mjs，public/sw.js模板被原样复制到dist，VERSION仍为__PWA_VERSION__且PRECACHE为空。入口网络请求失败时既没有缓存index.html，也无法启动游戏，于是显示纯文字503兜底页。截图能证明进入了该兜底分支，但不能仅凭截图判断线上网络/目录是否也有问题。
+
+已修复
+1. npm run build现在使用正式PWA构建，并强制运行pwa-check.mjs。产物包含真实版本号、index.html和全部JS/CSS入口缓存（7项），校验发现占位符或缺文件会失败。
+2. 完整缓存成功后激活新版Worker，无需旧的空白页先进入游戏才能更新；不强制刷新正在运行的比赛。
+3. 网络入口失败时依次尝试已缓存入口、规范index.html请求，再显示可操作的恢复页面，代替无按钮的纯文字offline页。
+4. public/recover.html可注销本游戏同一scope的旧Worker并清理ffhuddle前缀缓存，不删除localStorage，不清球员号码/换装存档。开发模式不再注册模板Worker。
+5. 更衣室队名改成上海NEED！与广东MANIA；三套新参考队服的队名在顶部主队比分栏显示。自动比赛对手名沿用预设名称。
+
+如何部署
+- 解压新包，将包内index.html、assets/、draco/、sw.js、manifest.json、图标、recover.html和其余文件全部上传到站点根目录。
+- 不要只上传index.html，不要让服务器将assets目录请求重写为index.html。
+- 当前游戏资源使用/assets等根路径。本包用于域名根目录部署；若要部署在/某个子目录/下，需额外调整全部资源基路径，不应直接套用本包。
+- 请通过HTTP/HTTPS站点访问；双击本地index.html的file://方式不能正常加载浏览器模块与资源。
+- 覆盖上传后，建议清理CDN中的index.html和sw.js旧缓存。sw.js应使用Cache-Control: no-cache, no-store, must-revalidate；index.html使用no-cache。包内_headers可供支持该格式的平台读取，其他平台需在控制台设置响应头。
+- 如果浏览器仍显示旧offline页，打开【你的游戏域名/recover.html】，点击【清理旧缓存并进入游戏】一次。若恢复页本身也打不开，请先检查上传目录、域名映射和网络。
+
+验证
+npm run check通过，89项单元测试通过，npm run build通过；新增PWA自检验证在线导航、缓存入口离线回退、无缓存可操作恢复页和旧Worker激活。
+使用正式dist产物本地预览，而非开发源码：成功进入球场，切换队服后比分栏显示上海NEED！/广东MANIA；刷新后球场与所选队服仍正常。点击recover.html恢复按钮后成功回到入口。浏览器错误日志为空。
+不能把本地预览通过等同于用户线上域名已经部署成功，本轮未自动操作云端部署。
