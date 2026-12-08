@@ -1,0 +1,58 @@
+{
+  "inputs": [
+    {
+      "file": "37023879afff6d3d87dd91b651d8159f.jpg",
+      "sha256": "309d598c26f3b6f8cf550ae10f91118ed7fc8ea3f37bd5b098f9567d1e1135ae",
+      "width": 1225,
+      "height": 778
+    },
+    {
+      "file": "b822493c712a973c2ad7d0f8b565ba68.jpg",
+      "sha256": "ed8f1f5a72c93c6ca101725c8df03ba966098fd81d8958929a1264cd2ed7fd67",
+      "width": 1440,
+      "height": 2160
+    },
+    {
+      "file": "39d8919840a62aba441d3c317f490986.jpg",
+      "sha256": "5db70c5de5e3a364b509e77bfb18dcd3cb6b71a6c1790292ac601394a33485b1",
+      "width": 1440,
+      "height": 2160
+    },
+    {
+      "file": "8b39bb20522bfe13e506b982ddf6766a.jpg",
+      "sha256": "404a6dc32f0fb248fab38ee9373821df815a445fdb2584446b7394225453b0d5",
+      "width": 1206,
+      "height": 2622
+    },
+    {
+      "file": "24a0f1d5bd73547e108f226061ff2f67.jpg",
+      "sha256": "4fb020d18e0a9248b07d8729dba29c4b4f69fc17e51be657a1c54eecc10cce09",
+      "width": 1206,
+      "height": 2622
+    }
+  ],
+  "method": "Built-in imagegen cleaned orthographic front/back extraction; Sharp WebP resize to 1024x512",
+  "personalNamesRemoved": true,
+  "bakedNumbersRemoved": true,
+  "visualReview": "Browser reviewed male/female front, back and animated poses, editable 7 to 8 and two-digit 52; no claim of pixel-exact reconstruction or user art approval",
+  "kits": [
+    {
+      "id": "shanghai_need",
+      "generation": "exec-f8adf082-4929-40f1-99ce-76164ef19411.png",
+      "front": "left half",
+      "back": "right half"
+    },
+    {
+      "id": "xuzhou_lightning",
+      "generation": "exec-a0ee3027-9d85-4a84-9dbb-7550e8afc70d.png",
+      "front": "left half",
+      "back": "right half"
+    },
+    {
+      "id": "mania_yellow",
+      "generation": "exec-1ddf8b35-2ece-41ca-88b9-aad38f4348ee.png",
+      "front": "left half",
+      "back": "right half"
+    }
+  ]
+}

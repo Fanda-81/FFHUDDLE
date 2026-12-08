@@ -186,8 +186,9 @@ export interface OutfitPreset {
   id: string;
   name: string;
   /** 'original_flames' and 'original_lug' preserve the two model original uniform artworks; 'team_kit_a/b' reserve two new team uniform texture kits! */
-  kind: 'original_flames' | 'original_lug' | 'team_kit_a' | 'team_kit_b' | 'nova' | 'ref_green' | 'ref_wolves' | 'custom';
+  kind: 'original_flames' | 'original_lug' | 'team_kit_a' | 'team_kit_b' | 'nova' | 'ref_green' | 'ref_wolves' | 'community' | 'custom';
 
+  textureId?:'shanghai_need'|'xuzhou_lightning'|'mania_yellow';
   jerseyBg: string;
   jerseyStripe: string;
   numFill: string;
@@ -240,6 +241,10 @@ export const OUTFIT_PRESETS: readonly OutfitPreset[] = [
   },
   {id:'green_zebra',name:'绿黑斑纹',kind:'ref_green',jerseyBg:'#080b08',jerseyStripe:'#a2ff00',numFill:'#080b08',numStroke:'#a2ff00',pants:'#080b08',sleeves:'#9be900',socks:'#101510',accent:'#a2ff00'},
   {id:'vienna_wolves',name:'VIENNA WOLVES',kind:'ref_wolves',jerseyBg:'#131013',jerseyStripe:'#e72b24',numFill:'#ffffff',numStroke:'#111111',pants:'#151013',sleeves:'#161216',socks:'#131013',accent:'#e82626'},
+  {id:'shanghai_need',name:'上海 NEED · 绿',kind:'community',textureId:'shanghai_need',jerseyBg:'#017000',jerseyStripe:'#ed80b8',numFill:'#ffffff',numStroke:'#e781b0',pants:'#017000',sleeves:'#017000',socks:'#ffffff',accent:'#017000'},
+  {id:'xuzhou_lightning',name:'徐州闪电',kind:'community',textureId:'xuzhou_lightning',jerseyBg:'#03adcb',jerseyStripe:'#f4e5bc',numFill:'#fffdf3',numStroke:'#e0c879',pants:'#ffffff',sleeves:'#03adcb',socks:'#ffffff',accent:'#03adcb'},
+  {id:'mania_yellow',name:'MANIA · 黄',kind:'community',textureId:'mania_yellow',jerseyBg:'#ffaa08',jerseyStripe:'#11131c',numFill:'#10111a',numStroke:'#ffffff',pants:'#13141c',sleeves:'#11131c',socks:'#13141c',accent:'#ffac0a'},
+
 ];
 
 /** 10 independent home player looks: 0..4 = Offense (QB, C, X, Y, Z), 5..9 = Defense (LB, CB1, CB2, SS, FS). */
@@ -452,11 +457,12 @@ export function applyRosterLookChange(
   roster: PlayerLook[],
   slot: number,
   updated: PlayerLook,
+  forceTeamOutfitChanged=false,
 ): { teamOutfitChanged: boolean } {
   const prevOutfit = roster[slot]?.outfit ?? 0;
   const clean = sanitizeLook(updated, DEFAULT_ROSTER_LOOKS[slot] ?? DEFAULT_ROSTER_LOOKS[0]);
   roster[slot] = clean;
-  const teamOutfitChanged = clean.outfit !== prevOutfit;
+  const teamOutfitChanged = forceTeamOutfitChanged || clean.outfit !== prevOutfit;
   if (teamOutfitChanged) {
     for (let i = 0; i < roster.length; i++) {
       roster[i] = { ...roster[i], outfit: clean.outfit };
@@ -466,6 +472,7 @@ export function applyRosterLookChange(
 }
 
 export interface OriginalUniformImages {
+  communitySheets?:Partial<Record<NonNullable<OutfitPreset['textureId']>,HTMLImageElement>>;
   novaSheet?:HTMLImageElement;
   equipmentShoes?:HTMLImageElement;
   equipmentGloves?:HTMLImageElement;
@@ -515,12 +522,15 @@ export async function loadOriginalUniformImages(looks?:readonly PlayerLook[]): P
     loadImg('/assets/equipment/shoes.png'),loadImg('/assets/equipment/gloves.png'),(!kinds||kinds.some(k=>k==='ref_green'||k==='ref_wolves')?loadImg('/assets/equipment/uniforms.png'):Promise.resolve(undefined)),
     ...faceEntries.map((f) => loadImg(f.textureUrl!)),
   ]);
+  const communitySheets:OriginalUniformImages['communitySheets']={};
+  const wanted=OUTFIT_PRESETS.filter(p=>p.textureId&&(!looks||looks.some(l=>OUTFIT_PRESETS[l.outfit]?.id===p.id)));
+  await Promise.all(wanted.map(async p=>{const sheet=await loadImg('/assets/uniforms/community-20261208/'+p.textureId+'.webp');if(sheet)communitySheets[p.textureId!]=sheet;}));
   const rosterFaces: Record<string, HTMLImageElement> = {};
   faceEntries.forEach((f, idx) => {
     const img = loadedFaces[idx];
     if (img) rosterFaces[f.id] = img;
   });
-  return { flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet, equipmentShoes, equipmentGloves, referenceUniforms, rosterFaces };
+  return { communitySheets, flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet, equipmentShoes, equipmentGloves, referenceUniforms, rosterFaces };
 }
 
 /**
@@ -543,6 +553,10 @@ export function createJerseyNumberTexture(
   // Female jersey torso UV sits slightly higher & tighter than male boxy cut
   const femaleShiftY = gender === 'female' ? -18 : 0;
 
+  if(preset.kind==='community'){
+    paintCommunityJersey(ctx,originals?.communitySheets?.[preset.textureId!],preset,Number(numText),isBack,gender);
+    const tex=new CanvasTexture(c);tex.colorSpace=SRGBColorSpace;tex.flipY=false;return tex;
+  }
   if((preset.kind==='ref_green'||preset.kind==='ref_wolves')&&originals?.referenceUniforms){
     paintReferenceUniform(ctx,originals.referenceUniforms,preset,Number(numText),isBack,gender);
     const tex=new CanvasTexture(c);tex.colorSpace=SRGBColorSpace;tex.flipY=false;return tex;
@@ -1125,4 +1139,15 @@ function paintReferenceUniform(ctx:CanvasRenderingContext2D,sheet:HTMLImageEleme
  ctx.save();ctx.translate(x,y);ctx.scale(width,1);ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
  ctx.font='900 '+size+'px Impact, "Arial Black", sans-serif';ctx.lineWidth=back?10:6;ctx.strokeStyle=preset.numStroke;
  ctx.fillStyle=preset.numFill;ctx.strokeText(text,0,0);ctx.fillText(text,0,0);ctx.restore();
+}
+
+/** The source has no baked player names or numbers; every visible numeral uses this one value. */
+export function communityNumberLayout(number:number,back:boolean,gender:PlayerGender){return {value:String(Math.max(0,Math.min(99,Math.round(number)||0))),width:gender==='female'?.58:1,x:256,y:back?280:330,size:back?174:126};}
+function paintCommunityJersey(ctx:CanvasRenderingContext2D,sheet:HTMLImageElement|undefined,preset:OutfitPreset,number:number,back:boolean,gender:PlayerGender):void{
+ const layout=communityNumberLayout(number,back,gender),width=gender==='female'?.52:.90,w=512*width;
+ ctx.fillStyle=preset.jerseyBg;ctx.fillRect(0,0,512,512);
+ if(sheet)ctx.drawImage(sheet,(back?sheet.width/2:0)+2,2,sheet.width/2-4,sheet.height-4,(512-w)/2,0,w,512);
+ const draw=(x:number,y:number,size:number,angle=0)=>{ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(layout.width,1);ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';ctx.font='900 '+size+'px Impact, "Arial Black", sans-serif';ctx.lineWidth=size*.055;ctx.strokeStyle=preset.numStroke;ctx.fillStyle=preset.numFill;ctx.strokeText(layout.value,0,0);ctx.fillText(layout.value,0,0);ctx.restore();};
+ draw(layout.x,layout.y,layout.size);
+ if(preset.textureId!=='mania_yellow')for(const side of [-1,1])draw(256+side*173*layout.width,36,43,side*.4);
 }

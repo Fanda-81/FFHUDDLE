@@ -141,7 +141,7 @@ export class LockerRoomOverlay {
           <div class="swatch-grid" id="locker-outfit-swatches">
             ${OUTFIT_PRESETS.map(
               (o, i) =>
-                `<button type="button" class="dot-swatch orig-badge" data-outfit="${i}" title="${o.name}" style="background:${o.accent}">${o.kind === 'original_flames' ? 'F' : o.kind === 'original_lug' ? 'L' : o.kind === 'nova' ? 'N' : o.kind === 'ref_green' ? 'G' : o.kind === 'ref_wolves' ? 'W' : ''}</button>`,
+                `<button type="button" class="dot-swatch orig-badge" data-outfit="${i}" title="${o.name}" style="background:${o.accent}">${o.kind === 'original_flames' ? 'F' : o.kind === 'original_lug' ? 'L' : o.kind === 'nova' ? 'N' : o.kind === 'ref_green' ? 'G' : o.kind === 'ref_wolves' ? 'W' : o.textureId==='shanghai_need'?'需':o.textureId==='xuzhou_lightning'?'闪':o.textureId==='mania_yellow'?'M':''}</button>`,
             ).join('')}
           </div>
         </div>
@@ -502,7 +502,7 @@ export class LockerRoomOverlay {
 
   private commitCurrent(teamOutfitChanged: boolean, rerollReveal = false): void {
     const updated = { ...this.looks[this.selectedSlot] };
-    applyRosterLookChange(this.looks, this.selectedSlot, updated);
+    applyRosterLookChange(this.looks, this.selectedSlot, updated, teamOutfitChanged);
     this.syncUI();
     this.applyPreview(rerollReveal);
     this.onChange(this.selectedSlot, { ...this.looks[this.selectedSlot] }, teamOutfitChanged);

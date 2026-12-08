@@ -23,10 +23,10 @@ test('down-hold provides bounded V2.1 duck burst and release restores control; s
  m.restart();m.snap();m.players[0].stars=1;m.gesture('duck_start');assert.equal(m.players[0].duck,false);m.gesture('up_up');assert.equal(m.players[0].visual,undefined);
 });
 test('rusher stays facing QB and reverse input before crossing causes a slow approach',()=>{
- const m=new MatchSimulation(specs);m.restart('away');m.snap();const p=m.players[0],qb=m.players[5];const start=Math.hypot(p.position.x-qb.position.x,p.position.z-qb.position.z);advance(m,.5,{move:{x:0,z:1},sprint:true});const end=Math.hypot(p.position.x-qb.position.x,p.position.z-qb.position.z);assert.ok(end<start);assert.ok(p.speed<2);assert.ok(Math.abs(angleDelta(p.yaw,Math.atan2(qb.position.x-p.position.x,qb.position.z-p.position.z)))<.1);
+ const m=new MatchSimulation(specs);m.setDefensePlan('D01');m.restart('away');m.snap();const p=m.players[0],qb=m.players[m.quarterback];const start=Math.hypot(p.position.x-qb.position.x,p.position.z-qb.position.z);advance(m,.5,{move:{x:0,z:1},sprint:true});const end=Math.hypot(p.position.x-qb.position.x,p.position.z-qb.position.z);assert.ok(end<start);assert.ok(p.speed<2);assert.ok(Math.abs(angleDelta(p.yaw,Math.atan2(qb.position.x-p.position.x,qb.position.z-p.position.z)))<.1);
 });
 test('flag input is directional and human defenders never auto-pull; midfield grants a new series',()=>{
- const m=new MatchSimulation(specs);m.restart('away');m.snap();for(const p of m.players)if(p.id!=='0')p.recovery=100;const r=m.players[0],qb=m.players[5];r.stars=1;r.position={x:0,z:0};r.yaw=0;qb.position={x:0,z:.8};advance(m,1.1);assert.equal(m.phase,'live');m.gesture('up');advance(m,1.1);assert.equal(m.phase,'dead');assert.equal(m.lastResult,'拔旗');
+ const m=new MatchSimulation(specs);m.setDefensePlan('D01');m.restart('away');m.snap();for(const p of m.players)if(p.id!=='0')p.recovery=100;const r=m.players[0],qb=m.players[5];r.stars=1;r.position={x:0,z:0};r.yaw=0;qb.position={x:0,z:.8};advance(m,1.1);assert.equal(m.phase,'live');m.gesture('up');advance(m,1.1);assert.equal(m.phase,'dead');assert.equal(m.lastResult,'拔旗');
  const drive=new MatchSimulation(specs);drive.snap();drive.players[0].position={x:FIELD.halfWidth+.2,z:-.5};drive.step(STEP,idle);assert.equal(drive.phase,'dead');drive.gesture('tap');assert.equal(drive.down,1);assert.equal(drive.firstDown,-FIELD.goal);
 });
 test('standing in own end zone is legal until the play ends; a dead ball there awards safety once',()=>{
