@@ -124,6 +124,8 @@ export interface MatchPlayer extends PlayerState {
 export class MatchRules {
   slotIntents: ReadonlyMap<number, PlayerIntent> = new Map();
   externalControllers=false;
+  protected networkPlayCalls?: {offense?: string; defense?: string};
+  protected networkSnap = false;
   players: MatchPlayer[] = [];
   phase: Phase = 'ready';
   possession: Team = 'home';
@@ -139,6 +141,7 @@ export class MatchRules {
   phaseClock = 0;
   totalTime = 0;
   lastResult = '';
+  lastPlayYards = 0;
   message = '点按右摇杆开球';
   lastAction = '';
   owner: number | null = 0;
@@ -309,7 +312,7 @@ export class MatchRules {
     if (this.specs.has(kind)) p.visual = { kind, elapsed: 0, serial: ++p.actionSerial };
   }
 
-  private lineup(): void {
+  protected lineup(): void {
     const d = this.direction(),
       off = this.offenseBase,
       def = this.defenseBase;
@@ -374,6 +377,8 @@ export class MatchRules {
       this.activeDefensePlan = this.possession === 'away' ? getDefensePlan(this.userDefensePlanId) : pickVariedDefense();
     }
 
+    if(this.networkPlayCalls?.offense)this.activeOffensePlay=getOffensePlay(this.networkPlayCalls.offense);
+    if(this.networkPlayCalls?.defense)this.activeDefensePlan=getDefensePlan(this.networkPlayCalls.defense);
     if(this.aiV2&&this.activeOffensePlay.kind==='run'&&this.coachContext().noRun){this.activeOffensePlay=getOffensePlay('O16');if(this.possession==='home')this.userOffensePlayId='O16';}
     this.activeQuarterbackSlot=this.activeOffensePlay.snapTarget==='Y'?3:0;
     this.owner=this.quarterback;this.returnExchangeAt=-1;this.exchangeFlight=undefined;this.backwardPassUsed=false;
@@ -1525,7 +1530,7 @@ export class MatchRules {
       if (center?.visual?.kind === 'snap') {
         center.visual.elapsed = 0.02;
       }
-      if ((this.possession === 'away' && this.phaseClock > 2) || (this.autoPlay && this.phaseClock > 0.85)) this.snap();
+      if (!this.networkSnap && ((this.possession === 'away' && this.phaseClock > 2) || (this.autoPlay && this.phaseClock > 0.85))) this.snap();
       return;
     }
 
@@ -1814,6 +1819,7 @@ export class MatchRules {
   private endPlay(reason: string, spot: number, advance = true, scored = false): void {
     if (this.resultApplied) return;
     this.resultApplied = true;
+    this.lastPlayYards=(spot-this.los)*this.direction()/FIELD.yard;
     if(reason==='拔旗')this.flagDebug.lastResult='success';
     if(this.aiV2)this.aiAnalytics.record({yards:(spot-this.los)*this.direction()/FIELD.yard,depth:Math.max(0,(this.ball.z-this.los)*this.direction()/FIELD.yard),receiver:this.owner===null?undefined:this.players[this.owner].id,releaseSeconds:this.aiReleaseSeconds,run:!this.passed});
     this.onRecordedCue?.(scored?(this.extra?'score':'whistle'):(reason==='传球未完成'||reason==='破坏传球')?'incomplete':'whistle');

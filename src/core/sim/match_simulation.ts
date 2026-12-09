@@ -23,9 +23,23 @@ export class MatchSimulation extends MatchRules {
  slotIndex(index:number):number {return index>=this.offenseBase&&index<this.offenseBase+5?index-this.offenseBase:5+index-this.defenseBase;}
  bindController(slot:number,type:SlotControllerType){this.followLocal=false;this.bindings.set(this.stablePlayerId(this.playerIndex(slot)),type);}
  useSinglePlayerControllers(){this.followLocal=true;this.bindings.clear();}
- controller(slot:number):SlotControllerType {const index=this.playerIndex(slot);return this.followLocal?(index===this.controlled&&!this.autoPlay?'local_human':'ai_bot'):(this.bindings.get(this.stablePlayerId(index))??'ai_bot');}
+ private teamHumans = new Set<'home'|'away'>();
+ bindTeamHuman(team:'home'|'away',enabled:boolean):void {
+  this.networkSnap=true;
+  this.networkPlayCalls??={};
+  if(enabled)this.teamHumans.add(team);else this.teamHumans.delete(team);
+ }
+ humanSlot(team:'home'|'away'):number {
+  if(team!==this.possession)return 5;
+  return this.owner!==null&&this.players[this.owner].team===team?this.slotIndex(this.owner):this.slotIndex(this.quarterback);
+ }
+ controller(slot:number):SlotControllerType {const index=this.playerIndex(slot);if(this.networkSnap){const team=this.players[index].team;return this.teamHumans.has(team)&&slot===this.humanSlot(team)?'remote_human':'ai_bot';}return this.followLocal?(index===this.controlled&&!this.autoPlay?'local_human':'ai_bot'):(this.bindings.get(this.stablePlayerId(index))??'ai_bot');}
  beginHuddle(timeoutSeconds=15){if(this.phase!=='ready')throw new Error('not pre snap');this.huddleRemaining=Math.max(FIXED_DT,timeoutSeconds);this.calls.clear();}
- submitPlay(team:'home'|'away',playId:string,ready=true){if(team===this.possession)this.setOffensePlay(playId);else this.setDefensePlan(playId);this.calls.set(team,ready);if(this.calls.get('home')&&this.calls.get('away'))this.huddleRemaining=0;}
+ submitPlay(team:'home'|'away',playId:string,ready=true){if(this.networkPlayCalls){
+  if(this.huddleRemaining<=0)return;
+  this.networkPlayCalls[team===this.possession?'offense':'defense']=playId;
+  this.lineup();
+ }else if(team===this.possession)this.setOffensePlay(playId);else this.setDefensePlan(playId);this.calls.set(team,ready);if(this.calls.get('home')&&this.calls.get('away'))this.huddleRemaining=0;}
  get networkPhase():MatchPhase {return this.huddleRemaining>0?MatchPhase.HUDDLE_SELECT:this.phase==='ready'?MatchPhase.PRE_SNAP:this.phase==='dead'?MatchPhase.WHISTLE_DEAD:this.phase==='over'?MatchPhase.GAME_OVER:MatchPhase.LIVE_PLAY;}
  step(inputs:Record<number,InputCommand>):void;
  /** Legacy signature for retained integrations; new callers use step(commands). */

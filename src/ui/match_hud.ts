@@ -471,7 +471,7 @@ export class MatchHud {
   }
 
   private openPlaybook(): void {
-    this.playbookTab = this.currentPossession === 'away' ? 'defense' : 'offense';
+    this.playbookTab = this.currentPossession !== this.viewerTeam ? 'defense' : 'offense';
     this.renderPaperPlaybook();
   }
 
@@ -1270,7 +1270,8 @@ export class MatchHud {
     this.loading.querySelector('.loader')?.remove();
   }
 
-  update(m: MatchSimulation): void {
+  private viewerTeam: 'home'|'away' = 'home';
+  update(m: MatchSimulation, ownTeam: 'home'|'away' = 'home'): void {
     this.noRunZone=m.defensiveCoordinator.rules.noRun(m.los,m.direction(),FIELD.goal,FIELD.yard);
     if (m.score.home !== this.lastHome) {
       this.homeScoreEl.textContent = String(m.score.home);
@@ -1284,6 +1285,7 @@ export class MatchHud {
     }
     this.currentOffenseId = m.userOffensePlayId;
     this.currentDefenseId = m.userDefensePlanId;
+    this.viewerTeam = ownTeam;
     this.currentPossession = m.possession;
     this.currentLos = m.los;
     this.currentDir = m.direction(m.possession) as 1 | -1;
@@ -1292,11 +1294,11 @@ export class MatchHud {
       this.syncAutoButton();
     }
     this.container.querySelector('#match-clock')!.textContent = `${m.half}H · ${Math.floor(m.clock / 60)}:${String(Math.ceil(m.clock) % 60).padStart(2, '0')}`;
-    const playTag = m.possession === 'home' ? m.activeOffensePlay.name : m.activeDefensePlan.name.split('·').pop()?.trim() ?? '';
+    const playTag = m.possession === ownTeam ? m.activeOffensePlay.name : m.activeDefensePlan.name.split('·').pop()?.trim() ?? '';
     this.container.querySelector('#down-label')!.textContent =
       m.phase === 'over'
         ? 'FINAL'
-        : `${m.possession === 'home' ? '进攻' : '防守'} · ${m.extra ? '附加分' : `第 ${m.down} 档 · ${Math.ceil(m.distanceYards)} 码`} · ${playTag}`;
+        : `${m.possession === ownTeam ? '进攻' : '防守'} · ${m.extra ? '附加分' : `第 ${m.down} 档 · ${Math.ceil(m.distanceYards)} 码`} · ${playTag}`;
     this.container.querySelector('#match-toast')!.textContent = m.message;
 
     if (m.message !== this.lastMessage) {
@@ -1307,7 +1309,7 @@ export class MatchHud {
 
     const p = m.players[m.controlled];
     const roleLabel =
-      m.possession === 'away'
+      m.possession !== ownTeam
         ? (DEF_SLOT_BY_INDEX[p.slot] ?? 'DEF')
         : m.rbIndex === m.controlled && m.rbTask === 'carrying'
           ? 'RB'

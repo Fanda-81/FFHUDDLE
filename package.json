@@ -12,16 +12,23 @@
     "assets:prepare": "python tools/optimize_player.py && tsx tools/prepare_runtime.ts && tsx tools/prepare_mobile.ts",
     "prebuild": "npm run assets:prepare",
     "predev": "npm run assets:prepare",
-    "assets:compress-mobile": "tsx tools/compress_mobile.ts && tsx tools/prepare_mobile.ts"
+    "assets:compress-mobile": "tsx tools/compress_mobile.ts && tsx tools/prepare_mobile.ts",
+    "server:dev": "tsx server/index.ts",
+    "server:build": "esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=server/index.mjs",
+    "server:start": "node server/index.mjs"
   },
   "dependencies": {
-    "three": "^0.180.0"
+    "three": "^0.180.0",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@gltf-transform/core": "^4.5.1",
     "@gltf-transform/extensions": "^4.5.1",
     "@gltf-transform/functions": "^4.5.1",
+    "@types/node": "^26.6.11",
     "@types/three": "^0.180.0",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
     "meshoptimizer": "^1.3.0",
     "sharp": "^0.35.6",
     "tsx": "^4.20.0",

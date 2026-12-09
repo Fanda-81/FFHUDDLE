@@ -1,3 +1,5 @@
+import {MatchPhase} from '../core/net/protocol';
+import {OnlineMatch} from './online_match';
 import {AIDebugOverlay} from './ai_debug';
 import {viewportWidth,viewportHeight} from './viewport';
 import {mobileDevice,loadQuality,saveQuality} from './mobile_quality';
@@ -258,6 +260,8 @@ export class MatchGame {
   private actors: ActorView[] = [];
   private rosterLooks: PlayerLook[] = loadSavedRosterLooks();
   private match?: MatchSimulation;
+  private online: OnlineMatch;
+  private localMatch?: MatchSimulation;
   private ball?: Group;
   private losLine: Group;
   private gainLine: Group;
@@ -334,6 +338,25 @@ export class MatchGame {
     }
     if(params.get('quickplay')==='1')this.stadiumId='xmas';
     this.hud = new MatchHud(container);
+    this.online = new OnlineMatch(container,()=>{
+      if(!this.ready||!this.match)return false;
+      this.worldMap.close();
+      if(this.miniGamesOpen)this.miniGames.close();
+      this.locker.close();
+      this.localMatch=this.match;
+      this.match=new MatchSimulation(this.localMatch.specs);
+      this.hud.setAwayTeamIdentity('AWAY');
+      this.resetMatchTrackers();
+      this.hud.paused=false;
+      this.replayActive=false;
+      return true;
+    },()=>{
+      if(!this.localMatch)return;
+      this.match=this.localMatch;
+      this.localMatch=undefined;
+      this.hud.setAwayTeamIdentity(this.match.autoPlay?OUTFIT_PRESETS[this.series.options.awayKit].name:'AI');
+      this.hud.onReset?.();
+    },()=>this.hud.onReset?.());
     this.locker = new LockerRoomOverlay(container);
     this.miniGames = new MiniGameHub(container, {
       onClose: () => {
@@ -567,6 +590,7 @@ export class MatchGame {
       if (this.match) for (const p of this.match.players) if (p.team === 'home') p.stars = v;
     };
     this.hud.onOffensePlay = (id) => {
+      if(this.online.team){this.online.choose(id);return;}
       this.match?.setOffensePlay(id);
       if (this.match) {
         this.rebuildRouteLines(this.match);
@@ -574,10 +598,12 @@ export class MatchGame {
       }
     };
     this.hud.onDefensePlan = (id) => {
+      if(this.online.team){this.online.choose(id);return;}
       this.match?.setDefensePlan(id);
       if (this.match) this.hud.update(this.match);
     };
     this.hud.onSaveCustomTactic = (tactic) => {
+      if(this.online.team)return;
       this.match?.setCustomOffenseTactic(tactic);
       if (this.match) {
         this.rebuildRouteLines(this.match);
@@ -642,12 +668,14 @@ export class MatchGame {
     };
     this.hud.onExitReplay = () => this.exitReplay();
     this.hud.onAutoSetup=options=>{
+      if(this.online.team)return;
       this.series.configure(options);
       this.hud.setAutoOptions(options);
       if(options.mode==='off'){this.match?.setAutoPlay(false);return;}
       this.startSeriesRound();
     };
     this.hud.onAutoPlay = (enabled) => {
+      if(this.online.team)return;
       this.match?.setAutoPlay(enabled);
       if (this.match) {
         this.rebuildRouteLines(this.match);
@@ -785,6 +813,7 @@ export class MatchGame {
     };
 
     this.hud.onReset = () => {
+      if(this.online.team)return;
       this.resetMatchTrackers();
       this.match?.restart();
       this.syncActiveHomeUnit();
@@ -798,6 +827,7 @@ export class MatchGame {
       this.input.reset();
     };
     this.hud.onSide = () => {
+      if(this.online.team)return;
       this.resetMatchTrackers();
       this.match?.restart('away');
       this.syncActiveHomeUnit();
@@ -813,7 +843,7 @@ export class MatchGame {
 
     // FF Pass Charge: generous directional/zone tap matching (no need to hit exact badge!) while respecting joystick forbidden zone
     const findPassTargetAt = (x: number, y: number): number | undefined => {
-      if (!this.match || this.match.possession !== 'home' || this.input.forbidden(x, y)) return undefined;
+      if (!this.match || this.match.possession !== (this.online.team??'home') || this.input.forbidden(x, y)) return undefined;
       const eligible = this.markers.filter((m) => m.visible && m.eligible && !this.input.forbidden(m.x, m.y));
       if (!eligible.length) return undefined;
 
@@ -867,7 +897,7 @@ export class MatchGame {
 
     this.input.onPressStart = (x, y) => {
       if (!this.match || this.hud.paused || this.portrait) return;
-      if (this.match.possession === 'home') {
+      if (this.match.possession === (this.online.team??'home')) {
         const targetId = findPassTargetAt(x, y);
         if (targetId !== undefined) {
           this.charging = { id: targetId, startMs: performance.now() };
@@ -881,17 +911,18 @@ export class MatchGame {
       if (!this.match || this.hud.paused || this.portrait) return;
       const chargeTarget = this.charging;
       this.charging = undefined;
-      if (chargeTarget && this.match.possession === 'home' && this.match.eligible(chargeTarget.id)) {
-        this.match.queuePass(chargeTarget.id, chargeFromHoldMs(holdMs));
+      if (chargeTarget && this.match.possession === (this.online.team??'home') && (this.online.team||this.match.eligible(chargeTarget.id))) {
+        this.passInput(chargeTarget.id, chargeFromHoldMs(holdMs));
         return;
       }
-      if (this.match.possession === 'home') {
+      if (this.match.possession === (this.online.team??'home')) {
         const targetId = findPassTargetAt(x, y);
         if (targetId !== undefined) {
-          this.match.queuePass(targetId, chargeFromHoldMs(holdMs));
+          this.passInput(targetId, chargeFromHoldMs(holdMs));
         }
         return;
       }
+      if(this.online.team)return;
       // On defense, generous 56px tap radius to switch defenders
       let bestDef: Marker | undefined;
       let bestDist = 56;
@@ -1022,6 +1053,13 @@ export class MatchGame {
     this.hud.overlay.height = viewportHeight();
   }
 
+  private passInput(index:number,charge:number){
+    const match=this.match;
+    if(!match)return;
+    if(this.online.team)this.online.pass(match.slotIndex(index),charge);
+    else match.queuePass(index,charge);
+  }
+
   private drawMarkers(): void {
     const ctx = this.ctx,
       m = this.match!;
@@ -1030,29 +1068,32 @@ export class MatchGame {
     const baseR = compact ? 12.5 : 15.5;
     const pulse = 0.5 + 0.5 * Math.sin(m.totalTime * 6.5);
     const nowMs = performance.now();
-    const defending = m.possession === 'away';
+    const ownTeam=this.online.team??'home';
+    const defending = m.possession !== ownTeam;
 
-    if (this.charging && m.possession === 'home') {
+    if (this.charging && !defending) {
       const held = nowMs - this.charging.startMs;
-      if (!m.eligible(this.charging.id)) {
+      if (!this.online.team&&!m.eligible(this.charging.id)) {
         this.charging = undefined;
       } else if (held >= PASS_CHARGE.maxMs) {
         const targetId = this.charging.id;
         this.charging = undefined;
-        m.queuePass(targetId, 1.0);
+        this.passInput(targetId, 1.0);
       }
     }
 
     for (let i = 0; i < 5; i++) {
       const marker = this.markers[i];
+      const index=i+(ownTeam==='away'?5:0);
+      marker.id=index;
       marker.visible = false;
-      if (m.phase === 'over' || m.phase === 'dead' || (!defending && (i === m.quarterback || m.passed))) continue;
-      this.actors[i].headPosition(this.projected).project(this.camera);
+      if (m.phase === 'over' || m.phase === 'dead' || (!defending && (index === m.quarterback || m.passed))) continue;
+      this.actors[index].headPosition(this.projected).project(this.camera);
       if (this.projected.z < 0 || this.projected.z > 1) continue;
       marker.x = (this.projected.x * 0.5 + 0.5) * viewportWidth();
       marker.y = (-this.projected.y * 0.5 + 0.5) * viewportHeight() - (compact ? 10 : 14);
-      marker.eligible = m.eligible(i);
-      marker.openness = marker.eligible ? m.receiverOpenness(i) : 0;
+      marker.eligible = this.online.team ? !defending && m.phase==='live' && m.owner===m.controlled && index!==m.owner : m.eligible(index);
+      marker.openness = marker.eligible && !this.online.team ? m.receiverOpenness(index) : 0;
       marker.visible =
         marker.x > 22 &&
         marker.x < viewportWidth() - 22 &&
@@ -1062,7 +1103,7 @@ export class MatchGame {
       if (!marker.visible) continue;
 
       const active = marker.eligible || defending;
-      const isControlled = i === m.controlled && defending;
+      const isControlled = index === m.controlled && defending;
       const wideOpen = marker.eligible && marker.openness >= 0.6;
       const palette = SLOT_PALETTE[i];
       const label = defending ? DEF_SLOT_BY_INDEX[i] : m.rbIndex === i && m.rbTask !== 'none' ? 'RB' : OFF_BADGES[i];
@@ -1222,8 +1263,10 @@ export class MatchGame {
     this.poseUpdates = 0;
     this.simSteps = 0;
     this.last = now;
-    const m = this.match,
-      active = this.ready && m && !this.hud.paused && !this.portrait && !document.hidden && !this.replayActive;
+    const m = this.match, online=!!this.online.team;
+    if(m&&online)this.online.apply(m,now,dt);
+    if(online&&(this.hud.paused||this.portrait||document.hidden))this.online.controls({move:{x:0,z:0},sprint:false});
+    const active = this.ready && m && !this.hud.paused && !this.portrait && !document.hidden && !this.replayActive;
 
     this.recordedAudio.setPaused(!active);
     if(m&&active){
@@ -1259,7 +1302,15 @@ export class MatchGame {
 
     if (active) {
       let g;
-      while ((g = this.input.gesture()) !== undefined) m.queueGesture(g);
+      while ((g = this.input.gesture()) !== undefined) {
+        if(online)this.online.gesture(g);else m.queueGesture(g);
+      }
+      if(online){
+        this.input.read(this.intent);
+        const screen=Math.cos(this.cameraAzimuth)<0?-1:1;
+        this.intent.move.x*=screen;this.intent.move.z*=screen;
+        this.online.controls(this.intent);
+      }else{
       this.accumulator += dt;
       while (this.accumulator >= STEP) {
         this.storePrevious();
@@ -1270,6 +1321,7 @@ export class MatchGame {
         m.step({[m.slotIndex(m.controlled)]:{moveX:this.intent.move.x,moveY:this.intent.move.z,sprint:this.intent.sprint,action:'none'}});
         this.simSteps++;
         this.accumulator -= STEP;
+      }
       }
       if (this.priorSerial !== m.playSerial) {
         this.priorSerial = m.playSerial;
@@ -1304,8 +1356,8 @@ export class MatchGame {
       this.sfx.step(dt, false);
 
       // Auto-open post-match settlement panel when match finishes
-      if(m.phase==='over'&&this.series.options.mode==='loop'){this.startSeriesRound();}
-      if (m.phase === 'over' && !this.settlementShown) {
+      if(!online&&m.phase==='over'&&this.series.options.mode==='loop'){this.startSeriesRound();}
+      if (!online && m.phase === 'over' && !this.settlementShown) {
         this.settlementShown = true;
         const rows = (() => {
           try {
@@ -1336,16 +1388,19 @@ export class MatchGame {
         this.actors[i].update(
           p,
           dt,
-          this.previous[o] + (p.position.x - this.previous[o]) * alpha,
-          this.previous[o + 1] + (p.position.z - this.previous[o + 1]) * alpha,
-          this.previous[o + 2] + angleDelta(this.previous[o + 2], p.yaw) * alpha,
+          online?p.position.x:this.previous[o] + (p.position.x - this.previous[o]) * alpha,
+          online?p.position.z:this.previous[o + 1] + (p.position.z - this.previous[o + 1]) * alpha,
+          online?p.yaw:this.previous[o + 2] + angleDelta(this.previous[o + 2], p.yaw) * alpha,
         );
       }
 
       this.pylons.update(m.players, dt);
 
       if (this.ball) {
-        if (m.owner !== null) {
+        if(online){
+          this.ball.position.set(m.ball.x,m.ball.y,m.ball.z);
+          if(this.online.phase===MatchPhase.LIVE_PLAY&&m.owner===null)this.ball.rotateZ(dt*15);
+        }else if (m.owner !== null) {
           const holder = m.players[m.owner];
           this.actors[m.owner].grip(this.grip, holder.duck ? 'two' : holder.visual?.kind === 'one_hand' ? 'one' : 'normal');
           if (m.phase === 'ready' || (m.phase === 'live' && m.owner === m.quarterback && m.snapElapsed < m.snapReceiveSeconds)) {
@@ -1375,7 +1430,7 @@ export class MatchGame {
         this.ball.visible = m.phase !== 'dead' && m.phase !== 'over';
       }
 
-      const inFlight = Boolean(m.flight && m.phase === 'flight');
+      const inFlight = m.phase === 'flight';
       if (this.ball) this.passTrail.update(inFlight, this.ball.position, dt, m.totalTime);
       if (inFlight && m.flight) {
         this.landingRing.visible = true;
@@ -1397,7 +1452,7 @@ export class MatchGame {
       this.droppedFlagsFX.update(dt);
 
       // Replay mechanism disabled
-      for (const r of this.routes) r.mesh.visible = m.possession === 'home' && m.phase === 'ready';
+      for (const r of this.routes) r.mesh.visible = !online && m.possession === 'home' && m.phase === 'ready';
       this.street.update(m.totalTime);
       if (this.capturePending) {
         this.warmup += dt;
@@ -1415,7 +1470,7 @@ export class MatchGame {
       // Always keep attacking team driving bottom -> top of screen:
       // - Player on Offense: attacks upward from bottom of screen
       // - Player on Defense: smoothly orbits 180° so defenders face downward toward bottom of screen!
-      const desiredAzimuth = m.direction(m.possession) < 0 ? 0 : Math.PI;
+      const desiredAzimuth = m.direction(this.online.team??m.possession) < 0 ? 0 : Math.PI;
       const p = m.players[m.controlled];
       const focus = m.phase === 'ready' ? m.los : m.phase === 'flight' ? (m.ball.z + p.position.z) * 0.5 : p.position.z;
       const compact = viewportHeight() <= 520;
@@ -1490,8 +1545,8 @@ export class MatchGame {
       this.uiTime += dt;
       if (this.uiTime > 0.12) {
         this.uiTime = 0;
-        this.hud.update(m);
-        this.aiDebug.update(m);
+        this.hud.update(m,this.online.team);
+        if(!online)this.aiDebug.update(m);
         this.budget();
         this.hud.canvas.dataset.render = JSON.stringify({
           calls: this.renderer.info.render.calls,
@@ -1770,6 +1825,7 @@ export class MatchGame {
   }
 
   dispose(): void {
+    this.online.dispose();
     this.aiDebug.dispose();
     if (this.disposed) return;
     this.disposed = true;

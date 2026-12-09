@@ -2544,3 +2544,41 @@ html,body{overflow:hidden;overscroll-behavior:none;touch-action:none;height:var(
     width: 146px;
   }
 }
+
+/* Online status sits above the field controls and leaves both sticks reachable. */
+.net-entry,.net-status {
+  position:absolute;
+  z-index:12;
+  left:max(12px,env(safe-area-inset-left));
+  color:#1b1230;
+}
+.net-entry {top:max(80px,calc(env(safe-area-inset-top) + 66px));}
+.net-status {
+  top:max(122px,calc(env(safe-area-inset-top) + 108px));
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+  max-width:min(450px,65vw);
+  padding:8px;
+  border:2px solid #1b1230;
+  border-radius:10px;
+  background:#fff9df;
+  box-shadow:3px 4px #1b1230;
+  font-size:12px;
+  font-weight:800;
+}
+.net-status[hidden],.net-status button[hidden]{display:none;}
+.net-entry,.net-status button,.net-dialog button {
+  padding:6px 10px;
+  border:2px solid #1b1230;
+  border-radius:8px;
+  background:#fff06c;
+  font-weight:800;
+}
+.net-dialog {z-index:50;border:3px solid #1b1230;max-height:calc(var(--app-height,100dvh) - 36px);}
+.net-dialog button,.net-dialog input,.net-dialog select {margin:4px;max-width:100%;}
+@media(max-height:500px){
+  .net-entry{top:max(58px,calc(env(safe-area-inset-top) + 48px));}
+  .net-status{top:max(94px,calc(env(safe-area-inset-top) + 84px));max-width:52vw;}
+}
