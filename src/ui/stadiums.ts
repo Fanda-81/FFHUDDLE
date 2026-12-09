@@ -87,17 +87,17 @@ export const WORLD_STADIUMS: readonly StadiumMeta[] = [
   },
   {
     id: 'shenzhen',
-    locked: true,
+    locked: false,
     name: { zh: '深圳', en: 'SHENZHEN' },
-    court: { zh: '湾区科技球场', en: 'TECH BAY ARENA' },
-    tag: { zh: '未开放', en: 'COMING SOON' },
+    court: { zh: '深圳湾海滨场', en: 'SHENZHEN BAY' },
+    tag: { zh: '当前开放', en: 'OPEN NOW' },
     mapX: 430,
     mapY: 274,
-    skyHex: '#63b8ff',
-    horizonHex: '#c7ecff',
-    turfHex: '#26b08a',
-    northEndHex: '#2563eb',
-    southEndHex: '#06b6d4',
+    skyHex: '#7dc6f8',
+    horizonHex: '#b7dcf7',
+    turfHex: '#93be54',
+    northEndHex: '#4a93d8',
+    southEndHex: '#4a93d8',
     accentHex: '#94a3b8',
     buildingHex: '#64748b',
   },
@@ -144,7 +144,7 @@ const STADIUM_STORAGE_KEY = 'ff_huddle_selected_stadium_v1';
 const LANG_STORAGE_KEY = 'ff_huddle_ui_lang_v1';
 
 export function loadSelectedStadium(): StadiumId {
-  // Currently only the flagship Christmas street court is unlocked; other world-tour cities show as Coming Soon.
+  // Keep the flagship court as the default for first visits and quickplay.
   return 'xmas';
 }
 

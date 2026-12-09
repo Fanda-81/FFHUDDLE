@@ -357,11 +357,21 @@ function drawFFHuddleEmblem(ctx: CanvasRenderingContext2D, size: number): void {
   ctx.restore();
 }
 
-export function makeFieldTexture(flipped = false): CanvasTexture {
+interface FieldPalette {
+  stripeA: string;
+  stripeB: string;
+  endzone: string;
+  endText: string;
+  outline: string;
+  shadow: string;
+}
+
+export function makeFieldTexture(flipped = false, palette?: FieldPalette, width = 1024): CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 1536;
+  canvas.width = width;
+  canvas.height = width * 1.5;
   const ctx = canvas.getContext('2d')!;
+  if (width !== 1024) ctx.scale(width / 1024, width / 1024);
 
   // Exact 1/7 endzone ratio matching FIELD.goal=21.25 / halfLength=29.75 (full 10-yard end zones both ends!)
   const endH = 1536 / 7; // 219.43px = full 10 yards (8.5m)
@@ -369,7 +379,7 @@ export function makeFieldTexture(flipped = false): CanvasTexture {
 
   // Lush natural emerald turf with crisp 5-yard alternating mowing stripes & micro grass grain (matching reference!)
   for (let i = 0; i < 10; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#337d21' : '#41912b';
+    ctx.fillStyle = i % 2 === 0 ? palette?.stripeA ?? '#337d21' : palette?.stripeB ?? '#41912b';
     ctx.fillRect(0, endH + i * (playH / 10), 1024, playH / 10 + 1);
   }
   // Subtle organic grass grain speckles across the playing surface
@@ -383,9 +393,9 @@ export function makeFieldTexture(flipped = false): CanvasTexture {
   }
 
   // North End Zone (Full 10 Yards) — BFCM Cobalt Blue with crisp diagonal stripe accent
-  ctx.fillStyle = '#2d5ce0';
+  ctx.fillStyle = palette?.endzone ?? '#2d5ce0';
   ctx.fillRect(0, 0, 1024, endH);
-  ctx.fillStyle = 'rgba(130, 198, 255, 0.24)';
+  ctx.fillStyle = palette ? 'rgba(176, 220, 253, 0.11)' : 'rgba(130, 198, 255, 0.24)';
   for (let x = -240; x < 1260; x += 64) {
     ctx.beginPath();
     ctx.moveTo(x, endH);
@@ -397,9 +407,9 @@ export function makeFieldTexture(flipped = false): CanvasTexture {
   }
 
   // South End Zone (Full 10 Yards) — Vibrant Blaze Coral-Orange with diagonal stripe accent
-  ctx.fillStyle = '#eb593c';
+  ctx.fillStyle = palette?.endzone ?? '#eb593c';
   ctx.fillRect(0, 1536 - endH, 1024, endH);
-  ctx.fillStyle = 'rgba(255, 224, 138, 0.24)';
+  ctx.fillStyle = palette ? 'rgba(176, 220, 253, 0.11)' : 'rgba(255, 224, 138, 0.24)';
   for (let x = -240; x < 1260; x += 64) {
     ctx.beginPath();
     ctx.moveTo(x, 1536);
@@ -420,7 +430,7 @@ export function makeFieldTexture(flipped = false): CanvasTexture {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = shadow;
     ctx.fillText(text, 5, 6);
-    ctx.strokeStyle = '#1b1230';
+    ctx.strokeStyle = palette?.outline ?? '#1b1230';
     ctx.lineWidth = 8;
     ctx.lineJoin = 'round';
     ctx.strokeText(text, 0, 0);
@@ -428,8 +438,8 @@ export function makeFieldTexture(flipped = false): CanvasTexture {
     ctx.fillText(text, 0, 0);
     ctx.restore();
   };
-  drawEndText('FF-HUDDLE NORTH', endH * 0.5, '#fff9e6', '#162872');
-  drawEndText('XMAS EDITION', 1536 - endH * 0.5, '#fff9e6', '#7d2018');
+  drawEndText(palette?.endText ?? 'FF-HUDDLE NORTH', endH * 0.5, '#fff9e6', palette?.shadow ?? '#162872');
+  drawEndText(palette?.endText ?? 'XMAS EDITION', 1536 - endH * 0.5, '#fff9e6', palette?.shadow ?? '#7d2018');
 
   // Crisp perimeter & goal lines
   ctx.strokeStyle = '#f8f6ec';

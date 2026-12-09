@@ -1,0 +1,25 @@
+.shenzhen-sky-debug {
+  position: absolute;
+  z-index: 60;
+  top: max(76px, calc(env(safe-area-inset-top) + 68px));
+  left: max(10px, env(safe-area-inset-left));
+  display: grid;
+  gap: 4px;
+  width: clamp(168px, 22vw, 236px);
+  padding: 8px;
+  border: 1px solid #ffffff75;
+  border-radius: 9px;
+  background: #12253ce8;
+  color: white;
+  font: 11px/1.2 system-ui, sans-serif;
+  pointer-events: auto;
+}
+.shenzhen-sky-debug label {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr) 3em;
+  align-items: center;
+  gap: 4px;
+}
+.shenzhen-sky-debug input { min-width: 0; width: 100%; margin: 0; accent-color: #9ed7fd; }
+.shenzhen-sky-debug output { text-align: right; font-variant-numeric: tabular-nums; }
+.shenzhen-sky-debug button { justify-self: start; padding: 3px 7px; color: #142940; cursor: pointer; }

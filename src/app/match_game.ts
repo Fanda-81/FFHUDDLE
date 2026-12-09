@@ -45,6 +45,7 @@ import { loadFootball, getBallStyle, setFootballStyle, subscribeBallStyle } from
 import {snapProgress, SNAP_RECEIVE_SECONDS} from '../core/ball_motion';
 import { disposeTree } from '../render/resources';
 import { buildStreet, type StreetScene } from '../render/street';
+import { ShenzhenBay } from '../render/shenzhen_bay';
 import { buildCityStadium, CITY_LIGHTING, isCityStadium } from '../render/city_stadiums';
 import { createLightweightIBL, loadOutlineMode, saveOutlineMode, type OutlineMode } from '../render/gamified_pbr';
 import {
@@ -83,7 +84,7 @@ import { LockerRoomOverlay } from '../ui/locker_room';
 import { MatchHud } from '../ui/match_hud';
 import { OnboardingOverlay } from '../ui/onboarding';
 import { MiniGameHub } from '../minigames/MiniGameHub';
-import { getStadiumMeta, loadSelectedStadium, loadUiLang, saveSelectedStadium, type StadiumId } from '../ui/stadiums';
+import { getStadiumMeta, loadUiLang, saveSelectedStadium, type StadiumId } from '../ui/stadiums';
 import { WorldMapOverlay } from '../ui/world_map';
 
 interface Marker {
@@ -229,10 +230,11 @@ export class MatchGame {
   private worldMap: WorldMapOverlay;
   private onboarding: OnboardingOverlay;
   private allowFirstTutorial = true;
-  private stadiumId: StadiumId = loadSelectedStadium();
+  private stadiumId: StadiumId;
   private input: MatchInput;
-  private street: StreetScene = buildStreet();
-  private streetKind: string = 'classic';
+  private street!: StreetScene;
+  private streetKind?: string;
+  private shenzhenSuspended = false;
   private outlineMode: OutlineMode = loadOutlineMode();
   private ibl?: { envMap: Texture; dispose: () => void };
   private sydneyHdrIbl?: { envMap: Texture; dispose: () => void };
@@ -336,14 +338,8 @@ export class MatchGame {
   constructor(container: HTMLElement,private readonly embedded = false,private readonly entry?:MatchEntryOptions) {
     const params = new URLSearchParams(location.search);
     if(params.has('audioAudit'))this.recordedAudio.onPlayback=(name,channel,duration)=>console.debug('MATCH_AUDIO',name,channel,duration);
-    const paramStadium = params.get('stadium') as StadiumId | null;
-    if (
-      paramStadium &&
-      ['beijing', 'shanghai', 'shenzhen', 'hangzhou', 'sydney', 'melbourne', 'xmas'].includes(paramStadium)
-    ) {
-      this.stadiumId = getStadiumMeta(paramStadium).locked ? 'xmas' : paramStadium;
-    }
-    if(params.get('quickplay')==='1')this.stadiumId='xmas';
+    const requested = getStadiumMeta(params.get('city') ?? params.get('stadium'));
+    this.stadiumId = requested.locked ? 'xmas' : requested.id;
     if(entry?.stadium)this.stadiumId=entry.stadium;
     this.hud = new MatchHud(container,embedded);
     if(embedded){
@@ -463,9 +459,6 @@ export class MatchGame {
     this.renderer.info.autoReset = false;
 
     // Gamified PBR Skill: Lightweight PMREM IBL environment reflection (baked once!)
-    this.ibl = createLightweightIBL(this.renderer);
-    this.scene.environment = this.ibl.envMap;
-
     // Collect DeviceHints & apply Codex's tiered mobile performance policy (preserves field + player highest quality!)
     const tierParam = params.get('tier') as PerformanceTier | null;
     const validOverride = tierParam && ['mobile-low', 'mobile-mid', 'desktop'].includes(tierParam) ? tierParam : undefined;
@@ -506,10 +499,7 @@ export class MatchGame {
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.035;
     this.hud.setOutlineMode(this.outlineMode);
-    this.street.applyPerformancePolicy(this.perfPolicy);
-    this.hud.setStreetVibe(this.street.vibeName);
-    this.scene.add(sun, this.street.root, this.pylons.root, this.passTrail.root, this.tdVfx.root, this.endzoneFX.root, this.foamSplash.root, this.droppedFlagsFX.root);
-    this.street.root.scale.set(FIELD.halfWidth / 10, 1, FIELD.halfLength / 16.5);
+    this.scene.add(sun, this.pylons.root, this.passTrail.root, this.tdVfx.root, this.endzoneFX.root, this.foamSplash.root, this.droppedFlagsFX.root);
     this.applyStadium(this.stadiumId);
 
     // PWA mobile auto-fullscreen on first trusted gesture & service worker registration
@@ -776,7 +766,18 @@ export class MatchGame {
       this.accumulator = 0;
       this.capture.cancel();
       const offset = this.activeRosterOffset();
-      this.locker.open(this.asset, this.rosterLooks, offset + Math.min(4, this.match.controlled));
+      const shenzhen = this.street instanceof ShenzhenBay ? this.street : undefined;
+      if (shenzhen) {
+        this.shenzhenSuspended = true;
+        shenzhen.suspend();
+      }
+      try {
+        this.locker.open(this.asset, this.rosterLooks, offset + Math.min(4, this.match.controlled));
+      } catch (error) {
+        this.shenzhenSuspended = false;
+        shenzhen?.resume();
+        throw error;
+      }
     };
 
     // Real-time sync from 3D Locker Room straight onto the live match pitch players!
@@ -828,6 +829,8 @@ export class MatchGame {
       if (this.match) for (const p of this.match.players) if (p.team === 'home') p.stars = 3;
     };
     this.locker.onClose = () => {
+      this.shenzhenSuspended = false;
+      if (!this.disposed && this.street instanceof ShenzhenBay) this.street.resume();
       this.hud.paused = false;
       this.hud.canvas.focus({ preventScroll: true });
     };
@@ -1112,13 +1115,18 @@ export class MatchGame {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.dpr));
     this.renderer.setSize(viewportWidth(), viewportHeight(), false);
     this.camera.aspect = viewportWidth() / viewportHeight();
-    const verticalFov=viewportHeight() <= 520 ? 38 : 44;
+    this.updateCameraFov();
+    this.hud.overlay.width = viewportWidth();
+    this.hud.overlay.height = viewportHeight();
+  }
+
+  private updateCameraFov(): void {
+    const compact = viewportHeight() <= 520;
+    const verticalFov = this.streetKind === 'shenzhen' ? (compact ? 49 : 54) : (compact ? 38 : 44);
     this.camera.fov=this.embedded&&this.camera.aspect<1
       ? Math.min(105,2*Math.atan(Math.tan(verticalFov*Math.PI/360)/this.camera.aspect)*180/Math.PI)
       : verticalFov;
     this.camera.updateProjectionMatrix();
-    this.hud.overlay.width = viewportWidth();
-    this.hud.overlay.height = viewportHeight();
   }
 
   private passInput(index:number,charge:number){
@@ -1468,7 +1476,7 @@ export class MatchGame {
         );
       }
 
-      this.pylons.update(m.players, dt);
+      if (this.pylons.root.visible) this.pylons.update(m.players, dt);
 
       if (this.ball) {
         if(online){
@@ -1548,8 +1556,9 @@ export class MatchGame {
       const p = m.players[m.controlled];
       const focus = m.phase === 'ready' ? m.los : m.phase === 'flight' ? (m.ball.z + p.position.z) * 0.5 : p.position.z;
       const compact = viewportHeight() <= 520;
-      const dist = compact ? 20 : 24;
-      const lookAhead = compact ? 8 : 10;
+      const bay = this.streetKind === 'shenzhen';
+      const dist = bay ? (compact ? 23 : 27) : (compact ? 20 : 24);
+      const lookAhead = bay ? (compact ? 32 : 30) : (compact ? 8 : 10);
 
       if (!this.cameraInitialized) {
         this.cameraInitialized = true;
@@ -1789,23 +1798,44 @@ export class MatchGame {
     this.stadiumId = id;
     saveSelectedStadium(id);
     const meta = getStadiumMeta(id);
-    const desiredKind = isCityStadium(id) ? id : 'classic';
+    const desiredKind = id === 'shenzhen' || isCityStadium(id) ? id : 'classic';
     const effectiveOutline: OutlineMode = this.outlineMode;
 
     if (desiredKind !== this.streetKind) {
-      this.scene.remove(this.street.root);
-      if (this.street.dispose) this.street.dispose();
-      else disposeTree(this.street.root);
-      this.street = isCityStadium(id)
-        ? buildCityStadium(id, effectiveOutline, this.perfPolicy)
-        : buildStreet();
+      if (this.street) {
+        this.scene.remove(this.street.root);
+        if (this.street.dispose) this.street.dispose();
+        else disposeTree(this.street.root);
+      }
+      if (id === 'shenzhen') {
+        this.street = new ShenzhenBay(this.scene, this.renderer, this.hud.canvas.parentElement!, mobileDevice(),
+          new URLSearchParams(location.search).get('skyDebug') === '1');
+      } else {
+        this.street = isCityStadium(id) ? buildCityStadium(id, effectiveOutline, this.perfPolicy) : buildStreet();
+        this.street.root.scale.set(FIELD.halfWidth / 10, 1, FIELD.halfLength / 16.5);
+      }
       this.streetKind = desiredKind;
-      this.street.root.scale.set(FIELD.halfWidth / 10, 1, FIELD.halfLength / 16.5);
+      this.cameraInitialized = false;
+      this.updateCameraFov();
       this.street.applyPerformancePolicy(this.perfPolicy);
       this.scene.add(this.street.root);
     }
 
-    if (isCityStadium(id)) {
+    const isShenzhen = this.street instanceof ShenzhenBay;
+    this.pylons.root.visible = this.endzoneFX.root.visible = this.foamSplash.root.visible = !isShenzhen;
+    if (!isShenzhen) this.ibl ??= createLightweightIBL(this.renderer);
+    if (this.street instanceof ShenzhenBay) {
+      if (!this.shenzhenSuspended) this.street.resume();
+      this.hemiLight.color.set('#7DC6F8');
+      this.hemiLight.groundColor.set('#759B38');
+      this.hemiLight.intensity = 0.85;
+      this.ambientLight.intensity = 0;
+      this.sunLight.color.set('#FFF8E8');
+      this.sunLight.intensity = 2.05;
+      this.sunLight.position.set(-14, 42, 12);
+      this.baseExposure = 1;
+      this.renderer.toneMappingExposure = this.brightness;
+    } else if (isCityStadium(id)) {
       const lp = CITY_LIGHTING[id];
       this.scene.background = new Color(lp.skyHex);
       this.scene.fog = new FogExp2(lp.fogHex, lp.fogDensity);
