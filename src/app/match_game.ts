@@ -45,7 +45,7 @@ import { loadFootball, getBallStyle, setFootballStyle, subscribeBallStyle } from
 import {snapProgress, SNAP_RECEIVE_SECONDS} from '../core/ball_motion';
 import { disposeTree } from '../render/resources';
 import { buildStreet, type StreetScene } from '../render/street';
-import { ShenzhenBay } from '../render/shenzhen_bay';
+import { SHENZHEN_CAMERA, ShenzhenBay } from '../render/shenzhen_bay';
 import { buildCityStadium, CITY_LIGHTING, isCityStadium } from '../render/city_stadiums';
 import { createLightweightIBL, loadOutlineMode, saveOutlineMode, type OutlineMode } from '../render/gamified_pbr';
 import {
@@ -1122,7 +1122,8 @@ export class MatchGame {
 
   private updateCameraFov(): void {
     const compact = viewportHeight() <= 520;
-    const verticalFov = this.streetKind === 'shenzhen' ? (compact ? 49 : 54) : (compact ? 38 : 44);
+    const verticalFov = this.streetKind === 'shenzhen'
+      ? SHENZHEN_CAMERA[compact ? 'compact' : 'desktop'].fov : (compact ? 38 : 44);
     this.camera.fov=this.embedded&&this.camera.aspect<1
       ? Math.min(105,2*Math.atan(Math.tan(verticalFov*Math.PI/360)/this.camera.aspect)*180/Math.PI)
       : verticalFov;
@@ -1271,6 +1272,7 @@ export class MatchGame {
     this.match.setAutoPlay(true);this.syncActiveHomeUnit();this.applyAiContrastStyle();
     this.input.reset();this.charging=undefined;this.accumulator=0;this.lastOwner=null;
     this.passTrail.clear();this.pylons.reset();this.tdVfx.clear();this.droppedFlagsFX.clear();this.lastDroppedCount=0;
+    if (this.street instanceof ShenzhenBay) this.street.resetPylons();
     this.lastScoreTotal=0;
     this.storePrevious();this.rebuildRouteLines(this.match);
     this.match.message='第 '+next.round+' 场 · '+OUTFIT_PRESETS[next.homeKit].name+' VS '+OUTFIT_PRESETS[next.awayKit].name;
@@ -1477,6 +1479,7 @@ export class MatchGame {
       }
 
       if (this.pylons.root.visible) this.pylons.update(m.players, dt);
+      if (this.street instanceof ShenzhenBay) this.street.updatePylons(dt, m);
 
       if (this.ball) {
         if(online){
@@ -1556,9 +1559,10 @@ export class MatchGame {
       const p = m.players[m.controlled];
       const focus = m.phase === 'ready' ? m.los : m.phase === 'flight' ? (m.ball.z + p.position.z) * 0.5 : p.position.z;
       const compact = viewportHeight() <= 520;
-      const bay = this.streetKind === 'shenzhen';
-      const dist = bay ? (compact ? 23 : 27) : (compact ? 20 : 24);
-      const lookAhead = bay ? (compact ? 32 : 30) : (compact ? 8 : 10);
+      const bay = this.streetKind === 'shenzhen' ? SHENZHEN_CAMERA[compact ? 'compact' : 'desktop'] : undefined;
+      const dist = bay?.distance ?? (compact ? 20 : 24);
+      const height = bay?.height ?? (compact ? 18 : 21);
+      const lookAhead = bay?.lookAhead ?? (compact ? 8 : 10);
 
       if (!this.cameraInitialized) {
         this.cameraInitialized = true;
@@ -1567,7 +1571,7 @@ export class MatchGame {
         this.lastPossession = m.possession;
         this.cameraFocus = focus;
         this.currentLook.set(0, 0.5, focus - Math.cos(desiredAzimuth) * lookAhead);
-        this.camera.position.set(Math.sin(desiredAzimuth) * dist, compact ? 18 : 21, focus + Math.cos(desiredAzimuth) * dist);
+        this.camera.position.set(Math.sin(desiredAzimuth) * dist, height, focus + Math.cos(desiredAzimuth) * dist);
         this.camera.lookAt(this.currentLook);
       } else {
         // Trigger smooth 180° orbital sweep when field direction flips (1H <-> 2H)
@@ -1603,7 +1607,7 @@ export class MatchGame {
         const zFactor = this.cameraZoom;
         const zoomDist = dist * zFactor;
         const effAzimuth = this.cameraAzimuth + glideArc * (m.possession === 'away' ? 0.38 : -0.38);
-        const camY = (compact ? 18 : 21) * (1 + (zFactor - 1) * 0.65) + Math.max(orbitArc * 3.8, glideArc * 2.4);
+        const camY = height * (1 + (zFactor - 1) * 0.65) + Math.max(orbitArc * 3.8, glideArc * 2.4);
 
         const focusRate = this.possessionGlide > 0 || this.cameraOrbitT < 1 ? 2.1 : 3.2;
         this.cameraFocus += (focus - this.cameraFocus) * (1 - Math.exp(-dt * focusRate));

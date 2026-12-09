@@ -1,21 +1,22 @@
 import {
-  BoxGeometry, CanvasTexture, Color, EquirectangularReflectionMapping, Fog, Group, Mesh,
-  MeshStandardMaterial, PlaneGeometry, PMREMGenerator, ShaderMaterial, SRGBColorSpace, TextureLoader,
-  Vector2, type Scene, type Texture, type WebGLRenderer, type WebGLRenderTarget,
+  CanvasTexture, Color, EquirectangularReflectionMapping, Fog, Group, InstancedMesh,
+  PMREMGenerator, SRGBColorSpace, TextureLoader,
+  type Scene, type Texture, type WebGLRenderer, type WebGLRenderTarget,
 } from 'three';
 import { GroundedSkybox } from 'three/addons/objects/GroundedSkybox.js';
-import { FIELD } from '../core/sim/match_simulation';
+import type { MatchSimulation } from '../core/sim/match_simulation';
 import { disposeTree } from './resources';
-import { makeFieldTexture, type StreetScene } from './street';
+import type { StreetScene } from './street';
+import { buildShenzhenFence, buildShenzhenGround, makeShenzhenPaint } from './shenzhen_ground';
+import { ShenzhenPylons } from './shenzhen_pylons';
 import './shenzhen_bay.css';
 
 const PANORAMA_URL = import.meta.env.BASE_URL + 'assets/stadiums/shenzhen-bay.webp';
-const RADIUS = 220;
-const RESOLUTION = 48;
-const DEFAULTS = { height: 18, rotationY: 75, multiplier: 1, fadeRadius: 42 };
-const TURF = {
-  stripeA: '#85B147', stripeB: '#93BE54', endzone: '#4A93D8',
-  endText: 'FF-HUDDLE SHENZHEN', outline: '#17396D', shadow: '#20558E',
+const TEXTURE_DIR = import.meta.env.BASE_URL + 'assets/stadiums/shenzhen/';
+const DEFAULTS = { height: 16, radius: 218, rotationY: 75, multiplier: 1, fadeRadius: 42 };
+export const SHENZHEN_CAMERA = {
+  compact: { distance: 23, height: 15.5, fov: 45, lookAhead: 24 },
+  desktop: { distance: 26, height: 18, fov: 46, lookAhead: 27 },
 };
 
 function resizeSource(image: CanvasImageSource, width: number): HTMLCanvasElement {
@@ -26,52 +27,6 @@ function resizeSource(image: CanvasImageSource, width: number): HTMLCanvasElemen
   return canvas;
 }
 
-function buildSkirt(fade: number, brightness: number) {
-  const margin = 60;
-  const material = new ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
-    uniforms: {
-      halfField: { value: new Vector2(FIELD.halfWidth, FIELD.halfLength) },
-      grass: { value: new Color('#7AA33B') },
-      fade: { value: fade },
-      brightness: { value: brightness },
-    },
-    vertexShader: `
-      varying vec2 turf;
-      void main() {
-        turf = (modelMatrix * vec4(position, 1.0)).xz;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform vec2 halfField;
-      uniform vec3 grass;
-      uniform float fade;
-      uniform float brightness;
-      varying vec2 turf;
-      void main() {
-        float distanceFromPitch = length(max(abs(turf) - halfField, 0.0));
-        float alpha = 1.0 - smoothstep(0.0, fade, distanceFromPitch);
-        vec2 grainCell = floor(turf * 23.0);
-        float grain = fract(sin(dot(grainCell, vec2(12.9898, 78.233))) * 43758.5453);
-        grain = mix(grain, 0.5, smoothstep(0.02, 0.15, length(fwidth(turf))));
-        float mow = 0.015 * cos(turf.y * 0.74);
-        float edgeShade = 0.055 * (1.0 - smoothstep(0.0, 1.1, distanceFromPitch));
-        gl_FragColor = vec4(grass * (brightness + mow + (grain - 0.5) * 0.05 - edgeShade), alpha);
-        #include <colorspace_fragment>
-      }
-    `,
-  });
-  const mesh = new Mesh(new PlaneGeometry(2 * (FIELD.halfWidth + margin), 2 * (FIELD.halfLength + margin)), material);
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = -0.02;
-  return mesh;
-}
-
 export class ShenzhenBay implements StreetScene {
   readonly root = new Group();
   readonly vibeName = '深圳湾海滨场';
@@ -79,15 +34,17 @@ export class ShenzhenBay implements StreetScene {
   private readonly details = new Group();
   private readonly fog = new Fog('#B7DCF7', 95, 280);
   private panel?: HTMLElement;
+  private pylonCounter?: HTMLOutputElement;
   private sky?: GroundedSkybox;
-  private turf?: MeshStandardMaterial;
-  private skirt?: ReturnType<typeof buildSkirt>;
+  private ground?: ReturnType<typeof buildShenzhenGround>;
+  private pylons?: ShenzhenPylons;
   private normal?: Texture;
   private reverse?: Texture;
   private reflection?: WebGLRenderTarget;
   private flipped = false;
   private active = false;
-  private pending?: Texture;
+  private readonly textures = new Set<Texture>();
+  private readonly loader = new TextureLoader();
   private generation = 0;
 
   constructor(
@@ -111,40 +68,21 @@ export class ShenzhenBay implements StreetScene {
     this.active = true;
     this.configureLighting();
     const generation = ++this.generation;
-    const resolution = this.mobile ? 512 : 768;
-    this.normal = makeFieldTexture(false, TURF, resolution);
-    this.turf = new MeshStandardMaterial({
-      map: this.normal, roughness: 0.9, color: new Color().setScalar(this.params.multiplier),
-    });
-    const field = new Mesh(new PlaneGeometry(2 * FIELD.halfWidth, 2 * FIELD.halfLength), this.turf);
-    field.rotation.x = -Math.PI / 2;
-    field.position.y = 0.035;
-    field.receiveShadow = true;
-    this.skirt = buildSkirt(this.params.fadeRadius, this.params.multiplier);
-    this.details.add(field, this.skirt);
+    this.normal = makeShenzhenPaint(false);
+    this.textures.add(this.normal);
+    this.ground = buildShenzhenGround(this.normal, this.params.fadeRadius, this.params.multiplier);
+    this.pylons ??= new ShenzhenPylons();
+    this.details.add(this.ground.root, this.pylons.mesh, this.pylons.shadows);
     this.setFlipped(this.flipped);
-    const geometry = new BoxGeometry(0.19, 0.43, 0.19);
-    const material = new MeshStandardMaterial({ color: '#FF8427', roughness: 0.8 });
-    for (const x of [-1, 1]) {
-      for (const z of [-1, 1]) {
-        const pylon = new Mesh(geometry, material);
-        pylon.position.set(x * (FIELD.halfWidth - 0.14), 0.25, z * (FIELD.halfLength - 0.15));
-        this.details.add(pylon);
-      }
-    }
+    this.loadGround(generation);
 
     this.host.dataset.shenzhenSky = 'loading';
-    this.pending = new TextureLoader().load(PANORAMA_URL, texture => {
-      if (generation !== this.generation) {
-        texture.dispose();
-        return;
-      }
-      this.pending = undefined;
+    this.loadTexture(PANORAMA_URL, generation, texture => {
       if (this.mobile) texture.image = resizeSource(texture.image, 2048);
       texture.colorSpace = SRGBColorSpace;
       texture.anisotropy = 1;
       texture.needsUpdate = true;
-      this.sky = new GroundedSkybox(texture, this.params.height, RADIUS, RESOLUTION);
+      this.sky = this.createSky(texture);
       this.sky.name = 'Shenzhen ground-projected panorama';
       this.sky.material.fog = false;
       this.sky.material.toneMapped = false;
@@ -167,10 +105,7 @@ export class ShenzhenBay implements StreetScene {
         reflectionSource.dispose();
         pmrem.dispose();
       }
-    }, undefined, () => {
-      if (generation !== this.generation) return;
-      this.pending?.dispose();
-      this.pending = undefined;
+    }, () => {
       this.host.dataset.shenzhenSky = 'error';
     });
     if (this.debug) this.openPanel();
@@ -180,31 +115,58 @@ export class ShenzhenBay implements StreetScene {
     if (!this.active) return;
     this.active = false;
     this.generation++;
-    this.pending?.dispose();
-    this.pending = undefined;
     if (this.scene.environment === this.reflection?.texture) this.scene.environment = null;
     this.reflection?.dispose();
     this.reflection = undefined;
-    if (this.turf) this.turf.map = null;
-    this.normal?.dispose();
-    this.reverse?.dispose();
+    this.details.traverse(item => {
+      if (item instanceof InstancedMesh) item.dispose();
+    });
+    if (this.ground) {
+      const material = this.ground.root.material;
+      material.map = material.normalMap = material.roughnessMap = null;
+    }
+    if (this.sky) this.sky.material.map = null;
+    for (const texture of this.textures) texture.dispose();
+    this.textures.clear();
     this.normal = undefined;
     this.reverse = undefined;
-    this.turf = undefined;
-    this.skirt = undefined;
+    this.ground = undefined;
+    this.pylons?.forgetContacts();
     this.sky = undefined;
     disposeTree(this.details);
     this.details.clear();
     this.panel?.remove();
     this.panel = undefined;
+    this.pylonCounter = undefined;
     delete this.host.dataset.shenzhenSky;
+    delete this.host.dataset.shenzhenPylons;
+    delete this.host.dataset.shenzhenTurf;
   }
 
   setFlipped(flipped: boolean) {
     this.flipped = flipped;
-    if (!this.turf || !this.normal) return;
-    if (flipped && !this.reverse) this.reverse = makeFieldTexture(true, TURF, this.mobile ? 512 : 768);
-    this.turf.map = flipped ? this.reverse! : this.normal;
+    if (!this.ground || !this.normal) return;
+    if (flipped && !this.reverse) {
+      this.reverse = makeShenzhenPaint(true);
+      this.textures.add(this.reverse);
+    }
+    this.ground.uniforms.pitchPaint.value = flipped ? this.reverse! : this.normal;
+  }
+
+  resetPylons() { this.pylons?.reset(); }
+
+  updatePylons(dt: number, match: MatchSimulation) {
+    if (!this.pylons) return;
+    const live = match.phase === 'live' || match.phase === 'flight';
+    this.pylons.step(dt, match.players, match.ball, match.owner === null && live, live, match.playSerial);
+    const counter = this.pylonCounter;
+    if (counter) {
+      const count = String(this.pylons.uprightCount);
+      if (this.host.dataset.shenzhenPylons !== count) {
+        this.host.dataset.shenzhenPylons = count;
+        counter.value = `标志柱 ${count}/10 直立`;
+      }
+    }
   }
 
   setAtmosphere() {}
@@ -212,8 +174,46 @@ export class ShenzhenBay implements StreetScene {
   update() {}
   dispose() {
     this.suspend();
+    this.pylons = undefined;
     this.scene.environmentRotation.y = 0;
     this.root.removeFromParent();
+  }
+
+  private loadTexture(url: string, generation: number, onLoad: (texture: Texture) => void, onError?: () => void) {
+    const texture = this.loader.load(url, loaded => {
+      if (this.generation === generation) onLoad(loaded);
+    }, undefined, () => {
+      if (this.generation !== generation) return;
+      this.textures.delete(texture);
+      texture.dispose();
+      onError?.();
+    });
+    this.textures.add(texture);
+  }
+
+  private loadGround(generation: number) {
+    this.host.dataset.shenzhenTurf = 'loading';
+    const urls = ['grass-color.webp', 'grass-normal.png', 'grass-roughness.webp'] as const;
+    const loaded: Texture[] = [];
+    let ready = 0;
+    urls.forEach((url, index) => this.loadTexture(TEXTURE_DIR + url, generation, texture => {
+      if (index === 0) texture.colorSpace = SRGBColorSpace;
+      loaded[index] = texture;
+      if (++ready === urls.length) {
+        this.ground?.setGrass(loaded[0], loaded[1], loaded[2]);
+        this.host.dataset.shenzhenTurf = 'ready';
+      }
+    }, () => { this.host.dataset.shenzhenTurf = 'error'; }));
+    this.loadTexture(TEXTURE_DIR + 'fence-net.png', generation, texture => {
+      texture.colorSpace = SRGBColorSpace;
+      texture.anisotropy = 2;
+      this.details.add(buildShenzhenFence(texture));
+      this.textures.delete(texture); // The attached fence now owns this map via disposeTree.
+    });
+  }
+
+  private createSky(texture: Texture) {
+    return new GroundedSkybox(texture, this.params.height, this.params.radius, this.mobile ? 24 : 32);
   }
 
   private placeSky() {
@@ -225,17 +225,16 @@ export class ShenzhenBay implements StreetScene {
 
   private change(key: keyof typeof DEFAULTS, value: number) {
     this.params[key] = value;
-    if (key === 'height' && this.sky) {
-      const geometry = new GroundedSkybox(this.sky.material.map!, value, RADIUS, RESOLUTION);
+    if ((key === 'height' || key === 'radius') && this.sky) {
+      const geometry = this.createSky(this.sky.material.map!);
       this.sky.geometry.dispose();
       this.sky.geometry = geometry.geometry;
       geometry.material.dispose();
     }
     this.placeSky();
-    if (this.turf) this.turf.color.setScalar(this.params.multiplier);
-    if (this.skirt) {
-      this.skirt.material.uniforms.fade.value = this.params.fadeRadius;
-      this.skirt.material.uniforms.brightness.value = this.params.multiplier;
+    if (this.ground) {
+      this.ground.uniforms.turfFade.value = this.params.fadeRadius;
+      this.ground.uniforms.turfBrightness.value = this.params.multiplier;
     }
   }
 
@@ -246,6 +245,7 @@ export class ShenzhenBay implements StreetScene {
     this.panel = panel;
     const controls = [
       ['height', '穹顶高度', 5, 45, 1],
+      ['radius', '穹顶半径', 170, 280, 1],
       ['rotationY', '穹顶朝向', -180, 180, 1],
       ['multiplier', '草坪明度', 0.75, 1.25, 0.01],
       ['fadeRadius', '裙边渐隐', 15, 60, 1],
@@ -286,7 +286,11 @@ export class ShenzhenBay implements StreetScene {
       }
     });
     panel.addEventListener('keydown', event => event.stopPropagation());
-    panel.append(copy);
+    const pylonCount = document.createElement('output');
+    pylonCount.dataset.pylonCount = '';
+    pylonCount.value = '标志柱 10/10 直立';
+    this.pylonCounter = pylonCount;
+    panel.append(copy, pylonCount);
     this.host.append(panel);
   }
 }
