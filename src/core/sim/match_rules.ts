@@ -8,6 +8,7 @@ import type {MatchCue} from '../match_recordings';
 import type { ClipSpec, MotionKind, PlayerIntent, Team, Vec2 } from '../../contracts';
 import type { StickGesture } from '../../controllers/stick_gestures';
 import { clamp, createPlayer, stepPlayer, type PlayerState } from '../simulation';
+import { MOVE } from '../movement';
 import {
   BLITZ_DEPTH_YARDS,
   buildRouteWaypoints,
@@ -58,6 +59,10 @@ const SPEED = {
   receiver: 6.2,
   carrier: 5.75,
 } as const;
+export const QB_DROP_SECONDS = 0.55;
+const QB_DROP_CANCEL_INPUT = 0.15;
+const COVERAGE_CUSHION_YARDS = 3;
+const COVERAGE_TURN_HOLD = 0.24;
 
 /** Probabilities & flag radii tuned for crisp flag-pull efficiency & strict non-spam skill cooldowns. */
 export const STARS = [
@@ -178,7 +183,7 @@ export class MatchRules {
   // Wave 2 custom edited offense tactic + authoritative stat/audio event hooks
   customOffenseTactic?: EditableTactic;
 
-  private qbSnapZ=0;
+  private qbDropCancelled = false;
   private activeQuarterbackSlot=0;
   private backwardPassUsed=false;
   private exchangeFlight?:{from:{x:number;y:number;z:number};to:{x:number;y:number;z:number};elapsed:number;duration:number;source:number;target:number};
@@ -541,6 +546,7 @@ export class MatchRules {
     this.phase = 'live';
     this.transferState='SNAP_IN_FLIGHT';
     this.defensiveCoordinator.snap(this.observeDefense());
+    this.aiDecisionAt = -Infinity;
     this.rushLanes.snap(this.players.slice(this.defenseBase,this.defenseBase+5).filter(p=>this.activeDefensePlan.blitzers.includes(DEF_SLOT_BY_INDEX[p.slot])&&this.defensiveCoordinator.rules.legalRush(p.id,false,false)),this.players[this.quarterback].position);
     this.onRecordedCue?.('snap',this.quarterback);
     this.phaseClock = 0;
@@ -554,7 +560,7 @@ export class MatchRules {
     this.visual(this.players[this.offenseBase + 1], 'snap');
     const snapVisual=this.players[this.offenseBase+1].visual;
     if(snapVisual){snapVisual.elapsed=0;snapVisual.rate=(this.specs.get('snap')?.length??1.033333)/this.snapReceiveSeconds;}
-    this.qbSnapZ=this.players[this.quarterback].position.z;
+    this.qbDropCancelled = false;
     if(this.specs.has('qb_snap')){this.visual(this.players[this.quarterback],'qb_snap');this.players[this.quarterback].visual!.rate=(this.specs.get('qb_snap')!.event_seconds??.8)/this.snapReceiveSeconds;}
     return true;
   }
@@ -1160,15 +1166,28 @@ export class MatchRules {
     }
   }
 
-  private defenderBeaten(defender: MatchPlayer): boolean {
-    const d = this.direction();
-    if (this.phase === 'flight' && this.flight && (this.flight.to.z - defender.position.z) * d > 0.8) return true;
+  private flipDefender(defender: MatchPlayer, markedId: string | undefined): void {
+    if (defender.role === 'rusher') return;
+    const direction = this.direction();
+    const speed = Math.hypot(defender.velocity.x, defender.velocity.z);
+    const movingDownfield = speed > (defender.maxSpeed ?? SPEED.defender) * MOVE.backpedalSpeedRatio
+      && defender.velocity.z * direction / speed > 0.25;
+    let gap = Infinity;
     for (let k = this.offenseBase + 1; k < this.offenseBase + 5; k++) {
       const rec = this.players[k];
-      if (k === this.owner) continue;
-      if (Math.abs(rec.position.x - defender.position.x) < 4.5 && (rec.position.z - defender.position.z) * d > 0.8) return true;
+      if (rec.id !== markedId && Math.abs(rec.position.x - defender.position.x) >= 4.5) continue;
+      gap = Math.min(gap, (defender.position.z - rec.position.z) * direction);
     }
-    return false;
+    const ballAdvanced = this.phase === 'flight' || this.passed || this.handoffDone
+      || (this.owner !== null && this.owner !== this.quarterback);
+    if (gap < COVERAGE_CUSHION_YARDS * FIELD.yard || movingDownfield || ballAdvanced) {
+      defender.recoveryChaseUntil = this.totalTime + COVERAGE_TURN_HOLD;
+    }
+    defender.recoveryChase = this.totalTime < defender.recoveryChaseUntil;
+    if (defender.recoveryChase) {
+      defender.defenseBackpedal = false;
+      if (defender.visual?.kind === 'back_turn') defender.visual = undefined;
+    }
   }
 
   private ai(i: number, out: PlayerIntent, dt: number): void {
@@ -1185,6 +1204,7 @@ export class MatchRules {
     p.lookTarget = undefined;
 
     let target: Vec2 | undefined;
+    let coverageMark: string | undefined;
 
     if (attack) {
       if(this.owner===i&&this.handoffDone&&this.activeOffensePlay.option==='double'&&!this.coachContext().noRun&&Math.max(...this.players.slice(this.offenseBase,this.offenseBase+5).map((_,slot)=>this.receiverOpenness(this.offenseBase+slot)))<.55){this.driveRbCarrier(i,out);return;}
@@ -1308,10 +1328,15 @@ export class MatchRules {
         const decision=this.defensiveCoordinator.decisions.get(p.id);
         p.maxSpeed=SPEED.defender*SPEED.matchScale;
         if(decision){target=decision.target;p.role=decision.state==='RUSH_QB'?'rusher':'runner';
-          p.recoveryChase=this.defenderBeaten(p)||!!(decision.deep&&decision.predicted&&(decision.predicted.z-p.position.z)*d>-4*FIELD.yard);
-          p.defenseBackpedal=!p.recoveryChase&&decision.deep&&(target.z-p.position.z)*d>.15;
+          coverageMark = decision.primary;
+          p.defenseBackpedal=p.role!=='rusher'&&decision.deep&&(target.z-p.position.z)*d>.15;
           p.defenseFacing=d>0?Math.PI:0;
-          if(p.role==='rusher')out.faceTarget=this.players[this.quarterback].position;
+          if(p.role==='rusher') {
+            const qb = this.players[this.quarterback];
+            out.faceTarget = qb.position;
+            // Re-sample the pocket every tick. Coverage assignments retain their normal decision interval.
+            target = { x: qb.position.x + qb.velocity.x * 0.18, z: qb.position.z + qb.velocity.z * 0.18 };
+          }
           const holder=this.owner===null?undefined:this.players[this.owner];
           if(holder&&this.snapElapsed>=this.snapReceiveSeconds&&decision.legalRush&&holder.team!==p.team){
             const distance=Math.hypot(holder.position.x-p.position.x,holder.position.z-p.position.z);this.flagDebug.lastRange=distance;
@@ -1338,6 +1363,7 @@ export class MatchRules {
       p.maxSpeed = SPEED.defender * SPEED.matchScale;
 
       if (this.phase === 'flight' && this.flight) {
+        p.role = 'runner';
         p.lookTarget = { x: this.ball.x, z: this.ball.z };
         target = this.flightGoals.get(i) ?? { x: this.flight.to.x, z: this.flight.to.z };
       } else if (holder && (this.passed || this.handoffDone || holder.slot !== 0)) {
@@ -1346,7 +1372,7 @@ export class MatchRules {
         p.maxSpeed = SPEED.defender * 1.18 * SPEED.matchScale;
         target = { x: holder.position.x + holder.velocity.x * 0.22, z: holder.position.z + holder.velocity.z * 0.22 };
         if (Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z) < 2.65 && p.cooldown <= 0) this.requestFlagPull(i, 'up', true);
-      } else if (isBlitzer && holder && this.playClock > (p.team === 'away' ? 0.85 : 0.62)) {
+      } else if (isBlitzer && holder && this.defensiveCoordinator.rules.legalRush(p.id, this.passed, this.handoffDone)) {
         // Blitz / Pass Rush (opponent AI rusher is slower & less oppressive on human QB)
         p.role = 'rusher';
         out.faceTarget = holder.position;
@@ -1431,23 +1457,18 @@ export class MatchRules {
           target.z = d > 0 ? Math.max(target.z, this.los + 0.55) : Math.min(target.z, this.los - 0.55);
         }
 
-        // FF 0.3.4 Backpedal vs Beaten >0.8m Recovery Chase (triggers authentic motion_lab back_turn hip-flip!)
-        const wasChase = p.recoveryChase;
-        if (this.defenderBeaten(p)) p.recoveryChaseUntil = this.totalTime + 0.65;
-        p.recoveryChase = this.totalTime < p.recoveryChaseUntil;
-        if (p.recoveryChase && !wasChase && p.defenseBackpedal && !p.visual && this.specs.has('back_turn')) {
-          this.visual(p, 'back_turn');
-        }
+        coverageMark = this.players[markIdx]?.id;
         if (target) {
           const moveZ = target.z - p.position.z;
           const movingAwayFromOffense = moveZ * d > 0.15;
           p.defenseFacing = d > 0 ? Math.PI : 0;
-          p.defenseBackpedal = !p.recoveryChase && movingAwayFromOffense;
+          p.defenseBackpedal = movingAwayFromOffense;
         }
       }
     }
 
     }
+    if (!attack) this.flipDefender(p, coverageMark);
     if(this.returnExchangeAt>=0&&i===this.owner)target=this.players[this.offenseBase].position;
     if(target&&attack&&i!==this.owner&&this.activeOffensePlay.rushLaneAvoidance)target=this.rushLanes.target(p.position,p.velocity,target,this.players.slice(this.defenseBase,this.defenseBase+5),this.passed||this.handoffDone);
     if (target) {
@@ -1585,7 +1606,8 @@ export class MatchRules {
       const p = this.players[i],
         input = this.aiIntents[i];
       const slotHuman=this.externalControllers?this.slotIntents.get(i):undefined;
-      if (this.externalControllers ? !!slotHuman : (i === this.controlled && !this.autoPlay)) {
+      const humanDriven = this.externalControllers ? !!slotHuman : i === this.controlled && !this.autoPlay;
+      if (humanDriven) {
         const commandHuman=slotHuman??human;
         input.move.x = commandHuman.move.x;
         input.move.z = commandHuman.move.z;
@@ -1635,13 +1657,27 @@ export class MatchRules {
         if(i===this.controlled)this.guideMove?.(input);
       }
 
-      const dropTime=this.snapElapsed-this.snapReceiveSeconds;
-      const dropping=i===this.quarterback&&this.owner===i&&!this.handoffDone&&!this.pendingPass&&dropTime>=0&&dropTime<.8&&this.specs.has('qb_drop');
-      if(dropping){
-        input.move.x=input.move.z=0;
-        if(p.visual?.kind!=='qb_drop')this.visual(p,'qb_drop');
-        p.visual!.elapsed=dropTime*this.specs.get('qb_drop')!.length/.8;
-        p.visual!.rate=0;
+      const qb = i === this.quarterback;
+      const dropTime = this.snapElapsed - this.snapReceiveSeconds;
+      const dropClip = qb ? this.specs.get('qb_drop') : undefined;
+      if (qb && humanDriven && !this.qbDropCancelled && dropTime < QB_DROP_SECONDS
+        && Math.hypot(input.move.x, input.move.z) > QB_DROP_CANCEL_INPUT) {
+        this.qbDropCancelled = true;
+        if (p.visual?.kind === 'qb_drop' || p.visual?.kind === 'qb_snap') {
+          // Discard only momentum owned by the automatic drop; the live command starts this tick.
+          p.visual = undefined;
+          p.velocity.x = p.velocity.z = p.speed = 0;
+          p.lastIntentYaw = Math.atan2(input.move.x, input.move.z);
+        }
+      }
+      const drop = dropClip && !this.qbDropCancelled && this.owner === i && !this.handoffDone
+        && !this.pendingPass && !p.action && p.recovery <= 0 && dropTime >= 0 && dropTime - dt < QB_DROP_SECONDS;
+      const receivingSnap = qb && this.specs.has('qb_snap') && dropTime < 0 && !this.qbDropCancelled;
+      if (drop || receivingSnap) {
+        input.move.x = input.move.z = 0;
+        p.velocity.x = p.velocity.z = p.speed = 0;
+      } else if (qb && (p.visual?.kind === 'qb_drop' || (p.visual?.kind === 'qb_snap' && dropTime >= 0))) {
+        p.visual = undefined;
       }
       if (this.pendingPass && i === this.quarterback) {
         input.move.x = input.move.z = 0;
@@ -1686,14 +1722,36 @@ export class MatchRules {
         }
       }
       const prevZ = p.position.z;
+      const direction = this.direction();
+      const legalRush = p.team !== this.possession && this.defensiveCoordinator.rules.legalRush(p.id, this.passed, this.handoffDone);
+      input.rushThroughLine = legalRush && p.role === 'rusher'
+        && (p.position.z - this.los) * direction > -0.32 && input.move.z * direction < -0.1;
+      if (input.rushThroughLine && input.faceTarget && Math.hypot(input.move.x, input.move.z) > 0.05 && !humanDriven) {
+        const length = Math.hypot(input.move.x, input.move.z);
+        input.move.x /= length;
+        input.move.z /= length;
+      }
       const actionStepDt = p.action && p.action.kind !== 'dive' ? dt * 1.65 : dt;
       stepPlayer(p, input, actionStepDt, this.specs);
-      if(this.aiV2&&p.team!==this.possession&&!this.defensiveCoordinator.rules.legalRush(p.id,this.passed,this.handoffDone)){
+      if(this.aiV2&&p.team!==this.possession&&!legalRush){
         const boundary=this.los+this.direction()*.25;
         if((p.position.z-boundary)*this.direction()<0){p.position.z=boundary;p.velocity.z=0;}
       }
-      if(i===this.quarterback&&this.specs.has('qb_snap')&&this.snapElapsed<this.snapReceiveSeconds){p.position.z=this.qbSnapZ;p.velocity.x=p.velocity.z=0;}
-      if(dropping){const t=dropTime/.8;p.position.z=clamp(this.qbSnapZ-1.45*(1-(1-t)*(1-t))*this.direction(),-FIELD.halfLength+.8,FIELD.halfLength-.8);p.yaw=this.direction()<0?Math.PI:0;}
+      if (drop) {
+        const startTime = clamp((dropTime - dt) / QB_DROP_SECONDS, 0, 1) * dropClip.length;
+        const time = clamp(dropTime / QB_DROP_SECONDS, 0, 1) * dropClip.length;
+        const a = sampleRoot(dropClip, startTime), b = sampleRoot(dropClip, time);
+        const x = p.position.x, z = p.position.z;
+        p.position.x = clamp(x + (b.x - a.x) * direction, -FIELD.halfWidth + 0.6, FIELD.halfWidth - 0.6);
+        p.position.z = clamp(z + (b.z - a.z) * direction, -FIELD.halfLength + 0.8, FIELD.halfLength - 0.8);
+        p.velocity.x = (p.position.x - x) / dt;
+        p.velocity.z = (p.position.z - z) / dt;
+        p.speed = Math.hypot(p.velocity.x, p.velocity.z);
+        p.yaw = direction < 0 ? Math.PI : 0;
+        if (p.visual?.kind !== 'qb_drop') this.visual(p, 'qb_drop');
+        p.visual!.elapsed = time;
+        p.visual!.rate = 0;
+      }
 
       // Codex Wave 1 IFAF QB LOS lock: prevent QB from running across LOS before a legal exchange
       const dir = this.direction() as 1 | -1;
@@ -1729,7 +1787,7 @@ export class MatchRules {
         p.visual.elapsed += dt * (p.visual.rate ?? rate);
         const length = this.specs.get(k)?.length ?? 1;
         if (p.duck && k === 'duck') p.visual.elapsed = Math.min(p.visual.elapsed, length * 0.53);
-        else if (p.visual.elapsed >= length) p.visual = undefined;
+        else if (p.visual.elapsed >= length && !drop) p.visual = undefined;
       }
     }
 

@@ -2413,11 +2413,11 @@ dialog::backdrop {
 
 #open-manual-from-menu{white-space:nowrap;min-width:max-content}#ob-skip-all{background:#eaff85;color:#173d39;font-weight:800}
 
-html,body{overflow:hidden;overscroll-behavior:none;touch-action:none;height:var(--app-height,100dvh)}#app,#world,#markers{height:var(--app-height,100dvh);width:var(--app-width,100vw)}/* Shared center anchors keep both pads symmetric in the visible viewport.
-   Do not replace these with edge-pinned safe-area offsets. */
-.match-stick{--pad-size:132px;width:var(--pad-size);height:var(--pad-size);bottom:max(env(safe-area-inset-bottom),calc(24% - var(--pad-size)/2))}
-.left-stick{left:max(env(safe-area-inset-left),env(safe-area-inset-right),calc(21% - var(--pad-size)/2))}
-.right-stick{right:max(env(safe-area-inset-left),env(safe-area-inset-right),calc(21% - var(--pad-size)/2))}
+html,body{overflow:hidden;overscroll-behavior:none;touch-action:none;height:var(--app-height,100dvh)}#app,#world,#markers{height:var(--app-height,100dvh);width:var(--app-width,100vw)}
+/* Keep both joystick centers symmetrical, including on devices with a one-sided cutout. */
+.match-stick{--pad-size:132px;--pad-inset:max(calc(env(safe-area-inset-left) + 8px),calc(env(safe-area-inset-right) + 8px),calc(18.5% - var(--pad-size)/2));width:var(--pad-size);height:var(--pad-size);bottom:max(calc(env(safe-area-inset-bottom) + 8px),calc(19.5% - var(--pad-size)/2))}
+.left-stick{left:var(--pad-inset)}
+.right-stick{right:var(--pad-inset)}
 @media(max-height:500px){.match-stick{--pad-size:100px}}
 [data-fullscreen]{min-width:40px;min-height:40px;touch-action:manipulation}
 

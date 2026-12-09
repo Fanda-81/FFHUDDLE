@@ -17,16 +17,16 @@ export function makeShenzhenPaint(flipped: boolean): CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   const yard = height * FIELD.yard / (2 * FIELD.halfLength);
   const end = Math.round((FIELD.halfLength - FIELD.goal) / FIELD.yard) * yard;
-  ctx.fillStyle = 'rgba(64, 144, 211, .76)';
+  ctx.fillStyle = 'rgba(52, 135, 198, .74)';
   ctx.fillRect(0, 0, width, end);
   ctx.fillRect(0, height - end, width, end);
 
-  ctx.strokeStyle = 'rgba(255, 253, 239, .94)';
+  ctx.strokeStyle = 'rgba(255, 253, 239, .80)';
   ctx.lineWidth = 3;
   ctx.strokeRect(1.5, 1.5, width - 3, height - 3);
   for (let i = 0; i <= 10; i++) {
     const y = end + i * 5 * yard;
-    ctx.fillStyle = i % 2 === 0 || i === 5 ? 'rgba(255, 253, 239, .94)' : 'rgba(255, 253, 239, .57)';
+    ctx.fillStyle = i % 2 === 0 || i === 5 ? 'rgba(255, 253, 239, .80)' : 'rgba(255, 253, 239, .57)';
     ctx.fillRect(0, y - 1.5, width, 3);
     if (i === 0 || i === 10) continue;
     for (const x of [44, width - 44]) {
@@ -59,8 +59,8 @@ export function buildShenzhenGround(paint: Texture, fade: number, brightness: nu
   };
   const material = new MeshStandardMaterial({
     roughness: 0.92, metalness: 0,
-    color: '#8fa94f', transparent: true, depthWrite: false,
-    normalScale: new Vector2(0.46, 0.46), envMapIntensity: 0.15,
+    color: '#869e4b', transparent: true, depthWrite: false,
+    normalScale: new Vector2(0.72, 0.72), envMapIntensity: 0.09,
   });
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
@@ -77,11 +77,13 @@ export function buildShenzhenGround(paint: Texture, fade: number, brightness: nu
       uniform float turfBrightness;
     `).replace('#include <map_fragment>', `
       vec3 grass = diffuseColor.rgb;
+      float blade = 1.0;
       #ifdef USE_MAP
         vec3 grassSample = texture2D(map, vMapUv).rgb;
-        float grain = dot(grassSample, vec3(0.21, 0.72, 0.07));
-        grass *= clamp(0.70 + 3.2 * grain, 0.73, 1.34);
-        grass *= mix(vec3(1.0), vec3(0.94, 1.05, 0.95), clamp(grassSample.g * 6.0, 0.0, 1.0));
+        vec3 leaf = clamp(grassSample / vec3(0.066, 0.113, 0.027), 0.37, 1.9);
+        blade = dot(leaf, vec3(0.23, 0.68, 0.09));
+        float broadGrass = dot(texture2D(map, vMapUv * 0.28).rgb, vec3(0.21, 0.72, 0.07));
+        grass *= mix(vec3(0.84), leaf, 0.54) * clamp(0.79 + broadGrass * 2.4, 0.81, 1.16);
       #endif
       vec2 fromApron = abs(bayGround) - apronHalf;
       float distanceOut = length(max(fromApron, 0.0));
@@ -89,15 +91,15 @@ export function buildShenzhenGround(paint: Texture, fade: number, brightness: nu
       if (coverage < 0.004) discard;
       float distanceToWall = abs(max(fromApron.x, fromApron.y));
       float contactAO = (1.0 - smoothstep(0.02, 0.85, distanceToWall)) * 0.23;
-      float mow = smoothstep(-0.2, 0.2, sin(bayGround.y * 0.739)) * 0.045;
-      float macro = sin(bayGround.x * 0.73 + bayGround.y * 0.19) * sin(bayGround.y * 0.83) * 0.035;
+      float mow = smoothstep(-0.2, 0.2, sin(bayGround.y * 0.739)) * 0.031;
+      float macro = sin(bayGround.x * 0.73 + bayGround.y * 0.19) * sin(bayGround.y * 0.83) * 0.027;
       grass *= (1.0 - contactAO + mow + macro) * turfBrightness;
       vec2 paintUV = bayGround / (pitchHalf * 2.0) + 0.5;
       paintUV.y = 1.0 - paintUV.y;
       if (all(lessThanEqual(abs(bayGround), pitchHalf))) {
         vec4 paint = texture2D(pitchPaint, paintUV);
-        float paintGrain = clamp(0.69 + dot(grass, vec3(0.21, 0.72, 0.07)), 0.73, 1.15);
-        grass = mix(grass * 1.055, paint.rgb * paintGrain, paint.a);
+        float paintGrain = clamp(0.42 + 0.57 * blade, 0.43, 1.23);
+        grass = mix(grass * 1.04, paint.rgb * paintGrain, paint.a);
       }
       diffuseColor = vec4(grass, coverage);
     `);
@@ -108,11 +110,11 @@ export function buildShenzhenGround(paint: Texture, fade: number, brightness: nu
   root.receiveShadow = true;
   // Draw the blended turf after opaque objects and before translucent field markings and player indicators.
   root.renderOrder = -10;
-  function setGrass(color: Texture, normal: Texture, roughness: Texture) {
+  function setGrass(color: Texture, normal: Texture, roughness: Texture, maxAnisotropy: number) {
     for (const texture of [color, normal, roughness]) {
       texture.wrapS = texture.wrapT = RepeatWrapping;
-      texture.repeat.set(fullWidth / 2.5, fullLength / 2.5);
-      texture.anisotropy = 2;
+      texture.repeat.set(fullWidth / 1.7, fullLength / 1.7);
+      texture.anisotropy = Math.min(8, maxAnisotropy);
       texture.needsUpdate = true;
     }
     material.map = color;

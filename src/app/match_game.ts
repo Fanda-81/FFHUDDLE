@@ -2,7 +2,7 @@ import {MatchPhase} from '../core/net/protocol';
 import {OnlineMatch} from './online_match';
 import {AIDebugOverlay} from './ai_debug';
 import {viewportWidth,viewportHeight} from './viewport';
-import {mobileDevice,loadQuality,saveQuality} from './mobile_quality';
+import {MOBILE_DPR_MAX,mobileDevice,loadQuality,saveQuality} from './mobile_quality';
 import {AutoMatchSeries} from '../core/auto_match_series';
 import {sampleGodotPass} from '../core/passing';
 import {RecordedMatchAudio} from '../ui/recorded_match_audio';
@@ -1112,7 +1112,7 @@ export class MatchGame {
     this.input?.reset();
     this.charging = undefined;
     this.accumulator = 0;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.dpr));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.dpr, mobileDevice() ? MOBILE_DPR_MAX : Infinity));
     this.renderer.setSize(viewportWidth(), viewportHeight(), false);
     this.camera.aspect = viewportWidth() / viewportHeight();
     this.updateCameraFov();
@@ -1127,7 +1127,9 @@ export class MatchGame {
     this.camera.fov=this.embedded&&this.camera.aspect<1
       ? Math.min(105,2*Math.atan(Math.tan(verticalFov*Math.PI/360)/this.camera.aspect)*180/Math.PI)
       : verticalFov;
-    this.camera.updateProjectionMatrix();
+    const width = viewportWidth(), height = viewportHeight();
+    if (width >= height) this.camera.setViewOffset(width, height, 0, 0.10 * height, width, height);
+    else this.camera.clearViewOffset();
   }
 
   private passInput(index:number,charge:number){
@@ -1475,6 +1477,8 @@ export class MatchGame {
           online?p.position.x:this.previous[o] + (p.position.x - this.previous[o]) * alpha,
           online?p.position.z:this.previous[o + 1] + (p.position.z - this.previous[o + 1]) * alpha,
           online?p.yaw:this.previous[o + 2] + angleDelta(this.previous[o + 2], p.yaw) * alpha,
+          undefined,
+          i === m.quarterback,
         );
       }
 

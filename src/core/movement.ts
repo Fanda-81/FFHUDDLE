@@ -12,7 +12,8 @@ export const MOVE = {
   plantRatio: 0.58,
   turnRate: 10,
   pivotRate: 18,
-  recoveryTurnMult: 1.8, // FF 0.3.4 beaten >0.8m hip-flip turn boost
+  recoveryTurnRate: Math.PI / 0.12,
+  backpedalSpeedRatio: 0.64,
 };
 
 export type MovementPhase = 'idle' | 'accelerating' | 'cruising' | 'braking' | 'planting' | 'pivoting' | 'action';
@@ -41,7 +42,7 @@ function integrate(p: PlayerState, dt: number, prevYaw: number, prevSpeed: numbe
   p.yawRate = angleDelta(prevYaw, p.yaw) / Math.max(dt, 0.001);
   p.longitudinalAccel = (p.speed - prevSpeed) / Math.max(dt, 0.001);
   if (p.defenseBackpedal && p.speed > 0.2) p.motion = 'backpedal';
-  else p.motion = p.speed < 0.15 ? 'idle' : p.speed > 3.5 ? 'run' : 'jog';
+  else p.motion = p.speed < 0.15 ? 'idle' : (p.recoveryChase && p.speed > 0.35) || p.speed > 3.5 ? 'run' : 'jog';
 }
 
 /**
@@ -73,7 +74,7 @@ export function stepMovement(p: PlayerState, intent: PlayerIntent, dt: number): 
   // FF 0.3.4 Backpedal facing & speed ratio (55%-65% of max speed while facing offense)
   if (p.defenseBackpedal && !p.recoveryChase && p.defenseFacing !== undefined) {
     aim = p.defenseFacing;
-    ceiling = Math.min(ceiling, baseMax * 0.64);
+    ceiling = Math.min(ceiling, baseMax * MOVE.backpedalSpeedRatio);
   }
 
   // Pass-rusher target lock, slow approach on reverse pull, & overshoot brake
@@ -82,28 +83,37 @@ export function stepMovement(p: PlayerState, intent: PlayerIntent, dt: number): 
       dz = intent.faceTarget.z - p.position.z,
       distance = Math.hypot(dx, dz);
     aim = distance > 0.08 ? Math.atan2(dx, dz) : p.yaw;
-    if (distance > p.focusDistance + 0.005 && p.focusDistance < 1 && speed > 1.2 && p.velocity.x * dx + p.velocity.z * dz < 0 && p.overshootCooldown <= 0) {
+    if (!intent.rushThroughLine && distance > p.focusDistance + 0.005 && p.focusDistance < 1 && speed > 1.2 && p.velocity.x * dx + p.velocity.z * dz < 0 && p.overshootCooldown <= 0) {
       p.overshootTimer = Math.max(0.18, speed / MOVE.hardDeceleration + 0.04);
       p.overshootCooldown = 1;
     }
     p.focusDistance = distance;
     const toward = intent.move.x * dx + intent.move.z * dz;
-    ceiling = toward > 0 ? Math.min(ceiling, 0.8 + Math.max(0, distance - 0.55) * 1.5) : Math.min(ceiling, 2.5);
+    if (toward <= 0) ceiling = Math.min(ceiling, 2.5);
+    else if (!intent.rushThroughLine) ceiling = Math.min(ceiling, 0.8 + Math.max(0, distance - 0.55) * 1.5);
   }
 
-  const baseTurnRate = p.role === 'rusher' ? 13 : p.recoveryChase ? MOVE.turnRate * MOVE.recoveryTurnMult : MOVE.turnRate;
+  const baseTurnRate = p.role === 'rusher' ? 13 : p.recoveryChase ? MOVE.recoveryTurnRate : MOVE.turnRate;
   const face = (rate: number) => {
+    if (p.recoveryChase && p.role !== 'rusher' && Math.hypot(p.velocity.x, p.velocity.z) > 0.05)
+      aim = Math.atan2(p.velocity.x, p.velocity.z);
     p.yaw += clamp(angleDelta(p.yaw, aim), -rate * dt, rate * dt);
   };
 
   if (intent.brake) p.hardStopping = true;
+  if (intent.rushThroughLine && !p.hardStopping) {
+    p.plantRemaining = 0;
+    p.reverseBraking = false;
+    p.overshootTimer = 0;
+    if (p.movementPhase === 'pivoting') p.movementPhase = 'accelerating';
+  }
   if (!moving || p.hardStopping || p.overshootTimer > 0) {
     p.reverseBraking = false;
     p.plantRemaining = 0;
     brake(p, p.hardStopping || p.overshootTimer > 0 ? MOVE.hardDeceleration : MOVE.deceleration, dt);
     p.movementPhase = p.speed > 0.05 ? 'braking' : 'idle';
     if (p.speed < 0.05) p.hardStopping = false;
-    if (p.role === 'rusher' || p.defenseBackpedal) face(13);
+    if (p.role === 'rusher' || p.defenseBackpedal || p.recoveryChase) face(baseTurnRate);
     integrate(p, dt, prevYaw, prevSpeed);
     return;
   }
@@ -112,11 +122,11 @@ export function stepMovement(p: PlayerState, intent: PlayerIntent, dt: number): 
   if (p.reverseBraking && dot > 0.45) p.reverseBraking = false;
 
   // 44047200 §2.3 Branch 3: θ >= ~110° at speed -> Hard brake + 180° pivot
-  if ((dot < -0.35 && speed > 0.55) || p.reverseBraking) {
+  if (!intent.rushThroughLine && ((dot < -0.35 && speed > 0.55) || p.reverseBraking)) {
     p.reverseBraking = true;
     p.movementPhase = 'braking';
     brake(p, MOVE.reverseDeceleration, dt);
-    if (p.role === 'rusher' || p.defenseBackpedal) face(13);
+    if (p.role === 'rusher' || p.defenseBackpedal || p.recoveryChase) face(baseTurnRate);
     if (p.speed <= 0.3) {
       p.velocity.x = 0;
       p.velocity.z = 0;
@@ -132,7 +142,7 @@ export function stepMovement(p: PlayerState, intent: PlayerIntent, dt: number): 
 
   if (p.movementPhase === 'pivoting') {
     p.plantRemaining = Math.max(0, p.plantRemaining - dt);
-    if (p.plantRemaining === 0) face(p.role === 'rusher' ? 13 : MOVE.pivotRate);
+    if (p.plantRemaining === 0) face(p.recoveryChase || p.role === 'rusher' ? baseTurnRate : MOVE.pivotRate);
     p.velocity.x = 0;
     p.velocity.z = 0;
     p.speed = 0;
@@ -144,7 +154,7 @@ export function stepMovement(p: PlayerState, intent: PlayerIntent, dt: number): 
   }
 
   // 44047200 §2.3 Branch 2: sharp ~50°-110° cut at speed -> single-cached plant speed (no per-frame compound decay!)
-  if (speed > 2.1 && Math.abs(angleDelta(p.lastIntentYaw, request)) > 0.9 && dot > -0.35 && p.plantRemaining <= 0) {
+  if (!intent.rushThroughLine && speed > 2.1 && Math.abs(angleDelta(p.lastIntentYaw, request)) > 0.9 && dot > -0.35 && p.plantRemaining <= 0) {
     p.plantRemaining = MOVE.plantDuration;
     p.plantSpeed = Math.max(1.3, speed * MOVE.plantRatio);
   }
@@ -163,7 +173,8 @@ export function stepMovement(p: PlayerState, intent: PlayerIntent, dt: number): 
   const driveRate = MOVE.driveAcceleration * Math.pow(Math.max(0, 1 - speedRatio), 0.75) + MOVE.minAcceleration;
   const accelRate = Math.max(MOVE.acceleration, driveRate);
 
-  const turnPenalty = p.role === 'rusher' || p.defenseBackpedal ? 1 : 1 - 0.3 * Math.min(1, Math.abs(delta) / Math.PI);
+  const turnPenalty = p.role === 'rusher' || p.defenseBackpedal || p.recoveryChase
+    ? 1 : 1 - 0.3 * Math.min(1, Math.abs(delta) / Math.PI);
   const target = ceiling * magnitude * turnPenalty;
   const dx = (intent.move.x / Math.max(magnitude, 0.001)) * target - p.velocity.x;
   const dz = (intent.move.z / Math.max(magnitude, 0.001)) * target - p.velocity.z;

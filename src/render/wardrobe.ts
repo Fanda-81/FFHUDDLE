@@ -1040,6 +1040,7 @@ export function buildSoftHeadgear(styleIndex: number, gender: PlayerGender): Gro
     const clone = proto.clone(true);
     clone.traverse((obj) => {
       if (!(obj instanceof Mesh)) return;
+      obj.userData.sharedHeadgearGeometry = true;
       obj.castShadow = true;
       obj.receiveShadow = true;
       const tintMat = (src: Material): Material => {
@@ -1088,7 +1089,7 @@ export function disposeAttachmentGroup(group: Group): void {
   const mats = new Set<Material>();
   group.traverse((o) => {
     if (o instanceof Mesh) {
-      geos.add(o.geometry);
+      if (!o.userData.sharedHeadgearGeometry) geos.add(o.geometry);
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) mats.add(m);
     }
   });

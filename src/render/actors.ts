@@ -253,6 +253,7 @@ export class ActorView {
   private outlineMaterial: MeshLambertMaterial;
   private hatGroup?: Group;
   private headgearGroup?: Group;
+  private headAttachmentKey: number | string = 0;
   private soles: { mesh: SkinnedMesh; indices: readonly number[] }[] = [];
   private skeletons = new Set<SkinnedMesh['skeleton']>();
   private flags: FlagSprings;
@@ -262,6 +263,10 @@ export class ActorView {
   private smoothPitch = 0;
   private smoothHeadYaw = 0;
   private procQuat = new Quaternion();
+  private readonly animatedHead = new Quaternion();
+  private readonly animatedSpine = new Quaternion();
+  private headAdjusted = false;
+  private spineAdjusted = false;
   private axisX = new Vector3(1, 0, 0);
   private axisY = new Vector3(0, 1, 0);
   private axisZ = new Vector3(0, 0, 1);
@@ -537,6 +542,7 @@ export class ActorView {
   }
 
   reset(): void {
+    this.restoreProceduralRig();
     this.mixer.stopAllAction();
     this.current = undefined;
     this.currentAction = undefined;
@@ -581,7 +587,7 @@ export class ActorView {
 
     const visited = new Set<Material>();
     this.model.traverse((n) => {
-      if (!(n instanceof Mesh) || n.name.startsWith('__outline_') || n.name.startsWith('__santa') || n.name.startsWith('__soft')) return;
+      if (!(n instanceof Mesh) || n.name.startsWith('__outline_') || n.userData.headAttachment) return;
       const mats = Array.isArray(n.material) ? n.material : [n.material];
       for (const m of mats) {
         if (!(m instanceof MeshStandardMaterial) || visited.has(m)) continue;
@@ -646,23 +652,26 @@ export class ActorView {
     const effectiveHairMesh = hairOpt.santaHat && headgearIdx === 0 ? undefined : hairOpt.mesh;
     this.applyPartVisibility(look.topStyle, look.bottomStyle, gloveOpt.visible, effectiveHairMesh);
 
-    // 2. Mount/remove realistic plush Christmas Santa Hat & soft protective headgear on Head bone
-    if (this.hatGroup) {
-      this.hatGroup.removeFromParent();
-      disposeAttachmentGroup(this.hatGroup);
-      this.hatGroup = undefined;
-    }
-    if (this.headgearGroup) {
-      this.headgearGroup.removeFromParent();
-      disposeAttachmentGroup(this.headgearGroup);
-      this.headgearGroup = undefined;
-    }
-    if (headgearIdx > 0 && this.head) {
-      this.headgearGroup = buildSoftHeadgear(headgearIdx, this.gender);
-      if (this.headgearGroup) this.head.add(this.headgearGroup);
-    } else if (hairOpt.santaHat && this.head) {
-      this.hatGroup = buildRealisticSantaHat(hairOpt.santaHat, this.gender);
-      this.head.add(this.hatGroup);
+    const attachmentKey = headgearIdx || hairOpt.santaHat || 0;
+    if (attachmentKey !== this.headAttachmentKey) {
+      this.headAttachmentKey = attachmentKey;
+      const previous = this.hatGroup ?? this.headgearGroup;
+      if (previous) {
+        previous.removeFromParent();
+        disposeAttachmentGroup(previous);
+      }
+      this.hatGroup = typeof attachmentKey === 'string' ? buildRealisticSantaHat(hairOpt.santaHat!, this.gender) : undefined;
+      this.headgearGroup = headgearIdx ? buildSoftHeadgear(headgearIdx, this.gender) : undefined;
+      const attachment = this.hatGroup ?? this.headgearGroup;
+      if (attachment && this.head) {
+        attachment.traverse(node => {
+          if (node instanceof Mesh) {
+            node.frustumCulled = false;
+            node.userData.headAttachment = true;
+          }
+        });
+        this.head.add(attachment);
+      }
     }
 
     // 3. Build dynamic 0-99 jersey front/back textures (no numbers on pants/tights!)
@@ -690,7 +699,7 @@ export class ActorView {
     // 4. Apply materials across wardrobe parts without mutating face skin or losing original baked textures
     const visited = new Set<Material>();
     this.model.traverse((n) => {
-      if (!(n instanceof Mesh) || n.name.startsWith('__outline_') || n.name.startsWith('__santa') || n.name.startsWith('__soft')) return;
+      if (!(n instanceof Mesh) || n.name.startsWith('__outline_') || n.userData.headAttachment) return;
       if(shoeTex && /^WD_Shoe[LR]/.test(n.name))prepareEquipmentUv(n,'shoe');
       if(gloveTex && /^WD_Gloves/.test(n.name))prepareEquipmentUv(n,'glove');
       const mats = Array.isArray(n.material) ? n.material : [n.material];
@@ -770,6 +779,7 @@ export class ActorView {
 
   /** Applies an interpolated Codex ReplayActor snapshot directly without running live physics/springs. */
   applyReplayPose(sample: ReplayActor): void {
+    this.restoreProceduralRig();
     this.flags.enabled = false;
     this.cloth.enabled = false;
     this.setFlagSides(sample.leftFlag, sample.rightFlag);
@@ -804,7 +814,7 @@ export class ActorView {
     this.feet[5] = this.r.z;
   }
 
-  private switchTo(name: MotionKind, time?: number): void {
+  private switchTo(name: MotionKind, time?: number, fadeOverride?: number): void {
     const next = this.actions.get(name);
     if (!next) return;
     const prevSlot = this.current ? MOTION_LIBRARY[this.current] : undefined;
@@ -820,7 +830,7 @@ export class ActorView {
     next.reset().setEffectiveWeight(1).setEffectiveTimeScale(1);
     next.time = startTime;
     next.play();
-    const fade = nextSlot?.fadeIn ?? 0.1;
+    const fade = fadeOverride ?? nextSlot?.fadeIn ?? 0.1;
     if (this.currentAction && this.currentAction !== next) this.currentAction.crossFadeTo(next, fade, false);
     this.currentAction = next;
     this.current = name;
@@ -846,6 +856,12 @@ export class ActorView {
       this.activeUpperSerial = -1;
     }
     return false;
+  }
+
+  private restoreProceduralRig(): void {
+    if (this.headAdjusted) this.head?.quaternion.copy(this.animatedHead);
+    if (this.spineAdjusted) this.spine?.quaternion.copy(this.animatedSpine);
+    this.headAdjusted = this.spineAdjusted = false;
   }
 
   /** Layer 2 Procedural Rig Polish (44047200 §5.3 + FF receiver_head_look.gd) */
@@ -875,6 +891,8 @@ export class ActorView {
     this.smoothPitch += (targetPitch - this.smoothPitch) * blend;
 
     if (this.spine && (Math.abs(this.smoothBank) > 0.002 || Math.abs(this.smoothPitch) > 0.002)) {
+      this.animatedSpine.copy(this.spine.quaternion);
+      this.spineAdjusted = true;
       this.procQuat.setFromAxisAngle(this.axisZ, this.smoothBank);
       this.spine.quaternion.multiply(this.procQuat);
       this.procQuat.setFromAxisAngle(this.axisX, this.smoothPitch);
@@ -882,7 +900,8 @@ export class ActorView {
     }
 
     let targetHeadYaw = 0;
-    if (p.lookTarget && !p.action) {
+    if (p.visual?.kind === 'celebrate') this.smoothHeadYaw = 0;
+    if (p.lookTarget && !p.action && !isQbOrPassVisual && p.visual?.kind !== 'celebrate') {
       const dx = p.lookTarget.x - p.position.x;
       const dz = p.lookTarget.z - p.position.z;
       if (dx * dx + dz * dz > 0.25) {
@@ -892,6 +911,8 @@ export class ActorView {
     }
     this.smoothHeadYaw += (targetHeadYaw - this.smoothHeadYaw) * blend;
     if (this.head && Math.abs(this.smoothHeadYaw) > 0.003) {
+      this.animatedHead.copy(this.head.quaternion);
+      this.headAdjusted = true;
       this.procQuat.setFromAxisAngle(this.axisY, this.smoothHeadYaw);
       this.head.quaternion.multiply(this.procQuat);
     }
@@ -899,6 +920,7 @@ export class ActorView {
 
   /** Direct preview update for 3D Locker Room character stage (plays real male/female card reveal clip!) */
   updatePreview(dt: number, yaw: number, previewClip: MotionKind = 'idle'): void {
+    this.restoreProceduralRig();
     const desired = this.actions.has(previewClip) ? previewClip : 'idle';
     if (this.current !== desired) this.switchTo(desired, 0);
     this.currentAction?.setEffectiveTimeScale(0.95);
@@ -924,9 +946,14 @@ export class ActorView {
   }
 
   /** Once per visible frame; rule catch-up never evaluates this full skeleton. */
-  update(p: PlayerState, dt: number, x = p.position.x, z = p.position.z, yaw = p.yaw, actionTime = p.action?.elapsed): void {
+  update(p: PlayerState, dt: number, x = p.position.x, z = p.position.z, yaw = p.yaw, actionTime = p.action?.elapsed, quarterback = false): void {
+    this.restoreProceduralRig();
     const maskedUpper = this.updateUpperLayer(p);
-    const fullAction = p.action ?? (!maskedUpper ? p.visual : undefined);
+    const leavingPocketPose = this.current?.startsWith('qb_') && p.speed > 0.05;
+    const qbRunning = quarterback && (p.speed > 0.35 || leavingPocketPose
+      || (p.speed >= 0.25 && (this.current === 'jog' || this.current === 'run')));
+    const pocketPose = p.visual?.kind === 'qb_snap' || p.visual?.kind === 'qb_signal' || p.visual?.kind === 'qb_motion';
+    const fullAction = p.action ?? (!maskedUpper && !(qbRunning && pocketPose) ? p.visual : undefined);
     const resolvedTime = actionTime ?? fullAction?.elapsed;
     this.searchClock -= dt;
 
@@ -936,15 +963,22 @@ export class ActorView {
         this.lastActionId = fullAction.serial;
       }
       this.actionWasActive = true;
+    } else if (qbRunning || (p.recoveryChase && p.speed > 0.35)) {
+      const kind = p.recoveryChase || p.speed >= 3.5 ? 'run' : 'jog';
+      if (this.current !== kind) this.switchTo(kind, undefined, 0.10);
+      this.actionWasActive = false;
+    } else if (quarterback && p.speed < 0.25) {
+      if (this.current !== 'idle') this.switchTo('idle', undefined, 0.10);
+      this.actionWasActive = false;
     } else if (
       p.defenseBackpedal ||
       (p.role === 'rusher' && p.speed > 0.2 && p.velocity.x * Math.sin(p.yaw) + p.velocity.z * Math.cos(p.yaw) < -0.2 * p.speed)
     ) {
       if (this.current !== 'backpedal') this.switchTo('backpedal');
       this.actionWasActive = false;
-    } else if (p.role === 'rusher' && (p.movementPhase === 'accelerating' || p.speed < 0.2)) {
+    } else if (p.role === 'rusher' && (p.speed < 0.2 || (p.speed < 2.8 && p.movementPhase === 'accelerating'))) {
       const next:MotionKind=p.speed<0.2?'rusher_ready':'rusher_accel';
-      if(this.current!==next)this.switchTo(next);
+      if(this.current!==next)this.switchTo(this.actions.has(next) ? next : p.speed < 0.2 ? 'idle' : 'run');
       this.actionWasActive=false;
     } else if (p.motion === 'wr_stance' || p.motion === 'cb_stance' || p.motion === 'snap') {
       if (this.current !== p.motion) this.switchTo(p.motion, p.motion === 'snap' ? 0.02 : undefined);
@@ -954,6 +988,8 @@ export class ActorView {
       this.actionWasActive ||
       !this.current ||
       this.current === 'backpedal' ||
+      this.current === 'rusher_ready' ||
+      this.current === 'rusher_accel' ||
       this.current === 'wr_stance' ||
       this.current === 'cb_stance' ||
       this.current === 'snap' ||

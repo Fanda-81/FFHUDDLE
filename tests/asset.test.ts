@@ -7,6 +7,7 @@ import { loadNumericAsset } from '../tools/numeric_asset.ts';
 import { createDatabase, type MotionIndex } from '../src/motion/database.ts';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { ActorView } from '../src/render/actors.ts';
+import { DEFAULT_ROSTER_LOOKS, hairStylesForGender } from '../src/render/wardrobe';
 import { createPlayer } from '../src/core/simulation.ts';
 import type { MotionKind, MotionManifest, Skill } from '../src/contracts/index.ts';
 
@@ -46,5 +47,38 @@ test('real exported rig: every clip moves, clone bones are independent, source s
    }
    assert.equal(actor.clip,spec.name as MotionKind);assert.ok(correctedMin>=(isReveal?-0.005:.043),`${spec.name} sole penetrates field: ${correctedMin}`);actor.dispose();
   }
+ const actor = new ActorView({model:gltf.scene,clips:gltf.animations,manifest,database}, 0xffaa55);
+ const documentBefore = Object.getOwnPropertyDescriptor(globalThis,'document');
+ const ctx = new Proxy({}, {get: (_, key) => key === 'createLinearGradient'
+   ? () => ({addColorStop() {}}) : () => {}});
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement:() => ({getContext:() => ctx})}});
+ try {
+  const hairStyle = hairStylesForGender('male').findIndex(x => x.santaHat === 'classic');
+  const look = {...DEFAULT_ROSTER_LOOKS[0], hairStyle, headgear:0};
+  actor.applyLook(look);
+  const hat = actor.model.getObjectByName('__santa_hat');
+  assert.ok(hat?.parent instanceof Bone && hat.parent.name.endsWith('Head'));
+  const localPosition = hat.position.clone(), localRotation = hat.quaternion.clone();
+  const p = createPlayer('hat','home',0,0);
+  p.speed = 0.9; p.visual = {kind:'qb_signal', elapsed:0, serial:1};
+  actor.update(p,1/60,0,0,0,undefined,true);
+  assert.equal(actor.clip,'jog','moving QB must use a gait even while a pocket pose is pending');
+  p.speed = 0; p.visual = {kind:'celebrate', elapsed:0, serial:2};
+  for(let frame=0;frame<60;frame++){
+   p.visual.elapsed=frame/60;
+   p.lookTarget={x:5,z:5};
+   actor.update(p,1/60,0,0,frame/15);
+   assert.equal(actor.clip,'celebrate');
+   assert.equal(hat.parent?.name.endsWith('Head'),true);
+   assert.ok(hat.position.equals(localPosition) && hat.quaternion.equals(localRotation));
+   hat.traverse(node=>{if(node instanceof Mesh)assert.equal(node.frustumCulled,false);});
+  }
+  actor.applyLook({...look,number:13});
+  assert.equal(actor.model.getObjectByName('__santa_hat'),hat,'number update must keep the existing hat');
+ } finally {
+  if(documentBefore)Object.defineProperty(globalThis,'document',documentBefore);
+  else Reflect.deleteProperty(globalThis,'document');
+  actor.dispose();
+ }
  gltf.scene.traverse(n=>{if(n instanceof Mesh){n.geometry.dispose();for(const m of Array.isArray(n.material)?n.material:[n.material])m.dispose();}});
 });

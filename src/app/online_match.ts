@@ -1,4 +1,5 @@
 import {ACTION_IDS,MatchSimulation} from '../core/sim/match_simulation';
+import {QB_DROP_SECONDS} from '../core/sim/match_rules';
 import {getDefensePlan,getOffensePlay,OFFENSE_PLAYS,DEFENSE_PLANS} from '../core/playbook';
 import {MatchPhase,type MatchStateSnapshot,type DownResetSnapshot} from '../core/net/protocol';
 import {MatchSocket,matchSocketUrl,type ControlMessage,type RoomReady} from '../core/net/ws_client';
@@ -204,10 +205,17 @@ export class OnlineMatch {
       const dy=next.yaw-prior.yaw;p.yaw=prior.yaw+Math.atan2(Math.sin(dy),Math.cos(dy))*alpha;
       p.velocity.x=next.vx;p.velocity.z=next.vz;p.speed=Math.hypot(next.vx,next.vz);
       const motion=ACTION_IDS[next.action]??'idle';
+      p.defenseBackpedal = motion === 'backpedal';
+      p.recoveryChase = next.slot >= 5 && motion === 'run';
+      p.role = motion.startsWith('rusher_') ? 'rusher' : 'runner';
       if(p.motion!==motion){p.motion=motion;p.actionSerial++;p.visual=undefined;}
       if(!['idle','jog','run','backpedal'].includes(motion)){
         p.visual??={kind:motion,serial:p.actionSerial,elapsed:0};
-        p.visual.elapsed=Math.min(view.specs.get(motion)?.length??1,p.visual.elapsed+dt);
+        const length=view.specs.get(motion)?.length??1;
+        const clock=lerp(a.playClockMs,b.playClockMs)/1000;
+        p.visual.elapsed = motion === 'qb_drop'
+          ? length * Math.max(0, Math.min(1, (clock - view.snapReceiveSeconds) / QB_DROP_SECONDS))
+          : Math.min(length,p.visual.elapsed+dt);
       }
       if(next.hasBall)view.carrierFlags={...view.carrierFlags,leftFlag:next.leftFlag,rightFlag:next.rightFlag};
     }

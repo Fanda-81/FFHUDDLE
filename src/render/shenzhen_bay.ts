@@ -200,7 +200,7 @@ export class ShenzhenBay implements StreetScene {
       if (index === 0) texture.colorSpace = SRGBColorSpace;
       loaded[index] = texture;
       if (++ready === urls.length) {
-        this.ground?.setGrass(loaded[0], loaded[1], loaded[2]);
+        this.ground?.setGrass(loaded[0], loaded[1], loaded[2], this.renderer.capabilities.getMaxAnisotropy());
         this.host.dataset.shenzhenTurf = 'ready';
       }
     }, () => { this.host.dataset.shenzhenTurf = 'error'; }));
@@ -213,7 +213,18 @@ export class ShenzhenBay implements StreetScene {
   }
 
   private createSky(texture: Texture) {
-    return new GroundedSkybox(texture, this.params.height, this.params.radius, this.mobile ? 24 : 32);
+    const sky = new GroundedSkybox(texture, this.params.height, this.params.radius, this.mobile ? 24 : 32);
+    const positions = sky.geometry.getAttribute('position');
+    const horizonDrop = Math.min(14, this.params.height * 0.86);
+    for (let i = 0; i < positions.count; i++) {
+      const y = positions.getY(i);
+      // Lower the upper dome without reprojecting the photo's skyline onto the ground band.
+      const weight = Math.max(0, Math.min(1, 1 + y / this.params.height));
+      const skyline = Math.max(0, y) * Math.max(0, 1 - y / 100) * 0.40;
+      positions.setY(i, y - horizonDrop * weight - skyline);
+    }
+    positions.needsUpdate = true;
+    return sky;
   }
 
   private placeSky() {

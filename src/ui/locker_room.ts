@@ -1,4 +1,4 @@
-import {mobileDevice} from '../app/mobile_quality';
+import {MOBILE_DPR_MAX,mobileDevice} from '../app/mobile_quality';
 import {loadOriginalUniformImages} from '../render/wardrobe';
 import {viewportWidth,viewportHeight} from '../app/viewport';
 import {BALL_STYLES, getBallStyle, setBallStyle, loadFootball, setFootballStyle, subscribeBallStyle} from '../render/football';
@@ -481,7 +481,7 @@ export class LockerRoomOverlay {
     if (!this.renderer || !this.camera || !this.visible) return;
     const w = this.root.clientWidth || viewportWidth();
     const h = this.root.clientHeight || viewportHeight();
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, mobileDevice() ? MOBILE_DPR_MAX : 1.5));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / Math.max(1, h);
     this.camera.fov = h <= 500 ? 39 : 34;
