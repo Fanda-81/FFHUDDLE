@@ -1,0 +1,27 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {MatchSimulation,FIXED_DT} from '../src/core/sim/match_simulation';
+import {MatchPhase,encodeFramePacket,decodeFramePacket,encodeDownResetJson,decodeDownResetJson,FRAME_BYTES} from '../src/core/net/protocol';
+import {FixedStepClock} from '../src/core/sim/fixed_step';
+import type {InputCommand} from '../src/core/sim/input';
+import type {ClipSpec,MotionKind} from '../src/contracts';
+const specs=new Map<MotionKind,ClipSpec>(['motion.json','qb/motion.json','mocap-20261208/motion.json'].flatMap(f=>JSON.parse(readFileSync('public/assets/'+f,'utf8')).clips).map((c:ClipSpec)=>[c.name,c]));
+const neutral:InputCommand={moveX:0,moveY:0,sprint:false,action:'none'};
+test('Node: huddle, reset, snap, routes, pass flight, dead ball; seeded replay identical',()=>{
+ const run=()=>{const m=new MatchSimulation(specs,123);m.beginHuddle();assert.equal(m.networkPhase,MatchPhase.HUDDLE_SELECT);m.submitPlay('home','O01');m.submitPlay('away','D01');assert.equal(m.networkPhase,MatchPhase.PRE_SNAP);assert.equal(decodeDownResetJson(encodeDownResetJson(m.downResetSnapshot())).players.length,10);
+ m.step({0:{...neutral,action:'snap'}});for(let i=0;i<30;i++)m.step({[m.slotIndex(m.controlled)]:neutral});
+ let sent=false,flight=false;for(let i=0;i<240&&m.phase!=='dead';i++){const target=[2,3,4,1].find(s=>m.eligible(m.playerIndex(s)));const input={...neutral,action:!sent&&target!==undefined?'pass_lob':'none',targetSlot:target} as InputCommand;m.step({[m.slotIndex(m.controlled)]:input});sent ||=!!m.pendingPass||!!m.flight;flight ||=!!m.flight;}
+ assert.ok(sent,'pass accepted');assert.ok(flight,'ball flew');assert.equal(m.phase,'dead');assert.equal(m.networkPhase,MatchPhase.WHISTLE_DEAD);return m.downResetSnapshot();};assert.deepEqual(run(),run());
+});
+test('wire v1: 144 bytes, centimetres, flags, owner, actions, clocks and buffer offsets',()=>{
+ const m=new MatchSimulation(specs);const s=m.snapshot();s.ball={x:2.123,y:3.456,z:-5.678,ownerSlot:null,flying:true};s.players.forEach((p,i)=>{p.hasBall=false;p.x=i*1.123;p.z=-i*2.987;p.vx=-1.23;p.vz=5.43;p.yaw=i*.71;p.action=i+20;p.leftFlag=i%2===0;p.rightFlag=i%3===0;p.sprint=i%2===1;p.controller=i%2?'remote_human':'ai_bot';});const b=encodeFramePacket(s);console.log('FRAME_PACKET_BYTES='+b.byteLength);assert.equal(b.byteLength,FRAME_BYTES);assert.ok(b.byteLength<300);const padded=new Uint8Array(b.length+7);padded.set(b,7);const d=decodeFramePacket(padded.subarray(7));assert.deepEqual(d.ball,{...s.ball,x:2.12,y:3.46,z:-5.68});for(let i=0;i<10;i++){const a=s.players[i],v=d.players[i];for(const k of ['x','z','vx','vz'] as const)assert.ok(Math.abs(a[k]-v[k])<=.02);for(const k of ['slot','action','hasBall','leftFlag','rightFlag','sprint','controller'] as const)assert.equal(a[k],v[k]);assert.ok(Math.abs(Math.atan2(Math.sin(a.yaw-v.yaw),Math.cos(a.yaw-v.yaw)))<=Math.PI/256+.00001);}
+ s.ball.ownerSlot=7;s.players[7].hasBall=true;assert.equal(decodeFramePacket(encodeFramePacket(s)).ball.ownerSlot,7);
+ assert.throws(()=>decodeFramePacket(b.subarray(1)));const bad=b.slice();bad[0]=99;assert.throws(()=>decodeFramePacket(bad));s.players[1].slot=0;assert.throws(()=>encodeFramePacket(s));
+});
+test('role slots reverse cleanly on possession and two human controllers move independently',()=>{const m=new MatchSimulation(specs);m.restart('away');assert.equal(m.playerIndex(0),5);assert.equal(m.playerIndex(5),0);assert.equal(m.slots[0].team,'away');m.bindController(2,'remote_human');m.bindController(3,'local_human');m.snap();const before=m.slots.map(p=>p.position.x);for(let i=0;i<20;i++)m.step({2:{...neutral,moveX:1},3:{...neutral,moveX:-1}});assert.ok(m.slots[2].position.x>before[2]);assert.ok(m.slots[3].position.x<before[3]);assert.equal(m.tick,20);});
+test('fixed clock is render-rate independent and huddle times out without advancing game clock',()=>{const run=(hz:number)=>{const c=new FixedStepClock();let ticks=0;for(let i=0;i<hz*3;i++)c.advance(1/hz,()=>ticks++);return ticks;};assert.equal(run(30),60);assert.equal(run(144),60);const m=new MatchSimulation(specs);m.beginHuddle(.1);m.step({});m.step({});assert.equal(m.networkPhase,MatchPhase.PRE_SNAP);assert.equal(m.clock,90);assert.equal(FIXED_DT,.05);});
+test('pure simulation sources have no rendering/browser dependency',()=>{for(const dir of ['src/core/sim','src/core/net'])for(const name of readdirSync(dir)){if(!name.endsWith('.ts'))continue;const s=readFileSync(dir+'/'+name,'utf8');assert.doesNotMatch(s,/from\s+['"](?:three|react)|\b(?:window|document|performance)\s*[.(]|Math\.random\s*\(/,name);}});
+
+import {MatchSimulation as LegacyRules} from '../src/core/match';
+test('20Hz adapter retains original 60Hz rule trajectory and snapshot is detached',()=>{const a=new MatchSimulation(specs,777),b=new LegacyRules(specs,777);a.snap();b.snap();for(let i=0;i<45;i++){const c={...neutral,moveX:i>15?.4:0,sprint:true};a.step({[a.slotIndex(a.controlled)]:c});for(let j=0;j<3;j++)b.step(1/60,{move:{x:c.moveX,z:0},sprint:true});}for(let i=0;i<10;i++){assert.ok(Math.abs(a.players[i].position.x-b.players[i].position.x)<1e-9);assert.ok(Math.abs(a.players[i].position.z-b.players[i].position.z)<1e-9);}assert.deepEqual(a.score,b.score);assert.equal(a.phase,b.phase);const snap=a.renderPlayers();snap[0].position.x=999;assert.notEqual(a.players[0].position.x,999);});

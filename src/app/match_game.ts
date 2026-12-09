@@ -34,9 +34,10 @@ import {
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import type { PlayerIntent, Vec2 } from '../contracts';
 import { MatchInput } from '../controllers/match_input';
-import { DEF_SLOT_BY_INDEX, FIELD, MatchSimulation } from '../core/match';
+import { DEF_SLOT_BY_INDEX, FIELD, MatchSimulation } from '../core/sim/match_simulation';
 import { chargeFromHoldMs, PASS_CHARGE } from '../core/passing';
-import { angleDelta, STEP } from '../core/simulation';
+import { angleDelta } from '../core/simulation';
+import { FIXED_DT as STEP } from '../core/sim/fixed_step';
 import { ActorView, loadActorAsset, type ActorAsset } from '../render/actors';
 import { loadFootball, getBallStyle, setFootballStyle, subscribeBallStyle } from '../render/football';
 import {snapProgress, SNAP_RECEIVE_SECONDS} from '../core/ball_motion';
@@ -881,13 +882,13 @@ export class MatchGame {
       const chargeTarget = this.charging;
       this.charging = undefined;
       if (chargeTarget && this.match.possession === 'home' && this.match.eligible(chargeTarget.id)) {
-        this.match.requestPass(chargeTarget.id, false, chargeFromHoldMs(holdMs));
+        this.match.queuePass(chargeTarget.id, chargeFromHoldMs(holdMs));
         return;
       }
       if (this.match.possession === 'home') {
         const targetId = findPassTargetAt(x, y);
         if (targetId !== undefined) {
-          this.match.requestPass(targetId, false, chargeFromHoldMs(holdMs));
+          this.match.queuePass(targetId, chargeFromHoldMs(holdMs));
         }
         return;
       }
@@ -924,12 +925,6 @@ export class MatchGame {
       this.match = new MatchSimulation(new Map(asset.manifest.clips.map((c) => [c.name, c])));
       const aiDifficulty=new URLSearchParams(location.search).get('aiDifficulty');
       if(aiDifficulty&&['Rookie','Pro','All-Pro','Elite'].includes(aiDifficulty))this.match.defensiveCoordinator.difficulty=aiDifficulty as import('../core/ai/coordinator').Difficulty;
-      this.match.getReleasePosition=index=>{
-        const player=this.match!.players[index],actor=this.actors[index];
-        actor.update(player,0,player.position.x,player.position.z,player.yaw);
-        actor.grip(this.grip);
-        return {x:this.grip.x,y:this.grip.y,z:this.grip.z};
-      };
       this.match.onStatEvent = (ev) => {
         try {
           this.matchStats.consume(ev);
@@ -1044,7 +1039,7 @@ export class MatchGame {
       } else if (held >= PASS_CHARGE.maxMs) {
         const targetId = this.charging.id;
         this.charging = undefined;
-        m.requestPass(targetId, false, 1.0);
+        m.queuePass(targetId, 1.0);
       }
     }
 
@@ -1264,7 +1259,7 @@ export class MatchGame {
 
     if (active) {
       let g;
-      while ((g = this.input.gesture()) !== undefined) m.gesture(g);
+      while ((g = this.input.gesture()) !== undefined) m.queueGesture(g);
       this.accumulator += dt;
       while (this.accumulator >= STEP) {
         this.storePrevious();
@@ -1272,7 +1267,7 @@ export class MatchGame {
         const screen = m.direction(m.possession) < 0 ? 1 : -1;
         this.intent.move.x *= screen;
         this.intent.move.z *= screen;
-        m.step(STEP, this.intent);
+        m.step({[m.slotIndex(m.controlled)]:{moveX:this.intent.move.x,moveY:this.intent.move.z,sprint:this.intent.sprint,action:'none'}});
         this.simSteps++;
         this.accumulator -= STEP;
       }
@@ -1332,8 +1327,9 @@ export class MatchGame {
       this.lastScoreTotal = scoreTotal;
 
       const alpha = this.accumulator / STEP;
+      const renderPlayers = m.renderPlayers();
       for (let i = 0; i < 10; i++) {
-        const p = m.players[i],
+        const p = renderPlayers[i],
           o = i * 3;
         this.actors[i].setFocus(i === m.controlled, m.totalTime);
         this.poseUpdates++;

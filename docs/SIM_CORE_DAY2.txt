@@ -1,0 +1,64 @@
+FF-HUDDLE Day 2 — simulation/protocol handoff
+Base: d510cd1. Branch: feat/codex-sim-core. No merge to main.
+
+Files:
+src/core/sim/match_rules.ts: existing seeded rules relocated, no renderer callback.
+src/core/match.ts: compatibility export for old callers/tests.
+src/core/sim/match_simulation.ts: 20Hz interface, dynamic role-slot mapping,
+identity-bound controllers, per-slot input, optional huddle timeout, detached
+render players and wire snapshots, bounded transition queue.
+src/core/sim/input.ts: normalized commands and role/controller types.
+src/core/sim/fixed_step.ts: tick constants and headless accumulator.
+src/core/net/protocol.ts: version 1 types, DataView codec, validated reset JSON.
+src/app/match_game.ts: 50ms accumulator, interpolated detached actor snapshots,
+pass/gesture inputs queued until simulation tick. Existing HUD/tactical APIs
+remain compatible with the pure rule object; no network transport is introduced.
+tests/sim_core.test.ts: headless lifecycle, deterministic runs, 60Hz parity,
+controllers/possession swaps, clock, wire errors and quantization.
+
+Node entry: import {MatchSimulation} from src/core/sim/match_simulation.ts.
+Pass the existing ClipSpec manifest (numeric JSON, not AnimationClip), plus seed.
+step({[slot]:command}); snapshot(); downResetSnapshot(); drainTransitions().
+Coordinates: metres, X across pitch, Z along pitch, Y vertical for ball.
+moveY is world Z, not screen Y; browser adapter preserves current camera mapping.
+slots 0..4 offense QB/C/X/Y/Z; 5..9 defense LB/CB1/CB2/SS/FS.
+Underlying render player indices stay in persistent home/away order.
+useSinglePlayerControllers follows controlled player on catches/possession.
+bindController disables automatic following; bind each human roster role explicitly.
+Unbound AI retains existing tactical decisions, converted to numerical movement
+intents inside the same rule pipeline. No alternate network-only AI or rule set.
+
+Timing: external tick is exactly 0.05s (20Hz). Each tick advances 3 original
+1/60s rule substeps to preserve contact windows and movement. This is NOT a
+claim of 20Hz-only physics or reduced physics CPU cost. Input edges act once,
+movement holds across substeps, rendering interpolates previous/current poses.
+Visual ball still follows hand when held; authoritative pass origin now uses
+numeric player position and fixed 1.48m release height on both Node/browser.
+This deliberately removes render-FPS-dependent bone reads; authored hand-to-ball
+release appearance needs continued visual tuning, not separate server physics.
+
+Protocol v1, little endian, measured 144 bytes = 24 header + 10*12 players:
+0 u8 version; 1 u8 phase; 2 u32 tick; 6 u32 playClockMs; 10 u32 gameClockMs;
+14 i16 ballX;16 i16 ballY;18 i16 ballZ (centimetres);
+20 u8 owner slot (255 none);21 u8 flying;22..23 reserved zero.
+24 + slot*12: u8 slot, i16 x,z,vx,vz (cm, cm/s), u8 yaw,
+u8 action ID, u8 flags. Yaw round(angle*256/2pi) mod256.
+flags: bit0 holder,1 left flag,2 right flag,3 sprint,4..5 controller
+(0 local,1 remote,2 AI);6..7 reserved. ACTION_IDS in sim entry is frozen v1
+semantic numbering, independent of GLB order. Never renumber without version bump.
+Cm range is +/-327.67m; invalid ranges/length/version/duplicate slots rejected.
+Binary frames omit roster IDs, scores/tactics: consume low-frequency reset JSON
+for those. They are render snapshots, NOT full mid-play rollback/RNG checkpoints.
+Down reset is a view correction packet, not restore of AI internals or running
+flight. Server simulation remains authoritative; do not hydrate it from client JSON.
+
+beginHuddle(15) optional: submissions ready from both teams end huddle; timeout
+continues with current valid/default plans. PRE_SNAP/DEAD/OVER transitions produce
+bounded reliable-event candidates via drainTransitions (queue max32). Networking,
+acknowledgements, retransmission, authoritative input authorization and client
+prediction/reconciliation belong to Day 3. No claim that transport or prediction
+is already implemented. Server must map authenticated connection to allowed slot;
+controller labels in a wire frame do not authorize incoming client commands.
+
+Validation: npm run check, npm test, npm run build. Codec prints actual frame bytes.
+Local preview must run outside sandbox for Windows Chrome access: port 5184.
