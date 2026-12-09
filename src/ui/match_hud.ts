@@ -306,7 +306,7 @@ export class MatchHud {
     </div>
     <div class="right-rail">
       <nav class="quick-nav match-nav" aria-label="核心菜单">
-        <button data-menu="5" aria-label="训练营小游戏" title="训练营 / MINI-GAMES"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/></svg></button>
+        <button data-menu="5" data-live-target="training-btn" aria-label="训练营小游戏" title="训练营 / MINI-GAMES"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/></svg></button>
         <button data-menu="1" data-live-target="outfit-btn" aria-label="更衣室" title="更衣室">${icons[1]}</button>
         <button data-menu="4" aria-label="分享战报截图" title="分享战报截图">${icons[4]}</button>
         <button data-menu="3" aria-label="设置" title="设置（明暗 / 夜晚 / 音乐 / 说明书 / 语言）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></button>
@@ -807,7 +807,7 @@ export class MatchHud {
         </div>
         <div class="panel-actions settlement-actions">
           <button type="button" id="settlement-restart" data-live-target="rematch-btn" class="primary">${isFinal ? (zh ? '再来一局' : 'Play Again') : (zh ? '重新开赛' : 'Restart Match')}</button>
-          <button type="button" id="settlement-close">${zh ? '关闭' : 'Close'}</button>
+          <button type="button" id="settlement-close" data-live-target="stats-done">${zh ? '关闭' : 'Close'}</button>
         </div>
       </div>
     `,

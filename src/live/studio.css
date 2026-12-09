@@ -31,7 +31,7 @@ body.studio-page {
   position:absolute;top:0;left:0;z-index:1000;width:0;height:0;
   pointer-events:none;
 }
-.studio-arrow {position:absolute;left:-7px;top:-6px;width:49px;height:56px;filter:drop-shadow(3px 4px 0 #1b123066);}
+.studio-arrow {position:absolute;left:-7px;top:-6px;width:35px;height:41px;filter:drop-shadow(3px 4px 0 #1b123066);}
 .studio-trail {position:absolute;overflow:visible;}
 .studio-trail polyline {stroke:#ff8c43;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;opacity:.65;}
 .studio-charge,.studio-ripple {position:absolute;left:-25px;top:-25px;width:50px;height:50px;}
@@ -64,3 +64,37 @@ body.studio-page {
 .studio-dock h2 {font-size:16px;margin:0 0 3px;}
 .studio-dock button {border:2px solid #08050f;border-radius:6px;background:#ffe4aa;text-align:left;color:#1b1230;font-size:13px;font-weight:850;padding:7px;}
 .studio-dock label {display:flex;align-items:center;gap:6px;font-size:12px;}
+
+.studio-finger {
+  position:absolute;inset:0 auto auto 0;width:0;height:0;z-index:990;
+  pointer-events:none;
+}
+.studio-finger::after {
+  content:'';position:absolute;left:-15px;top:-15px;width:30px;height:30px;
+  border:3px solid #fff5df;border-radius:50%;
+  background:conic-gradient(#ff783a var(--charge,0turn),#ff783a60 0);
+  box-shadow:0 0 0 3px #221635,0 0 12px #ffa45c;
+}
+.studio-frame #promo-ad {
+  right:0;transform:translateX(calc(100% - 13px));opacity:.8;
+  transition:transform 180ms ease,opacity 180ms ease;
+}
+.studio-frame #promo-ad:hover,.studio-frame #promo-ad:focus-visible {
+  transform:translateX(0);opacity:1;
+}
+.studio-frame[data-format="portrait"] .scoreboard {
+  scale:.7;transform-origin:top center;
+}
+.studio-frame[data-format="portrait"] .quick-nav {
+  scale:.7;transform-origin:top right;
+}
+.studio-frame[data-format="portrait"] .match-brand {
+  scale:.7;transform-origin:top left;max-width:none;
+}
+.studio-frame[data-format="portrait"] .match-stick {
+  --pad-size:92px;
+}
+.studio-frame[data-format="portrait"] :is(.locker-panel,.mg-topbar) button {
+  zoom:.7;
+}
+.studio-frame .mg-overlay {position:absolute;}

@@ -74,6 +74,10 @@ export class MiniGameHub {
     this.host.appendChild(this.overlay);
   }
 
+  setDemoDriver(driver?:Parameters<FootworkDrillGame['setDemoDriver']>[0]){
+    if(this.activeGame instanceof FootworkDrillGame)this.activeGame.setDemoDriver(driver);
+  }
+
   open(): void {
     if (this.isOpen) return;
     this.isOpen = true;

@@ -260,6 +260,15 @@ export class FootworkDrillGame {
 
   // Drill state
   private selectedDrill: DrillDefinition = DRILL_DEFINITIONS[0];
+  private demoDriver?: (x:number,z:number,action:boolean)=>void;
+  setDemoDriver(driver?: (x:number,z:number,action:boolean)=>void){
+    if(!driver&&this.demoDriver){
+      this.stickVec.x=this.stickVec.z=0;
+      if(this.stickThumbEl)this.stickThumbEl.style.transform='';
+    }
+    this.demoDriver=driver;
+  }
+  private assistedRun=false;
   private phase: DrillPhase = 'select';
   private countdownSec = 0;
   private elapsedSec = 0;
@@ -722,6 +731,7 @@ export class FootworkDrillGame {
     this.popupLayer.innerHTML = '';
     this.renderPlayHud();
 
+    this.assistedRun=false;
     this.phase = 'countdown';
     this.countdownSec = 1.6;
     this.updateStatusBanner('准备起跑… 听哨出发！');
@@ -1159,7 +1169,7 @@ export class FootworkDrillGame {
     const drill = this.selectedDrill;
     const playerName = this.opts.getPlayerName?.() || '你 (YOU)';
 
-    const lbResult: SubmitScoreResult = await leaderboardService.submitScore(
+    const lbResult: SubmitScoreResult | undefined = this.assistedRun ? undefined : await leaderboardService.submitScore(
       drill.boardId,
       totalScore,
       playerName,
@@ -1169,9 +1179,9 @@ export class FootworkDrillGame {
     if (this.disposed) return;
 
     let rankBadge = '已自动上榜';
-    if (lbResult.previousRank !== null && lbResult.rank < lbResult.previousRank) {
+    if (lbResult && lbResult.previousRank !== null && lbResult.rank < lbResult.previousRank) {
       rankBadge = `↑ 上升 ${lbResult.previousRank - lbResult.rank} 名`;
-    } else if (lbResult.isNewBest) {
+    } else if (lbResult?.isNewBest) {
       rankBadge = '★ 刷新个人纪录 PB';
     }
 
@@ -1211,9 +1221,9 @@ export class FootworkDrillGame {
             <strong>${totalScore}</strong>
           </div>
           <div>
-            <span>科目榜单排名</span>
-            <strong>第 ${lbResult.rank} 名</strong>
-            <small class="mg-rank-up">${rankBadge}</small>
+            <span>${lbResult?'科目榜单排名':'AI'}</span>
+            <strong>${lbResult?'#'+lbResult.rank:'AI DEMO'}</strong>
+            <small class="mg-rank-up">${lbResult?rankBadge:""}</small>
           </div>
         </div>
 
@@ -1291,6 +1301,19 @@ export class FootworkDrillGame {
       this.elapsedSec += dt;
       if (this.timerEl) this.timerEl.textContent = `${this.elapsedSec.toFixed(2)}s`;
 
+      if(this.demoDriver){
+        this.assistedRun=true;
+        const cone=this.phase==='running'?drill.cones[this.nextConeIdx]:undefined;
+        const goal=cone??drill.catchZone;
+        const dx=goal.x-this.playerState.position.x,dz=goal.z-this.playerState.position.z;
+        const distance=Math.hypot(dx,dz), scale=1/Math.max(1,distance);
+        const action=cone?distance<1.6:distance<drill.catchZone.radius&&
+          this.flightElapsed>=drill.flightDurationSec*.82&&this.catchPressedAt<0;
+        this.stickVec.x=dx*scale;this.stickVec.z=dz*scale;
+        if(this.stickThumbEl)this.stickThumbEl.style.transform='translate('+this.stickVec.x*42+'px,'+this.stickVec.z*42+'px)';
+        this.demoDriver(this.stickVec.x,this.stickVec.z,action);
+        if(action)this.triggerActionKey();
+      }
       const input = this.readMoveInput();
       const inputMag = Math.hypot(input.x, input.z);
 

@@ -26,8 +26,12 @@ export class LiveDirector {
   private lastHuman=-Infinity;
   private picked=-1;
   private menuSequence=0;
-  private stage:Stage='PICK_PLAY';
-  private frames=0;
+  private seenHalf=1;
+  private nextSkill=0;
+  private swipeSide=1;
+  private readonly leftFinger=this.finger();
+  private readonly rightFinger=this.finger();
+  private readonly passFinger=this.finger();
   private pass?:{index:number;charge:number;at:number};
   private startedAt=0;
   private stageHint='';
@@ -36,6 +40,7 @@ export class LiveDirector {
   private forcedJob=false;
   constructor(private readonly game:MatchGame,private readonly frame:HTMLElement){
     this.cursor=new VirtualCursor(frame);
+    frame.append(this.leftFinger,this.rightFinger,this.passFinger);
     this.banner.className='studio-banner';this.banner.setAttribute('role','status');frame.append(this.banner);
     try{this.matchCount=Math.max(0,Number(sessionStorage.getItem(sessionKey))||0);}catch{}
     const activity=(event:Event)=>{
@@ -56,11 +61,21 @@ export class LiveDirector {
     }
     this.raf=requestAnimationFrame(this.tick);
   }
+  private finger(){
+    const el=document.createElement('i');el.className='studio-finger';el.hidden=true;return el;
+  }
+  private touch(el:HTMLElement,p:Point,charge=0){
+    const rect=this.frame.getBoundingClientRect();
+    el.hidden=false;
+    el.style.transform='translate3d('+(p.x-rect.left)+'px,'+(p.y-rect.top)+'px,0)';
+    el.style.setProperty('--charge',charge+'turn');
+  }
+  private clearTouches(){for(const el of [this.leftFinger,this.rightFinger,this.passFinger])el.hidden=true;}
   toggle(){this.setRunning(!this.requested);return this.requested;}
   setRunning(value:boolean){
     this.requested=value;this.lastHuman=-Infinity;
     if(value)this.picked=-1;
-    if(!value){this.cancel();this.game.closeDemoPanels();this.setDriver(false);this.cursor.hide();this.stageHint='';}
+    if(!value){this.cancel();this.game.closeDemoPanels();this.setDriver(false);this.game.demoCloseTraining();this.cursor.hide();this.stageHint='';}
     else this.startedAt=performance.now();
   }
   showBanner(visible:boolean){this.banner.hidden=!visible;}
@@ -69,7 +84,7 @@ export class LiveDirector {
   defense(){this.cancel();this.game.demoDefense();this.picked=-1;this.stageHint='冲传手 · 追四分卫拔旗';}
   demoPlaybook(){if(this.game.demoMatch)this.run('PICK_PLAY',signal=>this.pick(signal));}
   demoOutfit(){if(this.game.demoMatch)this.run('OUTFIT',signal=>this.outfit(signal));}
-  private cancel(){this.job?.abort();this.job=undefined;this.forcedJob=false;this.pass=undefined;this.cursor.rest();this.game.resetDemoInput();}
+  private cancel(){this.job?.abort();this.job=undefined;this.forcedJob=false;this.pass=undefined;this.cursor.rest();this.clearTouches();this.game.demoTraining();this.game.resetDemoInput();}
   private setDriver(on:boolean){
     if(this.driver===on)return;
     this.driver=on;
@@ -82,15 +97,26 @@ export class LiveDirector {
     });
   }
   private move(intent:PlayerIntent){
-    if((this.job&&this.stage!=='LIVE_PLAY')||this.pass){intent.move.x=intent.move.z=0;return;}
-    const pad=target('left-joystick');if(!pad)return;
-    const base=center(pad),sign=this.game.demoScreenSign;
-    const desired={x:base.x+intent.move.x*42*sign,y:base.y+intent.move.z*42*sign};
-    const old=this.cursor.point;
-    if(Math.hypot(old.x-base.x,old.y-base.y)>65){intent.move.x=intent.move.z=0;return;}
-    const next={x:old.x+(desired.x-old.x)*.54,y:old.y+(desired.y-old.y)*.54};
-    this.cursor.drag(next);
-    this.game.demoMove(intent,next.x,next.y);
+    const p=this.position('left-joystick');
+    if(!p)return;
+    const sign=this.game.demoScreenSign;
+    const point={x:p.x+intent.move.x*42*sign,y:p.y+intent.move.z*42*sign};
+    this.touch(this.leftFinger,point);
+    this.game.demoMove(intent,point.x,point.y);
+  }
+  private async rightTouch(signal:AbortSignal,swipe=0){
+    const p=this.position('right-joystick');
+    if(!p||signal.aborted)return;
+    this.tip(swipe?'边跑边滑右摇杆':'指按右摇杆开球');
+    this.touch(this.rightFinger,p);
+    this.game.demoRight('down',p.x,p.y);
+    await this.animate(swipe?145:85,signal,t=>{
+      const x=p.x+swipe*44*t;
+      this.touch(this.rightFinger,{x,y:p.y});
+      this.game.demoRight('move',x,p.y);
+    });
+    if(!signal.aborted)this.game.demoRight('up',p.x+swipe*44,p.y);
+    this.rightFinger.hidden=true;
   }
   private tick=(now:number)=>{
     this.raf=requestAnimationFrame(this.tick);
@@ -98,12 +124,16 @@ export class LiveDirector {
     if(!m)return;
     if(!this.initialized){
       this.initialized=true;
+      const seconds=Number(new URLSearchParams(location.search).get('roundSeconds'));
+      if(seconds>=5&&seconds<=90){m.halfSeconds=seconds;m.clock=seconds;}
+      this.game.demoTeams(this.matchCount);
+      this.seenHalf=m.half;
       const r=this.frame.getBoundingClientRect();this.cursor.place({x:r.left+r.width*.5,y:r.top+r.height*.54});
       this.stageHint='点开战术簿，再用右摇杆开球';
     }
     if(this.requested&&this.lastHuman!==-Infinity){
       const elapsed=now-this.lastHuman;
-      if(elapsed>=18000){this.lastHuman=-Infinity;this.game.closeDemoPanels();this.picked=-1;}
+      if(elapsed>=18000){this.lastHuman=-Infinity;this.game.closeDemoPanels();this.game.demoCloseTraining();this.picked=-1;}
       else{
         this.status(elapsed<15000?'主播亲自操控中':`自动直播将在 ${Math.ceil((18000-elapsed)/1000)} 秒后恢复`);
         return;
@@ -115,30 +145,35 @@ export class LiveDirector {
     this.status([play,this.stageHint].filter(Boolean).join('  /  '));
     if(this.job||!this.requested)return;
     if(m.phase==='ready'){
-      this.pass=undefined;
-      if(this.picked!==m.playSerial)this.run('PICK_PLAY',signal=>this.pick(signal));
-      else this.run('SNAP',async signal=>{
-        const p=await this.fly(()=>this.position('right-joystick'),'点按右摇杆开球',signal);
-        if(p){this.cursor.click();this.game.demoSnap(p.x,p.y);}
-        await this.wait(300,signal);
-      });
+      this.pass=undefined;this.clearTouches();
+      if(m.half===2&&this.seenHalf===1){
+        this.run('OUTFIT',async signal=>{
+          await this.outfit(signal);
+          if(!signal.aborted)this.seenHalf=2;
+        });
+      }else if(this.picked!==m.playSerial)this.run('PICK_PLAY',signal=>this.pick(signal));
+      else this.run('SNAP',signal=>this.rightTouch(signal));
     }else if(m.phase==='over'){
-      this.pass=undefined;
+      this.pass=undefined;this.clearTouches();
       this.run('SETTLEMENT',signal=>this.finish(signal));
     }else if(m.phase==='dead'){
-      this.pass=undefined;this.cursor.rest();this.game.resetDemoInput();this.stageHint='本档结束 · 准备下一档';
+      this.pass=undefined;this.clearTouches();this.game.resetDemoInput();this.stageHint='本档结束 · 准备下一档';
     }else{
       if(this.pass&&m.phase==='live'){
         const p=this.pass;
         if(this.game.demoReceiver(p.index))this.run('LIVE_PLAY',signal=>this.throwBall(p,signal));
-        // Let the next AI decision fall back if the receiver has left the visible HUD.
       }else if(m.phase==='flight')this.pass=undefined;
-      if(!this.job&&++this.frames%5===0){
-        const p=this.position('left-joystick');
-        if(p&&Math.hypot(this.cursor.point.x-p.x,this.cursor.point.y-p.y)>65)
-          this.run('LIVE_PLAY',async signal=>{await this.fly(()=>this.position('left-joystick'),'拖动左摇杆跑位',signal);});
-        else this.tip('拖动左摇杆跑位');
-      }
+      const p=m.players[m.controlled];
+      const defender=m.possession!==p.team;
+      const holder=m.owner===m.controlled&&m.controlled!==m.quarterback;
+      const carrier=m.owner===null?undefined:m.players[m.owner];
+      const nearCarrier=carrier&&Math.hypot(carrier.position.x-p.position.x,carrier.position.z-p.position.z)<2.3;
+      if(!this.job&&!this.pass&&m.phase==='live'&&now>=this.nextSkill&&p.cooldown<=0&&(holder||(defender&&nearCarrier))){
+        this.nextSkill=now+2600;
+        const delta=carrier?carrier.position.x-p.position.x:0;
+        this.swipeSide*=-1;
+        this.run('LIVE_PLAY',signal=>this.rightTouch(signal,defender&&Math.abs(delta)>.3?Math.sign(delta)*this.game.demoScreenSign:this.swipeSide));
+      }else if(!this.job)this.tip('左指移动 · 右指花式');
     }
   };
   private status(text:string){if(this.banner.textContent!==text)this.banner.textContent=text;}
@@ -146,12 +181,14 @@ export class LiveDirector {
   private run(stage:Stage,work:(signal:AbortSignal)=>Promise<void>){
     if(this.job)return;
     const job=new AbortController();
-    this.job=job;this.stage=stage;this.forcedJob=!this.requested;
-    this.cursor.show();this.cursor.rest();
+    this.job=job;this.forcedJob=!this.requested;
+    if(stage==='LIVE_PLAY'||stage==='SNAP')this.cursor.hide();
+    else this.cursor.show();
+    this.cursor.rest();
     void work(job.signal).catch(error=>{if(!job.signal.aborted)console.error('Live Studio',error);}).finally(()=>{
       if(this.job!==job)return;
       this.job=undefined;this.forcedJob=false;this.cursor.rest();
-      if(!this.requested)this.cursor.hide();
+      this.cursor.hide();
     });
   }
   private position(name:string){const el=target(name);return el?.getClientRects().length?center(el):undefined;}
@@ -175,10 +212,14 @@ export class LiveDirector {
     const end=point();
     if(!signal.aborted&&end){this.cursor.place(end);return end;}
   }
-  private async click(name:string,text:string,signal:AbortSignal,previewMs=0){
-    const el=target(name);if(!el)return false;
+  private click(name:string,text:string,signal:AbortSignal,previewMs=0){
+    return this.clickElement(target(name),text,signal,previewMs);
+  }
+  private async clickElement(el:HTMLElement|null,text:string,signal:AbortSignal,previewMs=0){
+    if(!el||!el.getClientRects().length||signal.aborted)return false;
+    this.cursor.show();
     el.scrollIntoView({block:'nearest',inline:'nearest'});
-    if(!await this.fly(()=>this.position(name),text,signal))return false;
+    if(!await this.fly(()=>el.isConnected?center(el):undefined,text,signal))return false;
     if(previewMs){el.classList.add('studio-preview');await this.wait(previewMs,signal);el.classList.remove('studio-preview');}
     if(signal.aborted||!el.isConnected)return false;
     this.cursor.click();el.click();return true;
@@ -196,44 +237,87 @@ export class LiveDirector {
   private async throwBall(pass:NonNullable<LiveDirector['pass']>,signal:AbortSignal){
     const bullet=pass.charge>=.5;
     const receiver=()=>this.game.demoReceiver(pass.index);
-    const p=await this.fly(receiver,bullet?'长按蓄力 = 平快球':'轻点队友 = 吊高球',signal);
+    const p=receiver();
     if(!p||this.game.demoMatch?.phase!=='live'){this.pass=undefined;return;}
+    this.tip(bullet?'长按接球标记 = 平快球':'轻点接球标记 = 吊高球');
+    this.touch(this.passFinger,p);
     this.game.demoPassStart(p.x,p.y);
     await this.animate(bullet?350:70,signal,t=>{
-      const next=receiver();if(next)this.cursor.place(next);
-      if(bullet)this.cursor.charge(t);
+      const next=receiver();if(next)this.touch(this.passFinger,next,bullet?t:0);
     });
     if(!signal.aborted&&this.game.demoMatch?.phase==='live'){
-      this.cursor.click();
-      // Map the 350 ms broadcast cue to the game's full charge through its existing release handler.
       const end=receiver()??p;
       this.game.demoPassEnd(end.x,end.y,bullet?PASS_CHARGE.maxMs:70);
     }
-    this.pass=undefined;
-    if(!signal.aborted)await this.fly(()=>this.position('left-joystick'),'拖摇杆接球后冲刺',signal);
+    this.passFinger.hidden=true;this.pass=undefined;
   }
-  private async outfit(signal:AbortSignal){
+  private async outfit(signal:AbortSignal,night?:boolean){
     const started=performance.now();
-    if(!await this.click('outfit-btn','换装时刻',signal))return;
+    if(!await this.click('outfit-btn','更衣室 · 换装时间',signal))return;
     while(!signal.aborted&&!this.position('outfit-random-btn')&&performance.now()-started<8000)await this.wait(150,signal);
-    if(!await this.click('outfit-random-btn','随机搭一套',signal))return;
-    await this.wait(3000,signal);
-    await this.click('outfit-random-btn','再换一套',signal);
+    const q=(selector:string)=>this.frame.querySelector<HTMLElement>(selector);
+    await this.clickElement(q('[data-gender]:not(.active)'),'换一位球员',signal);
+    await this.click('outfit-random-btn','随机搭配',signal);
+    await this.clickElement(q('[data-field="outfit"][data-dir="1"]'),'换一套球衣',signal);
+    if(this.game.demoKitClash)await this.clickElement(q('[data-field="outfit"][data-dir="1"]'),'换一套球衣',signal);
+    await this.clickElement(q('[data-field="face"][data-dir="1"]'),'换一个面孔',signal);
+    await this.clickElement(q('[data-field="glove"][data-dir="1"]'),'换一副手套',signal);
+    await this.clickElement(q('button[data-row="3"][data-dir="1"]'),'换一双球鞋',signal);
+    if(night!==undefined)await this.clickElement(q(night?'[data-ball="neon-lime"]':'[data-ball="flag"]'),night?'夜场换荧光球':'日场换比赛球',signal);
     await this.wait(Math.max(100,12000-(performance.now()-started)-MOVE_MS),signal);
     await this.click('outfit-done-btn','换装完成，回到球场',signal);
   }
-  private async finish(signal:AbortSignal){
-    this.tip('全场比分');
-    await this.wait(4000,signal);
-    if(signal.aborted)return;
-    this.matchCount++;
-    try{sessionStorage.setItem(sessionKey,String(this.matchCount));}catch{}
-    const rematch=this.matchCount%5!==0||this.matchCount%3===0;
-    if(rematch&&await this.click('rematch-btn','再来一局',signal)){
-      this.picked=-1;
-      if(this.matchCount%3===0)await this.outfit(signal);
+  private async training(signal:AbortSignal){
+    const q=(selector:string)=>this.frame.querySelector<HTMLElement>(selector);
+    if(!await this.click('training-btn','街头训练营',signal))return;
+    try{
+      if(!await this.clickElement(q('[data-launch="footworkDrill"]'),'进入 3D 脚步与实战',signal))return;
+      const limit=performance.now()+12000;
+      while(!signal.aborted&&!q('[data-start]')&&performance.now()<limit)await this.wait(120,signal);
+      const drills=Array.from(this.frame.querySelectorAll<HTMLElement>('.mg-drill-card [data-start]'));
+      const selected=drills[Math.floor(Math.random()*drills.length)];
+      if(!selected||!await this.clickElement(selected,'随机抽一个科目',signal))return;
+      this.cursor.hide();
+      this.game.demoTraining((x,z,action)=>{
+        const pad=q('[data-ref="stick-base"]'),right=q('[data-ref="action-btn"]');
+        if(pad){const p=center(pad);this.touch(this.leftFinger,{x:p.x+x*42,y:p.y+z*42});}
+        if(right&&action){this.touch(this.rightFinger,center(right));}
+        else this.rightFinger.hidden=true;
+      });
+      const end=performance.now()+28000;
+      while(!signal.aborted&&!q('[data-act="hub"]')&&performance.now()<end)await this.wait(140,signal);
+      this.clearTouches();
+      if(signal.aborted)return;
+      if(q('[data-act="hub"]')){
+        await this.wait(1500,signal);
+        await this.clickElement(q('[data-act="hub"]'),'训练完成',signal);
+      }
+      await this.clickElement(q('.mg-overlay [data-act="close"]'),'返回球场',signal);
+    }finally{
+      this.game.demoTraining();this.clearTouches();
+      if(!signal.aborted)this.game.demoCloseTraining();
     }
-    if(!signal.aborted&&this.matchCount%5===0)location.replace(location.pathname+'?autostart=1');
   }
-  dispose(){this.cancel();this.events.abort();cancelAnimationFrame(this.raf);this.cursor.dispose();this.banner.remove();}
+  private async finish(signal:AbortSignal){
+    if(!this.position('stats-done'))this.game.demoStats();
+    this.tip('全场球员数据');
+    await this.wait(3000,signal);
+    if(!await this.click('stats-done','看完数据，去训练营',signal))return;
+    await this.training(signal);
+    if(signal.aborted)return;
+    const next=this.matchCount+1;
+    const night=next%3===0?this.game.demoNight():undefined;
+    await this.outfit(signal,night);
+    if(signal.aborted)return;
+    this.matchCount=next;
+    try{sessionStorage.setItem(sessionKey,String(next));}catch{}
+    if(next%5===0){
+      const url=new URL(location.href);url.searchParams.set('autostart','1');
+      if(this.frame.dataset.format==='portrait')url.searchParams.set('frame','portrait');else url.searchParams.delete('frame');
+      location.replace(url.href);return;
+    }
+    this.game.demoRematch();
+    this.game.demoTeams(next);this.seenHalf=1;this.picked=-1;this.nextSkill=0;
+  }
+  dispose(){this.cancel();this.events.abort();cancelAnimationFrame(this.raf);this.cursor.dispose();this.banner.remove();for(const el of [this.leftFinger,this.rightFinger,this.passFinger])el.remove();}
 }

@@ -964,8 +964,22 @@ export class MatchGame {
     this.input.reset();
   }
   resetDemoInput(){this.input.reset();}
+  demoRematch(){this.hud.close();this.hud.onReset();}
+  demoStats(){this.hud.onShowStats();}
   demoDefense(){this.hud.close();this.hud.onSide();}
   closeDemoPanels(){this.hud.close();this.locker.close();}
+  demoRight(phase:'down'|'move'|'up',x:number,y:number){this.input.virtualRight(phase,x,y);}
+  demoTraining(driver?:Parameters<MiniGameHub['setDemoDriver']>[0]){this.miniGames.setDemoDriver(driver);}
+  demoCloseTraining(){this.miniGames.close();}
+  demoNight(){this.hud.onNightModeChange(!this.nightMode);return this.nightMode;}
+  get demoKitClash(){return this.rosterLooks[this.activeRosterOffset()]?.outfit===this.awayKit;}
+  demoTeams(round:number){
+    const home=round%OUTFIT_PRESETS.length,away=(home+1)%OUTFIT_PRESETS.length;
+    for(const look of this.rosterLooks)look.outfit=home;
+    this.awayKit=away;
+    this.hud.setAwayTeamIdentity(OUTFIT_PRESETS[away].name);
+    this.syncActiveHomeUnit();this.applyAiContrastStyle();
+  }
   demoSnap(x:number,y:number){this.input.virtualSnap(x,y);}
   demoMove(intent:PlayerIntent,x:number,y:number){
     const input=this.input.virtualMove(x,y);
@@ -1035,7 +1049,7 @@ export class MatchGame {
       this.hud.ready();
       this.hud.update(this.match);
       const autoParams=new URLSearchParams(location.search);
-      if(autoParams.get('autoplay')==='loop'){
+      if(!this.embedded&&autoParams.get('autoplay')==='loop'){
         this.series.configure({mode:'loop',homeKit:0,awayKit:1,rotateHome:true,rotateAway:true,halfSeconds:Number(autoParams.get('roundSeconds')??90)});
         this.hud.setAutoOptions(this.series.options);this.startSeriesRound();
       }

@@ -142,6 +142,17 @@ export class MatchInput {
     return this.movement;
   }
 
+  virtualRight(phase:'down'|'move'|'up',x:number,y:number){
+    const now=performance.now();
+    const r=this.right.getBoundingClientRect();
+    if(phase==='down')this.recognizer.start(x,y,now);
+    if(phase==='move')this.applyPad('right',x-r.x-r.width/2,y-r.y-r.height/2,x,y,now);
+    if(phase==='up'){
+      this.recognizer.end(x,y,now);
+      this.right.querySelector<HTMLElement>('span')!.style.transform='';
+    }
+  }
+
   virtualSnap(x:number,y:number):void {
     const now=performance.now();
     this.recognizer.start(x,y,now);
@@ -199,6 +210,7 @@ export class MatchInput {
     for (const id of [...this.captures.keys()]) this.release(id);
     this.movement={x:0,z:0};
     this.left.querySelector<HTMLElement>('span')!.style.transform='';
+    this.right.querySelector<HTMLElement>('span')!.style.transform='';
     this.keys.clear();
     this.recognizer.reset();
     this.keyboard = [];
