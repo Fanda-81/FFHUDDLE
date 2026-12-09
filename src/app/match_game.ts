@@ -211,6 +211,12 @@ function updateRouteRibbon(ribbon: RouteRibbon, poly: readonly Vec2[]): void {
   ribbon.mesh.geometry.computeBoundingSphere();
 }
 
+export interface MatchEntryOptions {
+  stadium?: StadiumId;
+  destination?:'court'|'locker'|'training'|'online';
+  onReturnToLobby?:()=>void;
+}
+
 export class MatchGame {
   private aiDebug=new AIDebugOverlay();
   private scene = new Scene();
@@ -327,7 +333,7 @@ export class MatchGame {
   private simSteps = 0;
   private frameInfo: FrameInfo = { calls: 0, triangles: 0, geometries: 0, textures: 0, actors: 10, dpr: 1, poseUpdates: 0, simSteps: 0 };
 
-  constructor(container: HTMLElement,private readonly embedded = false) {
+  constructor(container: HTMLElement,private readonly embedded = false,private readonly entry?:MatchEntryOptions) {
     const params = new URLSearchParams(location.search);
     if(params.has('audioAudit'))this.recordedAudio.onPlayback=(name,channel,duration)=>console.debug('MATCH_AUDIO',name,channel,duration);
     const paramStadium = params.get('stadium') as StadiumId | null;
@@ -338,6 +344,7 @@ export class MatchGame {
       this.stadiumId = getStadiumMeta(paramStadium).locked ? 'xmas' : paramStadium;
     }
     if(params.get('quickplay')==='1')this.stadiumId='xmas';
+    if(entry?.stadium)this.stadiumId=entry.stadium;
     this.hud = new MatchHud(container,embedded);
     if(embedded){
       this.demoTargets=OFF_BADGES.map(role=>{
@@ -383,12 +390,12 @@ export class MatchGame {
     });
     this.worldMap = new WorldMapOverlay(container, this.stadiumId, loadUiLang());
     this.onboarding = new OnboardingOverlay(container);
-    this.allowFirstTutorial = !embedded && !params.has('capture') && !params.has('noTutorial') && params.get('quickplay') !== '1';
+    this.allowFirstTutorial = !embedded && (!entry?.destination||entry.destination==='court') && !params.has('capture') && !params.has('noTutorial') && params.get('quickplay') !== '1';
     this.onboarding.onComplete = () => {
       this.hud.paused = false;
       this.hud.canvas.focus({ preventScroll: true });
     };
-    const skipMap = embedded || params.get('quickplay') === '1' || params.has('skipMap') || params.has('side') || params.has('capture');
+    const skipMap = embedded || !!entry || params.get('quickplay') === '1' || params.has('skipMap') || params.has('side') || params.has('capture');
     if (skipMap) {
       this.worldMap.close();
       if (this.allowFirstTutorial && OnboardingOverlay.shouldShowOnFirstVisit()) {
@@ -695,6 +702,7 @@ export class MatchGame {
       }
     };
     this.hud.onOpenWorldMap = () => {
+      if(this.entry?.onReturnToLobby&&!this.online.team){this.entry.onReturnToLobby();return;}
       this.hud.paused = true;
       this.input.reset();
       this.charging = undefined;
@@ -1053,6 +1061,10 @@ export class MatchGame {
         this.series.configure({mode:'loop',homeKit:0,awayKit:1,rotateHome:true,rotateAway:true,halfSeconds:Number(autoParams.get('roundSeconds')??90)});
         this.hud.setAutoOptions(this.series.options);this.startSeriesRound();
       }
+
+      if(this.entry?.destination==='locker')this.hud.onOpenLocker();
+      if(this.entry?.destination==='training')this.hud.onOpenMiniGames();
+      if(this.entry?.destination==='online')this.online.showLobby();
 
       if (new URLSearchParams(location.search).has('showSettlement')) {
         this.hud.showSettlement(this.matchStats.snapshot(), this.match.score, true);

@@ -27,7 +27,7 @@ const pwa = {
       const chunk=bundle[name];
       if(chunk?.type==='chunk'){
         for(const css of chunk.viteMetadata?.importedCss??[])assets.add(css);
-        for(const dependency of chunk.imports)include(dependency);
+        for(const dependency of [...chunk.imports,...chunk.dynamicImports])include(dependency);
       }
     };
     if(!index)throw new Error('Missing game entry for PWA precache');

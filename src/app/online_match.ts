@@ -65,7 +65,7 @@ export class OnlineMatch {
   private button(label:string,action:()=>void){
     const b=document.createElement('button');b.textContent=label;b.onclick=action;return b;
   }
-  private showLobby(){
+  showLobby(){
     const code=document.createElement('input');code.maxLength=4;code.placeholder='4 位好友码';code.setAttribute('aria-label','好友房间码');
     const items=[this.button('创建好友房',()=>this.request('create_room')),code,
       this.button('加入',()=>this.request('join_room',code.value)),this.button('快速匹配',()=>this.request('quick_match'))];
