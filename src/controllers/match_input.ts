@@ -123,14 +123,38 @@ export class MatchInput {
     const side = this.captures.get(e.pointerId),
       o = this.origins.get(e.pointerId);
     if (!side || !o) return;
-    const dx = e.clientX - o.x,
-      dy = e.clientY - o.y,
-      scale = Math.max(1, Math.hypot(dx, dy) / 42),
-      x = dx / scale,
+    this.applyPad(side,e.clientX-o.x,e.clientY-o.y,e.clientX,e.clientY,e.timeStamp);
+  }
+
+  private applyPad(side:'left'|'right',dx:number,dy:number,clientX:number,clientY:number,timeStamp:number):void {
+    const dragX = dx,
+      scale = Math.max(1, Math.hypot(dragX, dy) / 42),
+      x = dragX / scale,
       z = dy / scale;
     (side === 'left' ? this.left : this.right).querySelector<HTMLElement>('span')!.style.transform = `translate(${x}px,${z}px)`;
     if (side === 'left') this.movement = { x: x / 42, z: z / 42 };
-    else this.recognizer.move(e.clientX, e.clientY, e.timeStamp);
+    else this.recognizer.move(clientX,clientY,timeStamp);
+  }
+
+  virtualMove(x:number,y:number):{x:number;z:number} {
+    const r=this.left.getBoundingClientRect();
+    this.applyPad('left',x-r.x-r.width/2,y-r.y-r.height/2,x,y,performance.now());
+    return this.movement;
+  }
+
+  virtualSnap(x:number,y:number):void {
+    const now=performance.now();
+    this.recognizer.start(x,y,now);
+    this.recognizer.end(x,y,now);
+  }
+
+  virtualPassStart(x:number,y:number):void {
+    if(!this.forbidden(x,y))this.onPressStart(x,y);
+  }
+
+  virtualPassEnd(x:number,y:number,holdMs:number):void {
+    if(!this.forbidden(x,y))this.onTap(x,y,holdMs);
+    else this.onPressCancel();
   }
 
   private release(id: number): void {
@@ -173,6 +197,8 @@ export class MatchInput {
 
   reset(): void {
     for (const id of [...this.captures.keys()]) this.release(id);
+    this.movement={x:0,z:0};
+    this.left.querySelector<HTMLElement>('span')!.style.transform='';
     this.keys.clear();
     this.recognizer.reset();
     this.keyboard = [];

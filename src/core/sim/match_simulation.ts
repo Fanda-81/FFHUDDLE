@@ -49,7 +49,20 @@ export class MatchSimulation extends MatchRules {
   this.tick++;
   if(this.huddleRemaining>0){this.huddleRemaining=Math.max(0,this.huddleRemaining-FIXED_DT);return;}
   for(const g of this.queuedGestures.splice(0))this.gesture(g);
-  if(this.queuedPass){const q=this.queuedPass;this.queuedPass=undefined;inputs={...inputs,[q.slot]:{...(inputs[q.slot]??{moveX:0,moveY:0,sprint:false}),action:q.charge>=.5?'pass_bullet':'pass_lob',targetSlot:q.target,chargeRatio:q.charge}};}
+  if(this.queuedPass){
+   const queued=this.queuedPass;
+   this.queuedPass=undefined;
+   if(this.guidePass){
+    if(this.playerIndex(queued.slot)===this.owner)
+     this.requestPass(this.playerIndex(queued.target),false,queued.charge);
+   }else{
+    inputs={...inputs,[queued.slot]:{
+     ...(inputs[queued.slot]??{moveX:0,moveY:0,sprint:false}),
+     action:queued.charge>=.5?'pass_bullet':'pass_lob',
+     targetSlot:queued.target,chargeRatio:queued.charge,
+    }};
+   }
+  }
   const oldControlled=this.controlled, overrides=new Map<number,PlayerIntent>();
   for(const key of Object.keys(inputs).sort((a,b)=>+a-+b)){
    const slot=+key,index=this.playerIndex(slot);if(this.controller(slot)==='ai_bot')continue;

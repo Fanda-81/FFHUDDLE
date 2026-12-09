@@ -268,6 +268,7 @@ export class MatchGame {
   private landingRing: Mesh;
   private ballShadow: Mesh;
   private previous = new Float32Array(30);
+  private demoTargets:HTMLElement[]=[];
   private markers: Marker[] = Array.from({ length: 5 }, (_, id) => ({ id, x: 0, y: 0, visible: false, eligible: false, openness: 0 }));
   private charging?: { id: number; startMs: number };
   private ctx: CanvasRenderingContext2D;
@@ -326,7 +327,7 @@ export class MatchGame {
   private simSteps = 0;
   private frameInfo: FrameInfo = { calls: 0, triangles: 0, geometries: 0, textures: 0, actors: 10, dpr: 1, poseUpdates: 0, simSteps: 0 };
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement,private readonly embedded = false) {
     const params = new URLSearchParams(location.search);
     if(params.has('audioAudit'))this.recordedAudio.onPlayback=(name,channel,duration)=>console.debug('MATCH_AUDIO',name,channel,duration);
     const paramStadium = params.get('stadium') as StadiumId | null;
@@ -337,7 +338,18 @@ export class MatchGame {
       this.stadiumId = getStadiumMeta(paramStadium).locked ? 'xmas' : paramStadium;
     }
     if(params.get('quickplay')==='1')this.stadiumId='xmas';
-    this.hud = new MatchHud(container);
+    this.hud = new MatchHud(container,embedded);
+    if(embedded){
+      this.demoTargets=OFF_BADGES.map(role=>{
+        const marker=document.createElement('span');
+        marker.dataset.liveTarget='receiver-'+role;
+        marker.setAttribute('aria-hidden','true');
+        marker.style.cssText='position:absolute;width:2px;height:2px;pointer-events:none;opacity:0';
+        marker.hidden=true;
+        container.append(marker);
+        return marker;
+      });
+    }
     this.online = new OnlineMatch(container,()=>{
       if(!this.ready||!this.match)return false;
       this.worldMap.close();
@@ -371,12 +383,12 @@ export class MatchGame {
     });
     this.worldMap = new WorldMapOverlay(container, this.stadiumId, loadUiLang());
     this.onboarding = new OnboardingOverlay(container);
-    this.allowFirstTutorial = !params.has('capture') && !params.has('noTutorial') && params.get('quickplay') !== '1';
+    this.allowFirstTutorial = !embedded && !params.has('capture') && !params.has('noTutorial') && params.get('quickplay') !== '1';
     this.onboarding.onComplete = () => {
       this.hud.paused = false;
       this.hud.canvas.focus({ preventScroll: true });
     };
-    const skipMap = params.get('quickplay') === '1' || params.has('skipMap') || params.has('side') || params.has('capture');
+    const skipMap = embedded || params.get('quickplay') === '1' || params.has('skipMap') || params.has('side') || params.has('capture');
     if (skipMap) {
       this.worldMap.close();
       if (this.allowFirstTutorial && OnboardingOverlay.shouldShowOnFirstVisit()) {
@@ -495,7 +507,7 @@ export class MatchGame {
 
     // PWA mobile auto-fullscreen on first trusted gesture & service worker registration
     // Fullscreen is handled by explicit controls / Enter Court only.
-    if (!import.meta.env.DEV && typeof location !== 'undefined' && typeof navigator !== 'undefined') {
+    if (!embedded && !import.meta.env.DEV && typeof location !== 'undefined' && typeof navigator !== 'undefined') {
       const base = new URL('./', location.href).href;
       void registerGameServiceWorker(base, navigator).catch(() => {});
     }
@@ -844,7 +856,8 @@ export class MatchGame {
     // FF Pass Charge: generous directional/zone tap matching (no need to hit exact badge!) while respecting joystick forbidden zone
     const findPassTargetAt = (x: number, y: number): number | undefined => {
       if (!this.match || this.match.possession !== (this.online.team??'home') || this.input.forbidden(x, y)) return undefined;
-      const eligible = this.markers.filter((m) => m.visible && m.eligible && !this.input.forbidden(m.x, m.y));
+      const rect=this.hud.canvas.getBoundingClientRect();
+      const eligible = this.markers.filter(m=>m.visible&&m.eligible).map(m=>({...m,x:m.x+rect.x,y:m.y+rect.y})).filter(m=>!this.input.forbidden(m.x,m.y));
       if (!eligible.length) return undefined;
 
       // 1. Direct generous proximity match (< 72px)
@@ -861,13 +874,14 @@ export class MatchGame {
 
       // 2. Directional cone from QB screen position + nearest-zone fallback
       const qbActor = this.actors[this.match.quarterback];
-      let qbX = viewportWidth() * 0.5;
-      let qbY = viewportHeight() * 0.78;
+      const origin=this.hud.canvas.getBoundingClientRect();
+      let qbX = origin.x+viewportWidth() * 0.5;
+      let qbY = origin.y+viewportHeight() * 0.78;
       if (qbActor) {
         qbActor.headPosition(this.projected).project(this.camera);
         if (this.projected.z >= 0 && this.projected.z <= 1) {
-          qbX = (this.projected.x * 0.5 + 0.5) * viewportWidth();
-          qbY = (-this.projected.y * 0.5 + 0.5) * viewportHeight();
+          qbX = origin.x+(this.projected.x * 0.5 + 0.5) * viewportWidth();
+          qbY = origin.y+(-this.projected.y * 0.5 + 0.5) * viewportHeight();
         }
       }
       const tx = x - qbX;
@@ -940,6 +954,31 @@ export class MatchGame {
     this.resize();
   }
 
+  timeScale=1;
+  get demoMatch(){return this.ready?this.match:undefined;}
+  setDemoDriver(enabled:boolean,move?: (intent:PlayerIntent)=>void,pass?: (target:number,charge:number)=>boolean){
+    const m=this.demoMatch;
+    if(!m)return;
+    m.autoPlay=enabled;m.guidedSnap=enabled;
+    m.guideMove=enabled?move:undefined;m.guidePass=enabled?pass:undefined;
+    this.input.reset();
+  }
+  resetDemoInput(){this.input.reset();}
+  demoDefense(){this.hud.close();this.hud.onSide();}
+  closeDemoPanels(){this.hud.close();this.locker.close();}
+  demoSnap(x:number,y:number){this.input.virtualSnap(x,y);}
+  demoMove(intent:PlayerIntent,x:number,y:number){
+    const input=this.input.virtualMove(x,y);
+    const sign=this.match!.direction()<0?1:-1;
+    intent.move.x=input.x*sign;intent.move.z=input.z*sign;
+  }
+  demoPassStart(x:number,y:number){this.input.virtualPassStart(x,y);}
+  demoPassEnd(x:number,y:number,holdMs:number){this.input.virtualPassEnd(x,y,holdMs);}
+  demoReceiver(index:number){
+    const marker=this.markers.find(marker=>marker.id===index);
+    if(marker?.visible&&marker.eligible){const r=this.hud.canvas.getBoundingClientRect();return {x:marker.x+r.x,y:marker.y+r.y};}
+  }
+  get demoScreenSign(){return this.match?.direction()===1?-1:1;}
   async start(): Promise<void> {
     this.frame = requestAnimationFrame((t) => this.loop(t));
     try {
@@ -1039,7 +1078,7 @@ export class MatchGame {
   }
 
   private resize(): void {
-    this.portrait = viewportHeight() > viewportWidth();
+    this.portrait = !this.embedded && viewportHeight() > viewportWidth();
     this.capture.cancel();
     this.input?.reset();
     this.charging = undefined;
@@ -1047,7 +1086,10 @@ export class MatchGame {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.dpr));
     this.renderer.setSize(viewportWidth(), viewportHeight(), false);
     this.camera.aspect = viewportWidth() / viewportHeight();
-    this.camera.fov = viewportHeight() <= 520 ? 38 : 44;
+    const verticalFov=viewportHeight() <= 520 ? 38 : 44;
+    this.camera.fov=this.embedded&&this.camera.aspect<1
+      ? Math.min(105,2*Math.atan(Math.tan(verticalFov*Math.PI/360)/this.camera.aspect)*180/Math.PI)
+      : verticalFov;
     this.camera.updateProjectionMatrix();
     this.hud.overlay.width = viewportWidth();
     this.hud.overlay.height = viewportHeight();
@@ -1064,6 +1106,7 @@ export class MatchGame {
     const ctx = this.ctx,
       m = this.match!;
     ctx.clearRect(0, 0, viewportWidth(), viewportHeight());
+    const origin=this.hud.canvas.getBoundingClientRect();
     const compact = viewportHeight() <= 520;
     const baseR = compact ? 12.5 : 15.5;
     const pulse = 0.5 + 0.5 * Math.sin(m.totalTime * 6.5);
@@ -1087,6 +1130,7 @@ export class MatchGame {
       const index=i+(ownTeam==='away'?5:0);
       marker.id=index;
       marker.visible = false;
+      const anchor=this.demoTargets[i];if(anchor)anchor.hidden=true;
       if (m.phase === 'over' || m.phase === 'dead' || (!defending && (index === m.quarterback || m.passed))) continue;
       this.actors[index].headPosition(this.projected).project(this.camera);
       if (this.projected.z < 0 || this.projected.z > 1) continue;
@@ -1099,8 +1143,12 @@ export class MatchGame {
         marker.x < viewportWidth() - 22 &&
         marker.y > 70 &&
         marker.y < viewportHeight() - 20 &&
-        !this.input.forbidden(marker.x, marker.y);
+        !this.input.forbidden(marker.x+origin.x, marker.y+origin.y);
       if (!marker.visible) continue;
+      if(anchor&&marker.eligible){
+        anchor.hidden=false;
+        anchor.style.left=(marker.x-1)+'px';anchor.style.top=(marker.y-1)+'px';
+      }
 
       const active = marker.eligible || defending;
       const isControlled = index === m.controlled && defending;
@@ -1259,7 +1307,7 @@ export class MatchGame {
     }
     const cpuStart = performance.now(),
       rawDt = this.last ? (now - this.last) / 1000 : 0,
-      dt = Math.min(0.1, rawDt);
+      dt = Math.min(0.1, rawDt)*this.timeScale;
     this.poseUpdates = 0;
     this.simSteps = 0;
     this.last = now;

@@ -288,7 +288,7 @@ export class MatchHud {
   private stadiumId: StadiumId = 'xmas';
   private streetVibeName = '暖金街区';
 
-  constructor(private container: HTMLElement) {
+  constructor(private container: HTMLElement,private readonly embedded = false) {
     container.innerHTML = `<canvas id="world" tabindex="0" aria-label="FF-HUDDLE 街头腰旗橄榄球比赛"></canvas><canvas id="markers" aria-hidden="true"></canvas>
     <button type="button" class="match-brand" id="open-worldmap-btn" aria-label="切换球场" title="打开世界地图切换球场">${FF_LOGO_SVG}<div class="brand-copy"><b>FF-HUDDLE</b><small id="brand-stadium-label">圣诞特别场 · 切换球场 ▾</small></div></button>
     <div class="trick-callout" id="trick-callout" aria-hidden="true"><b id="callout-big"></b><span id="callout-tag"></span></div>
@@ -300,14 +300,14 @@ export class MatchHud {
       </div>
       <div class="down-bar">
         <small id="down-label">1st & 20</small>
-        <button type="button" class="playbook-quick-btn" id="playbook-quick-btn" aria-label="打开战术簿选择本档战术" title="打开战术簿选择本档战术">${icons[2]}<span id="playbook-btn-label">战术簿</span></button>
+        <button type="button" class="playbook-quick-btn" id="playbook-quick-btn" data-live-target="playbook-btn" aria-label="打开战术簿选择本档战术" title="打开战术簿选择本档战术">${icons[2]}<span id="playbook-btn-label">战术簿</span></button>
         <button type="button" class="auto-match-btn" id="auto-match-btn" aria-pressed="false" aria-label="开启或关闭自动比赛" title="AI 自动选战术并托管比赛"><span>🤖 自动比赛</span></button>
       </div>
     </div>
     <div class="right-rail">
       <nav class="quick-nav match-nav" aria-label="核心菜单">
         <button data-menu="5" aria-label="训练营小游戏" title="训练营 / MINI-GAMES"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/></svg></button>
-        <button data-menu="1" aria-label="更衣室" title="更衣室">${icons[1]}</button>
+        <button data-menu="1" data-live-target="outfit-btn" aria-label="更衣室" title="更衣室">${icons[1]}</button>
         <button data-menu="4" aria-label="分享战报截图" title="分享战报截图">${icons[4]}</button>
         <button data-menu="3" aria-label="设置" title="设置（明暗 / 夜晚 / 音乐 / 说明书 / 语言）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></button>
       </nav>
@@ -317,8 +317,8 @@ export class MatchHud {
         <span class="promo-foot"><b>FF-HUDDLE</b><small>5V5 腰旗</small></span>
       </button>
     </div>
-    <div class="match-stick left-stick" id="left-stick" role="application" aria-label="左摇杆：移动"><i></i><span><em></em></span></div>
-    <div class="match-stick right-stick" id="right-stick" role="application" aria-label="右摇杆：滑动花式，点按开球"><i></i><span><em></em></span></div>
+    <div class="match-stick left-stick" id="left-stick" data-live-target="left-joystick" role="application" aria-label="左摇杆：移动"><i></i><span><em></em></span></div>
+    <div class="match-stick right-stick" id="right-stick" data-live-target="right-joystick" role="application" aria-label="右摇杆：滑动花式，点按开球"><i></i><span><em></em></span></div>
     <div class="bottom-hud-dock">
       <span class="control-info" id="control-info"><em id="control-role">QB ★★★</em><span class="cd-meter" id="cd-meter" hidden><i id="cd-fill"></i></span></span>
       <div class="match-toast" id="match-toast" role="status">准备球场…</div>
@@ -806,7 +806,7 @@ export class MatchHud {
           </table>
         </div>
         <div class="panel-actions settlement-actions">
-          <button type="button" id="settlement-restart" class="primary">${isFinal ? (zh ? '再来一局' : 'Play Again') : (zh ? '重新开赛' : 'Restart Match')}</button>
+          <button type="button" id="settlement-restart" data-live-target="rematch-btn" class="primary">${isFinal ? (zh ? '再来一局' : 'Play Again') : (zh ? '重新开赛' : 'Restart Match')}</button>
           <button type="button" id="settlement-close">${zh ? '关闭' : 'Close'}</button>
         </div>
       </div>
@@ -921,7 +921,7 @@ export class MatchHud {
       ? OFFENSE_PLAYS.filter(p=>!this.noRunZone||p.kind!=='run')
           .map(
             (p, idx) => `
-          <button type="button" class="paper-card ${p.id === this.currentOffenseId ? 'active' : ''}" data-off="${p.id}">
+          <button type="button" class="paper-card ${p.id === this.currentOffenseId ? 'active' : ''}" data-off="${p.id}" data-live-target="play-card-${idx}">
             <span class="paper-idx">${String(idx + 1).padStart(2,'0')}</span>
             ${drawOffensePlaySvg(p)}
             <b>${p.name}</b>
@@ -932,7 +932,7 @@ export class MatchHud {
       : DEFENSE_PLANS.slice(0, 9)
           .map(
             (d, idx) => `
-          <button type="button" class="paper-card ${d.id === this.currentDefenseId ? 'active' : ''}" data-def="${d.id}">
+          <button type="button" class="paper-card ${d.id === this.currentDefenseId ? 'active' : ''}" data-def="${d.id}" data-live-target="play-card-${idx}">
             <span class="paper-idx">${String(idx + 1).padStart(2,'0')}</span>
             ${drawDefensePlanSvg(d)}
             <b>${d.name}</b>
@@ -1241,7 +1241,7 @@ export class MatchHud {
     this.panelAbort = new AbortController();
     this.dialog.classList.toggle('paper-dialog', paper);
     this.container.querySelector('#match-panel')!.innerHTML = html;
-    if (!this.dialog.open) this.dialog.showModal();
+    if (!this.dialog.open) {if(this.embedded)this.dialog.show();else this.dialog.showModal();}
   }
 
   close(): void {

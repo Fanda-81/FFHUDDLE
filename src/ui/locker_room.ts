@@ -195,7 +195,7 @@ export class LockerRoomOverlay {
         </div>
       </aside>
       <div class="locker-bottom">
-        <button type="button" class="locker-btn locker-random" id="locker-random">
+        <button type="button" class="locker-btn locker-random" id="locker-random" data-live-target="outfit-random-btn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.4" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.4" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.4" fill="currentColor"/></svg>
           RANDOM
         </button>
@@ -207,7 +207,7 @@ export class LockerRoomOverlay {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h4l2-3h4l2 3h4v11H4Z"/><circle cx="12" cy="13.5" r="3.2"/></svg>
           分享 OOTD
         </button>
-        <button type="button" class="locker-btn locker-done" id="locker-done">
+        <button type="button" class="locker-btn locker-done" id="locker-done" data-live-target="outfit-done-btn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
           DONE
         </button>

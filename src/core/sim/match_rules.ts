@@ -163,6 +163,10 @@ export class MatchRules {
   userOffensePlayId = 'mesh';
   userDefensePlanId = 'cover2';
   autoPlay = false;
+  /** Optional presentation controls used by local demonstrations. */
+  guidedSnap = false;
+  guideMove?: (intent: PlayerIntent) => void;
+  guidePass?: (target: number, charge: number) => boolean;
   activeOffensePlay: OffensePlaySpec = getOffensePlay('mesh');
   activeDefensePlan: DefensePlan = getDefensePlan('cover2');
   closePressDefense = true;
@@ -362,14 +366,14 @@ export class MatchRules {
     };
 
     // Respect user-selected play; when Auto Match is enabled, AI picks varied offense & defense plays!
-    if (this.autoPlay && this.possession === 'home') {
+    if (this.autoPlay && !this.guidedSnap && this.possession === 'home') {
       const picked = pickVariedOffense();
       this.userOffensePlayId = picked.id;
       this.activeOffensePlay = picked;
     } else {
       this.activeOffensePlay = this.possession === 'home' ? getOffensePlay(this.userOffensePlayId) : pickVariedOffense();
     }
-    if (this.autoPlay && this.possession === 'away') {
+    if (this.autoPlay && !this.guidedSnap && this.possession === 'away') {
       const picked = pickVariedDefense();
       this.userDefensePlanId = picked.id;
       this.activeDefensePlan = picked;
@@ -1238,7 +1242,7 @@ export class MatchRules {
             }
             const dist = Math.hypot(this.players[best].position.x - p.position.x, this.players[best].position.z - p.position.z);
             const aiCharge = dist > 16 ? 0.15 : 0.78; // Lob deep, crisp bullet short!
-            this.requestPass(best, true, aiCharge);
+            if(p.team!=='home'||!this.guidePass?.(best,aiCharge))this.requestPass(best, true, aiCharge);
           }
         } else if (i === this.rbIndex && this.rbTask === 'carrying') {
           this.driveRbCarrier(i, out);
@@ -1530,7 +1534,7 @@ export class MatchRules {
       if (center?.visual?.kind === 'snap') {
         center.visual.elapsed = 0.02;
       }
-      if (!this.networkSnap && ((this.possession === 'away' && this.phaseClock > 2) || (this.autoPlay && this.phaseClock > 0.85))) this.snap();
+      if (!this.guidedSnap && !this.networkSnap && ((this.possession === 'away' && this.phaseClock > 2) || (this.autoPlay && this.phaseClock > 0.85))) this.snap();
       return;
     }
 
@@ -1626,7 +1630,10 @@ export class MatchRules {
       } else if (this.slotIntents.has(i)) {
         const command = this.slotIntents.get(i)!;
         input.move.x=command.move.x; input.move.z=command.move.z; input.sprint=command.sprint; input.brake=command.brake; input.skill=command.skill; input.faceTarget=undefined;
-      } else this.ai(i, input, dt);
+      } else {
+        this.ai(i, input, dt);
+        if(i===this.controlled)this.guideMove?.(input);
+      }
 
       const dropTime=this.snapElapsed-this.snapReceiveSeconds;
       const dropping=i===this.quarterback&&this.owner===i&&!this.handoffDone&&!this.pendingPass&&dropTime>=0&&dropTime<.8&&this.specs.has('qb_drop');

@@ -27,6 +27,7 @@ self.addEventListener('fetch', event => {
   const request = event.request, url = new URL(request.url), scope = new URL(self.registration.scope);
   if (request.method !== 'GET' || url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
   const relative = url.pathname.slice(scope.pathname.length);
+  if (request.mode === 'navigate' && /^live(?:\.html|\/)?$/.test(relative)) return;
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
       try { const response = await fetch(request); if (response.ok) return response; } catch {}

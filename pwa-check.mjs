@@ -27,6 +27,10 @@ for(const url of cacheAdds) {
 assert.ok(cacheAdds.some(url=>url.endsWith('.js')));
 assert.ok(cacheAdds.every(url=>!url.endsWith('.glb')));
 const html=readFileSync(new URL('./dist/index.html',import.meta.url),'utf8');
+const liveHtml=readFileSync(new URL('./dist/live.html',import.meta.url),'utf8');
+assert.equal(readFileSync(new URL('./dist/live/index.html',import.meta.url),'utf8'),liveHtml);
+assert.ok(!/assets\/live-[\w-]+\.(?:js|css)/.test(html));
+assert.ok(cacheAdds.every(url=>!new URL(url).pathname.includes('/assets/live-')));
 assert.ok(html.includes('rel="manifest"') && html.includes('apple-touch-icon'));
 console.log('PWA emitted shell, metadata, and subdirectory precache verified ('+cacheAdds.length+' entries).');
 

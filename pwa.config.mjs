@@ -11,7 +11,7 @@ const pwa = {
   name:'ffhuddle-pwa',
   transformIndexHtml: {
     order:'post',
-    handler: () => [
+    handler: (_html, context) => context.path.endsWith("live.html") ? [] : [
       {tag:'link',attrs:{rel:'manifest',href:'./manifest.json'},injectTo:'head'},
       {tag:'link',attrs:{rel:'apple-touch-icon',href:'./pwa-icon-180.png'},injectTo:'head'},
       {tag:'meta',attrs:{name:'apple-mobile-web-app-capable',content:'yes'},injectTo:'head'},
@@ -19,8 +19,20 @@ const pwa = {
     ],
   },
   generateBundle(_options,bundle) {
-    const shell = ['index.html','manifest.json','pwa-icon-192.png','pwa-icon-512.png',
-      ...Object.keys(bundle).filter(name => /\.(js|css)$/.test(name))];
+    const index = Object.values(bundle).find(item=>item.type==='chunk'&&item.isEntry&&item.facadeModuleId?.replaceAll('\\','/').endsWith('/index.html'));
+    const assets=new Set();
+    const include=name=>{
+      if(assets.has(name))return;
+      assets.add(name);
+      const chunk=bundle[name];
+      if(chunk?.type==='chunk'){
+        for(const css of chunk.viteMetadata?.importedCss??[])assets.add(css);
+        for(const dependency of chunk.imports)include(dependency);
+      }
+    };
+    if(!index)throw new Error('Missing game entry for PWA precache');
+    include(index.fileName);
+    const shell = ['index.html','manifest.json','pwa-icon-192.png','pwa-icon-512.png',...assets];
     const manifest = source('./manifest.json'), worker = source('./sw.js');
     const digest = createHash('sha256').update(manifest).update(worker);
     for (const name of Object.keys(bundle).sort()) {
