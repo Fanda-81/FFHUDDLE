@@ -68,6 +68,7 @@ export class LockerRoomOverlay {
   private previewActor?: ActorView;
   private previewGender?: PlayerGender;
   private previewClip: MotionKind = 'reveal_2';
+  private readonly actionPreviewSelect: HTMLSelectElement;
   private actionCatalogue?: ActionCatalogue;
   private previewPack?: { gender: PlayerGender; clips: Promise<AnimationClip[]>; abort: AbortController };
   private asset?: ActorAsset;
@@ -226,6 +227,7 @@ export class LockerRoomOverlay {
     parent.appendChild(this.root);
     this.bgCanvas = this.root.querySelector<HTMLCanvasElement>('#locker-bg-canvas')!;
     this.canvas = this.root.querySelector<HTMLCanvasElement>('#locker-canvas')!;
+    this.actionPreviewSelect = this.root.querySelector<HTMLSelectElement>('#locker-action-preview')!;
     this.bindEvents();
   }
 
@@ -333,8 +335,7 @@ export class LockerRoomOverlay {
 
     this.root.querySelector('#locker-random')!.addEventListener('click', () => this.randomizeCurrent(), { signal });
     const nameInput = this.root.querySelector<HTMLInputElement>('#locker-name-input')!;
-    this.root.querySelector<HTMLSelectElement>('#locker-action-preview')!
-      .addEventListener('change', () => void this.selectActionPreview(), { signal });
+    this.actionPreviewSelect.addEventListener('change', () => void this.selectActionPreview(), { signal });
     nameInput.addEventListener(
       'change',
       () => {
@@ -597,8 +598,10 @@ export class LockerRoomOverlay {
     const genderChanged = this.previewGender !== look.gender || !this.previewActor;
     this.ensurePreviewActor(look.gender);
     this.previewActor?.applyLook(look);
-    if (rerollReveal || genderChanged) this.pickRandomRevealClip();
-    if (genderChanged) void this.selectActionPreview();
+    if (rerollReveal || genderChanged) {
+      if (this.actionPreviewSelect.value) void this.selectActionPreview();
+      else this.pickRandomRevealClip();
+    }
   }
 
   private async loadActionCatalogue(): Promise<void> {
@@ -607,15 +610,14 @@ export class LockerRoomOverlay {
       const catalogue = await fetchMotionJson<ActionCatalogue>('catalogue.json', this.abort.signal);
       if (this.abort.signal.aborted || this.actionCatalogue) return;
       this.actionCatalogue = catalogue;
-      const select = this.root.querySelector<HTMLSelectElement>('#locker-action-preview')!;
-      for (const item of catalogue.items) select.add(new Option(item.label, item.name));
+      for (const item of catalogue.items) this.actionPreviewSelect.add(new Option(item.label, item.name));
     } catch {
       if (!this.abort.signal.aborted) this.root.querySelector('#locker-action-status')!.textContent = '动作列表载入失败，重新打开更衣室可重试';
     }
   }
 
   private async selectActionPreview(): Promise<void> {
-    const select = this.root.querySelector<HTMLSelectElement>('#locker-action-preview')!;
+    const select = this.actionPreviewSelect;
     const status = this.root.querySelector('#locker-action-status')!;
     const name = select.value as MotionKind | '';
     const actor = this.previewActor;
@@ -714,7 +716,7 @@ export class LockerRoomOverlay {
 
   open(asset: ActorAsset, looks: PlayerLook[], initialSlot = 0): void {
     this.asset = asset;
-    this.root.querySelector<HTMLSelectElement>('#locker-action-preview')!.value = '';
+    this.actionPreviewSelect.value = '';
     void this.loadActionCatalogue();
     // Fixed catalogue only; loaded once on demand, not an unbounded URL cache.
     if(!this.catalogueReady){this.catalogueReady=true;void loadOriginalUniformImages().then(images=>{if(this.abort.signal.aborted)return;Object.assign(asset.uniformImages??={},images);if(this.visible)this.applyPreview(true);}).catch(()=>{this.catalogueReady=false;});}
@@ -847,7 +849,7 @@ export class LockerRoomOverlay {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrame) / 1000));
     this.lastFrame = now;
     // No auto-rotation in Locker Room (manual drag-to-rotate still supported); plays real card-reveal animation!
-    const repeat = this.root.querySelector<HTMLSelectElement>('#locker-action-preview')!.selectedIndex > 0;
+    const repeat = this.actionPreviewSelect.selectedIndex > 0;
     this.previewActor?.updatePreview(dt, this.yaw, this.previewClip, repeat);
     if (this.renderer && this.scene && this.camera) {
       this.renderer.render(this.scene, this.camera);
