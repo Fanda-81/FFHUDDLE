@@ -34,6 +34,7 @@ import { createUpperBodyClip, MOTION_LIBRARY, PROCEDURAL_RIG } from '../motion/l
 import { deduplicateSkeletons, disposeTree } from './resources';
 import { FlagSprings } from './flag_springs';
 import { ClothSprings } from './cloth_springs';
+import { loadGodotMotionManifest, loadGodotMotionPack } from './godot_motion';
 import {
   buildRealisticSantaHat,
   buildSoftHeadgear,
@@ -101,6 +102,8 @@ export async function loadActorAsset(progress: (text: string) => void, looks?:re
   ]);
   gltf.animations.push(...qbMale.animations);femaleGltf?.animations.push(...(qbFemale?.animations??[]));
   manifest.clips.push(...qbManifest.clips);
+  disposeTree(qbMale.scene);
+  if (qbFemale) disposeTree(qbFemale.scene);
   const mocapManifest:MotionManifest=await fetch('/assets/mocap-20261208/motion.json').then(r=>{if(!r.ok)throw new Error('Missing mocap manifest');return r.json();});
   const mocapMale=await loader.loadAsync('/assets/mocap-20261208/male.glb');
   const mocapFemale=femaleGltf?await loader.loadAsync('/assets/mocap-20261208/female.glb'):undefined;
@@ -110,6 +113,15 @@ export async function loadActorAsset(progress: (text: string) => void, looks?:re
   const forward=mocapManifest.clips.find(c=>c.name==='front_catch');
   if(forward){Object.assign(manifest.clips.find(c=>c.name==='catch')!,forward,{name:'catch'});
     for(const clips of [gltf.animations,femaleGltf?.animations]){if(!clips)continue;const source=clips.find(c=>c.name==='front_catch');if(source){const at=clips.findIndex(c=>c.name==='catch');const replacement=source.clone();replacement.name='catch';if(at>=0)clips[at]=replacement;}}}
+
+  const godot = await loadGodotMotionManifest();
+  const [godotMale, godotFemale] = await Promise.all([
+    loadGodotMotionPack('male', godot.clips),
+    femaleGltf ? loadGodotMotionPack('female', godot.clips) : undefined,
+  ]);
+  gltf.animations.push(...godotMale);
+  if (godotFemale) femaleGltf?.animations.push(...godotFemale);
+  manifest.clips.push(...godot.clips);
 
   return {
     model: gltf.scene,
@@ -918,11 +930,19 @@ export class ActorView {
     }
   }
 
-  /** Direct preview update for 3D Locker Room character stage (plays real male/female card reveal clip!) */
-  updatePreview(dt: number, yaw: number, previewClip: MotionKind = 'idle'): void {
+  addPreviewClip(clip: AnimationClip): void {
+    const name = clip.name as MotionKind;
+    if (this.actions.has(name)) return;
+    const action = this.mixer.clipAction(clip).setLoop(LoopRepeat, Infinity);
+    this.actions.set(name, action);
+  }
+
+  /** Direct preview update for the locker-room character stage. */
+  updatePreview(dt: number, yaw: number, previewClip: MotionKind = 'idle', repeat = false): void {
     this.restoreProceduralRig();
     const desired = this.actions.has(previewClip) ? previewClip : 'idle';
     if (this.current !== desired) this.switchTo(desired, 0);
+    if (repeat && this.currentAction?.paused) this.currentAction.reset().play();
     this.currentAction?.setEffectiveTimeScale(0.95);
     this.flags.prepare();
     this.cloth.prepare();
@@ -1049,8 +1069,9 @@ export class ActorView {
     this.flags.step(dt);
   }
 
-  grip(out: Vector3, mode: 'normal' | 'two' | 'one' = 'normal'): Vector3 {
+  grip(out: Vector3, mode: 'normal' | 'two' | 'one' | 'left' = 'normal'): Vector3 {
     if (!this.hand) return out.copy(this.root.position).add(this.gripOther.set(0, 1.1, 0));
+    if (mode === 'left' && this.otherHand) return this.otherHand.getWorldPosition(out);
     this.hand.getWorldPosition(out);
     if (this.otherHand && mode !== 'normal') {
       this.otherHand.getWorldPosition(this.gripOther);

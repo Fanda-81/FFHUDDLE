@@ -1,3 +1,4 @@
+import { receptionGrip } from '../logic/receiving';
 import {MatchPhase} from '../core/net/protocol';
 import {OnlineMatch} from './online_match';
 import {AIDebugOverlay} from './ai_debug';
@@ -1491,7 +1492,7 @@ export class MatchGame {
           if(this.online.phase===MatchPhase.LIVE_PLAY&&m.owner===null)this.ball.rotateZ(dt*15);
         }else if (m.owner !== null) {
           const holder = m.players[m.owner];
-          this.actors[m.owner].grip(this.grip, holder.duck ? 'two' : holder.visual?.kind === 'one_hand' ? 'one' : 'normal');
+          this.actors[m.owner].grip(this.grip, holder.duck ? 'two' : receptionGrip(holder.visual?.kind));
           if (m.phase === 'ready' || (m.phase === 'live' && m.owner === m.quarterback && m.snapElapsed < m.snapReceiveSeconds)) {
             const centerActor = this.actors[m.offenseBase + 1];
             const pSnap = m.phase === 'ready' ? 0 : snapProgress(m.snapElapsed * SNAP_RECEIVE_SECONDS / m.snapReceiveSeconds);

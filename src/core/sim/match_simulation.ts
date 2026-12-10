@@ -1,3 +1,4 @@
+import { GODOT_RECEPTION_MOTIONS } from '../../contracts/godot_motion';
 import {MatchRules, type MatchPlayer} from './match_rules';
 import type {PlayerIntent} from '../../contracts';
 import {FIXED_DT,RULE_SUBSTEPS} from './fixed_step';
@@ -5,7 +6,7 @@ import {sanitizeInput,type InputCommand,type SlotControllerType} from './input';
 import {MatchPhase,PROTOCOL_VERSION,type MatchStateSnapshot,type DownResetSnapshot} from '../net/protocol';
 export {FIXED_DT,SIM_TICK_RATE} from './fixed_step';
 /** Wire action IDs are stable v1 constants, never inferred from asset load order. */
-export const ACTION_IDS=['idle','jog','run','backpedal','cut_left','cut_right','juke','hop_right','spin_left','spin_right','duck','pass','catch','one_hand','jump_catch','flag','dive','recover','snap','quick_pass','lob_pass','back_turn','low_catch','wr_stance','cb_stance','celebrate','reveal_1','reveal_2','reveal_3','reveal_4','qb_snap','qb_signal','qb_motion','qb_drop','pass_left','pass_right','lob_pass_2','rusher_ready','rusher_ready_mirror','rusher_accel','rusher_accel_mirror','rusher_block','rusher_block_mirror','rusher_transition','rusher_transition_mirror','rusher_stop_flag','rusher_stop_flag_mirror','stop_45_l','stop_45_l_mirror','turn_start_l','turn_start_l_mirror','lateral_run_l','lateral_run_l_mirror','snap_stance','snap_stance_mirror','receiver_start','receiver_start_mirror','juke_rl','juke_rl_mirror','front_catch','front_catch_mirror'] as const;
+export const ACTION_IDS=['idle','jog','run','backpedal','cut_left','cut_right','juke','hop_right','spin_left','spin_right','duck','pass','catch','one_hand','jump_catch','flag','dive','recover','snap','quick_pass','lob_pass','back_turn','low_catch','wr_stance','cb_stance','celebrate','reveal_1','reveal_2','reveal_3','reveal_4','qb_snap','qb_signal','qb_motion','qb_drop','pass_left','pass_right','lob_pass_2','rusher_ready','rusher_ready_mirror','rusher_accel','rusher_accel_mirror','rusher_block','rusher_block_mirror','rusher_transition','rusher_transition_mirror','rusher_stop_flag','rusher_stop_flag_mirror','stop_45_l','stop_45_l_mirror','turn_start_l','turn_start_l_mirror','lateral_run_l','lateral_run_l_mirror','snap_stance','snap_stance_mirror','receiver_start','receiver_start_mirror','juke_rl','juke_rl_mirror','front_catch','front_catch_mirror',...GODOT_RECEPTION_MOTIONS] as const;
 export class MatchSimulation extends MatchRules {
  tick=0;
  private bindings=new Map<string,SlotControllerType>();

@@ -1,5 +1,6 @@
 import { AnimationClip } from 'three';
 import type { MotionKind } from '../contracts';
+import { GODOT_RECEPTION_MOTIONS } from '../contracts/godot_motion';
 
 /**
  * Formal Animation Library Registry aligned with conversation 44047200-bedc-4d6a-b2b2-644d4d5fb499
@@ -28,7 +29,12 @@ export interface MotionSlotSpec {
   phaseSyncGroup?: 'gait';
 }
 
-export const MOTION_LIBRARY: Readonly<Record<MotionKind, MotionSlotSpec>> = {
+export const MOTION_LIBRARY: Readonly<Partial<Record<MotionKind, MotionSlotSpec>>> = {
+  ...Object.fromEntries(GODOT_RECEPTION_MOTIONS.map((clip): [MotionKind, MotionSlotSpec] => {
+    const upper = clip === 'catch_one_left';
+    return [clip, { clip, slotId: clip, tier: 4, layer: upper ? 'L1_UPPER_MASK' : 'L0_BASE',
+      driveMode: upper ? 'MSK' : 'PHY', fadeIn: .09, upperMaskAllowed: upper }];
+  })),
   rusher_ready: {clip:'rusher_ready',slotId:'MC_RUSHER_READY',tier:3,layer:'L0_BASE',driveMode:'CRV',fadeIn:.08},
   rusher_ready_mirror: {clip:'rusher_ready_mirror',slotId:'MC_RUSHER_READY_MIRROR',tier:3,layer:'L0_BASE',driveMode:'CRV',fadeIn:.08},
   rusher_accel: {clip:'rusher_accel',slotId:'MC_RUSHER_ACCEL',tier:3,layer:'L0_BASE',driveMode:'CRV',fadeIn:.08},

@@ -27,7 +27,7 @@ import {
   type RouteCut,
 } from '../playbook';
 import { computeReceiverOpenness, solvePassTrajectory, sweptFlagContact } from '../passing';
-import { canReceiveBall, prepareReceptionClock, receivingLateral, receptionContact, rollCatchHeight, selectReception } from '../../logic/receiving';
+import { canReceiveBall, prepareReceptionClock, receivingLateral, receptionContact, rollCatchHeight, selectReception, selectReceptionMotion } from '../../logic/receiving';
 import {
   canForwardPass,
   constrainQbRun,
@@ -95,6 +95,7 @@ interface Flight {
   charge: number;
   target: number;
   catchKind: MotionKind;
+  catchMotion?: MotionKind;
   anticipated: boolean;
   tested: Set<number>;
 }
@@ -939,6 +940,16 @@ export class MatchRules {
     }, this.specs).kind;
   }
 
+  private receptionMotion(p: MatchPlayer, category: MotionKind, ball: { x: number; y: number; z: number }): MotionKind {
+    // Independent variation avoids consuming the seeded outcome RNG.
+    const sample = Math.imul(this.playSerial + 1, 0x9e3779b1) ^ Math.imul(p.slot + 1, 0x85ebca77);
+    const variation = ((sample ^ (sample >>> 16)) >>> 0) / 0x100000000;
+    return selectReceptionMotion(category, {
+      height: ball.y, lateral: receivingLateral(p.position, p.yaw, ball),
+      edgeDistance: FIELD.halfWidth - Math.abs(ball.x), speed: p.speed, turn: p.turn, stars: p.stars, variation,
+    }, this.specs);
+  }
+
   private syncReception(p: MatchPlayer, kind: MotionKind, remaining: number): void {
     const contact = receptionContact(this.specs.get(kind)!);
     if (p.visual?.kind !== kind || !p.receiving || p.receiving.serial !== p.visual.serial) {
@@ -963,8 +974,10 @@ export class MatchRules {
 
   private catchBall(id: number, interception = false): void {
     this.onRecordedCue?.(Math.abs(this.players[id].position.z-this.los)>12*FIELD.yard?'deep_catch':'catch',id);
-    const p = this.players[id],
-      kind: MotionKind = !interception && this.flight?.target === id ? this.flight.catchKind : this.receptionKind(p, this.ball);
+    const p = this.players[id];
+    const kind = !interception && this.flight?.target === id
+      ? this.flight.catchMotion ?? this.flight.catchKind
+      : this.receptionMotion(p, this.receptionKind(p, this.ball), this.ball);
     this.syncReception(p, kind, 0);
     this.flight = undefined;
     this.owner = id;
@@ -972,7 +985,11 @@ export class MatchRules {
     this.phase = 'live';
     this.controlled = p.team === 'home' ? id : this.controlled;
     p.maxSpeed = SPEED.carrier * SPEED.matchScale;
-    this.message = interception ? '抄截 · 回攻' : kind === 'one_hand' ? '单手接球' : kind === 'jump_catch' ? '花式接球' : '接球成功';
+    this.message = interception ? '抄截 · 回攻'
+      : kind === 'one_hand' || kind === 'catch_one_left' ? '单手接球'
+      : kind.startsWith('catch_dive') ? '飞身接球'
+      : kind.startsWith('catch_sideline') ? '边线接球'
+      : kind === 'jump_catch' || kind.startsWith('catch_jump') ? '跳起接球' : '接球成功';
     if (this.activePassId) {
       const passId = this.activePassId;
       if (interception) {
@@ -1052,11 +1069,14 @@ export class MatchRules {
 
     const receiver = this.players[f.target];
     const remaining = Math.max(0, f.duration - f.elapsed);
-    const event = receptionContact(this.specs.get(f.catchKind)!).seconds;
-    const prepareWindow = Math.min(0.58, Math.max(0.18, event / 0.75));
-    if (!receiver.action && receiver.recovery <= 0 && remaining <= prepareWindow) {
+    const catchMotion = f.catchMotion ?? this.receptionMotion(receiver, f.catchKind, f.to);
+    const event = receptionContact(this.specs.get(catchMotion)!).seconds;
+    const prepareWindow = Math.min(catchMotion === f.catchKind ? 0.58 : 0.86, Math.max(0.18, event / 1.15));
+    if (!receiver.action && receiver.recovery <= 0 && remaining <= prepareWindow
+      && (catchMotion === f.catchKind || Math.hypot(receiver.position.x - f.to.x, receiver.position.z - f.to.z) < 1.5 + receiver.speed * remaining)) {
+      f.catchMotion = catchMotion;
       f.anticipated = true;
-      this.syncReception(receiver, f.catchKind, remaining);
+      this.syncReception(receiver, catchMotion, remaining);
       receiver.lookTarget = { x: f.from.x, z: f.from.z };
     }
     const t = clamp(f.elapsed / f.duration, 0, 1);
@@ -1096,7 +1116,10 @@ export class MatchRules {
     }
     if (t >= 1) {
       const p = this.players[f.target];
-      if (this.receiveReach(p, f.catchKind)) this.catchBall(f.target);
+      if (this.receiveReach(p, f.catchKind)) {
+        f.catchMotion ??= this.receptionMotion(p, f.catchKind, this.ball);
+        this.catchBall(f.target);
+      }
       else this.endPlay('传球未完成', this.los, false);
     }
   }

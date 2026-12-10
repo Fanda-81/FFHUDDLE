@@ -37,7 +37,7 @@ function matchFlight(kind='catch',height=1.22) {
   const m=new MatchSimulation(specs,123);m.snap();
   for(const p of m.players) {p.position={x:10,z:10};p.velocity={x:0,z:0};p.action=undefined;p.attempt=undefined;p.recovery=0;}
   m.players[2].position={x:0,z:0};m.phase='flight';m.owner=null;
-  m.flight={from:{x:0,y:1.48,z:5},to:{x:0,y:height,z:0},elapsed:0,duration:1,arcHeight:1,high:height>1.65,charge:0.5,target:2,catchKind:kind,anticipated:false,tested:new Set()};
+  m.flight={from:{x:0,y:1.48,z:5},to:{x:0,y:height,z:0},elapsed:0,duration:1,arcHeight:1,drag:.22,gravityScale:1,high:height>1.65,charge:0.5,target:2,catchKind:kind,anticipated:false,tested:new Set()};
   return m;
 }
 test('full simulation resolves catch at the authored contact frame without restarting visual serial',()=>{

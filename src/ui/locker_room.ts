@@ -2,7 +2,7 @@ import {MOBILE_DPR_MAX,mobileDevice} from '../app/mobile_quality';
 import {loadOriginalUniformImages} from '../render/wardrobe';
 import {viewportWidth,viewportHeight} from '../app/viewport';
 import {BALL_STYLES, getBallStyle, setBallStyle, loadFootball, setFootballStyle, subscribeBallStyle} from '../render/football';
-import type {Group} from 'three';
+import type {AnimationClip, Group} from 'three';
 import {
   ACESFilmicToneMapping,
   AmbientLight,
@@ -19,6 +19,7 @@ import {
 } from 'three';
 import type { MotionKind } from '../contracts';
 import { ActorView, type ActorAsset } from '../render/actors';
+import { fetchMotionJson, loadGodotMotionPack, type ActionCatalogue } from '../render/godot_motion';
 import { buildLockerBackdropScene } from '../render/locker_backdrop';
 import { disposeTree } from '../render/resources';
 import { getStadiumMeta, type StadiumId } from './stadiums';
@@ -67,6 +68,8 @@ export class LockerRoomOverlay {
   private previewActor?: ActorView;
   private previewGender?: PlayerGender;
   private previewClip: MotionKind = 'reveal_2';
+  private actionCatalogue?: ActionCatalogue;
+  private previewPack?: { gender: PlayerGender; clips: Promise<AnimationClip[]>; abort: AbortController };
   private asset?: ActorAsset;
   private looks: PlayerLook[] = [];
   private selectedSlot = 0;
@@ -164,6 +167,13 @@ export class LockerRoomOverlay {
             <span class="step-val num-big" id="locker-number-val">#7</span>
             <button type="button" class="mini-step" data-field="number" data-dir="1" aria-label="号码加一">▶</button>
           </div>
+        </div>
+        <div class="side-block">
+          <label class="side-head" for="locker-action-preview"><b>动作预览</b></label>
+          <select id="locker-action-preview" class="locker-name-input">
+            <option value="">自动展示</option>
+          </select>
+          <span id="locker-action-status" role="status"></span>
         </div>
         <div class="side-block">
           <div class="side-head"><b>发色</b><span class="badge-solo" id="locker-haircolor-name">墨黑</span></div>
@@ -323,6 +333,8 @@ export class LockerRoomOverlay {
 
     this.root.querySelector('#locker-random')!.addEventListener('click', () => this.randomizeCurrent(), { signal });
     const nameInput = this.root.querySelector<HTMLInputElement>('#locker-name-input')!;
+    this.root.querySelector<HTMLSelectElement>('#locker-action-preview')!
+      .addEventListener('change', () => void this.selectActionPreview(), { signal });
     nameInput.addEventListener(
       'change',
       () => {
@@ -586,6 +598,57 @@ export class LockerRoomOverlay {
     this.ensurePreviewActor(look.gender);
     this.previewActor?.applyLook(look);
     if (rerollReveal || genderChanged) this.pickRandomRevealClip();
+    if (genderChanged) void this.selectActionPreview();
+  }
+
+  private async loadActionCatalogue(): Promise<void> {
+    if (this.actionCatalogue) return;
+    try {
+      const catalogue = await fetchMotionJson<ActionCatalogue>('catalogue.json', this.abort.signal);
+      if (this.abort.signal.aborted || this.actionCatalogue) return;
+      this.actionCatalogue = catalogue;
+      const select = this.root.querySelector<HTMLSelectElement>('#locker-action-preview')!;
+      for (const item of catalogue.items) select.add(new Option(item.label, item.name));
+    } catch {
+      if (!this.abort.signal.aborted) this.root.querySelector('#locker-action-status')!.textContent = '动作列表载入失败，重新打开更衣室可重试';
+    }
+  }
+
+  private async selectActionPreview(): Promise<void> {
+    const select = this.root.querySelector<HTMLSelectElement>('#locker-action-preview')!;
+    const status = this.root.querySelector('#locker-action-status')!;
+    const name = select.value as MotionKind | '';
+    const actor = this.previewActor;
+    const gender = this.previewGender;
+    if (!actor || !gender) return;
+    status.textContent = '';
+    if (!name) {
+      this.pickRandomRevealClip();
+      return;
+    }
+    if (!name.startsWith('godot_')) {
+      this.previewClip = name;
+      return;
+    }
+    if (!this.actionCatalogue) return;
+    if (this.previewPack?.gender !== gender) {
+      this.previewPack?.abort.abort();
+      const abort = new AbortController();
+      const clips = loadGodotMotionPack(gender + '-catalogue', this.actionCatalogue.clips, abort.signal);
+      this.previewPack = { gender, clips, abort };
+    }
+    const pack = this.previewPack;
+    status.textContent = '正在载入动作…';
+    try {
+      const clip = (await pack.clips).find((candidate) => candidate.name === name);
+      if (!clip || actor !== this.previewActor || select.value !== name) return;
+      actor.addPreviewClip(clip);
+      this.previewClip = name;
+      status.textContent = '';
+    } catch {
+      if (this.previewPack === pack) this.previewPack = undefined;
+      if (actor === this.previewActor && select.value === name) status.textContent = '动作载入失败，可切换后重试';
+    }
   }
 
   private syncUI(): void {
@@ -651,6 +714,8 @@ export class LockerRoomOverlay {
 
   open(asset: ActorAsset, looks: PlayerLook[], initialSlot = 0): void {
     this.asset = asset;
+    this.root.querySelector<HTMLSelectElement>('#locker-action-preview')!.value = '';
+    void this.loadActionCatalogue();
     // Fixed catalogue only; loaded once on demand, not an unbounded URL cache.
     if(!this.catalogueReady){this.catalogueReady=true;void loadOriginalUniformImages().then(images=>{if(this.abort.signal.aborted)return;Object.assign(asset.uniformImages??={},images);if(this.visible)this.applyPreview(true);}).catch(()=>{this.catalogueReady=false;});}
 
@@ -782,7 +847,8 @@ export class LockerRoomOverlay {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrame) / 1000));
     this.lastFrame = now;
     // No auto-rotation in Locker Room (manual drag-to-rotate still supported); plays real card-reveal animation!
-    this.previewActor?.updatePreview(dt, this.yaw, this.previewClip);
+    const repeat = this.root.querySelector<HTMLSelectElement>('#locker-action-preview')!.selectedIndex > 0;
+    this.previewActor?.updatePreview(dt, this.yaw, this.previewClip, repeat);
     if (this.renderer && this.scene && this.camera) {
       this.renderer.render(this.scene, this.camera);
     }
@@ -792,6 +858,8 @@ export class LockerRoomOverlay {
     return {geometries:(this.renderer?.info.memory.geometries??0)+(this.bgRenderer?.info.memory.geometries??0),textures:(this.renderer?.info.memory.textures??0)+(this.bgRenderer?.info.memory.textures??0),contexts:Number(!!this.renderer)+Number(!!this.bgRenderer)};
   }
   private releaseStage():void{
+    this.previewPack?.abort.abort();
+    this.previewPack = undefined;
     this.previewActor?.dispose();this.previewActor=undefined;this.previewGender=undefined;
     if(this.previewBall){disposeTree(this.previewBall);this.previewBall.removeFromParent();this.previewBall=undefined;}
     if(this.scene){disposeTree(this.scene);this.scene.clear();this.scene=undefined;}

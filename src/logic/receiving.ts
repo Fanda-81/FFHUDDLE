@@ -3,7 +3,7 @@
  * Output: geometry-selected existing motion, authored contact clock and strict receiving envelope.
  * Example: selectReception({height:2.34,lateral:0,edgeDistance:4},specs).
  * One shared action set for ALL genders; gender never chooses a different clip/take/event.
- * Missing side/cut/fall assets are reported, never represented by a defensive flag-dive.
+ * Catch geometry and presentation are independent. A variant never changes reach or outcome odds.
  */
 import type {ClipSpec,MotionKind,Vec2} from '../contracts';
 import {finite,unitRandom} from './types';
@@ -28,6 +28,48 @@ export function selectReception(context:ReceptionContext,specs:ReadonlyMap<Motio
   const contact=receptionContact(specs.get(kind)!);
   return {kind,contactSeconds:contact.seconds,estimated:contact.estimated,
     ...(context.edgeDistance<0.85?{requestedClip:context.anatomicalRightSign===undefined?'sideline_catch':context.lateral*context.anatomicalRightSign<0?'sideline_catch_left':'sideline_catch_right'}:{})};
+}
+
+export function selectReceptionMotion(
+  category: MotionKind,
+  context: ReceptionContext & { speed: number; turn: number; stars: 1 | 2 | 3; variation: number },
+  specs: ReadonlyMap<MotionKind, ClipSpec>,
+): MotionKind {
+  const { lateral, edgeDistance, speed, turn, stars, variation } = context;
+  const offset = Math.abs(lateral);
+  const left = lateral < 0;
+  let clip: MotionKind = category;
+  if (category === 'jump_catch') {
+    if (offset > 0.55 && stars > 1 && variation < (stars === 3 ? 0.32 : 0.13)) {
+      clip = left ? 'catch_one_left' : 'one_hand';
+    } else if (edgeDistance < 1.2 && offset > 0.25) {
+      clip = left ? 'catch_sideline_left' : 'catch_sideline_right';
+    } else if (offset < 0.48 && variation > 0.65) {
+      clip = 'catch_jump_open';
+    } else if (variation > 0.35) {
+      clip = 'catch_jump_alt';
+    }
+  } else if (category === 'low_catch') {
+    if (offset >= 0.55 && speed > 1.4) clip = left ? 'catch_dive_left' : 'catch_dive_right';
+    else if (variation > 0.5) clip = 'catch_low_alt';
+  } else if (category === 'one_hand' && left) {
+    clip = 'catch_one_left';
+  } else if (category === 'catch') {
+    if (speed > 2.4 && Math.abs(turn) > 0.55 && offset > 0.22) {
+      clip = left ? 'catch_cut_left' : 'catch_cut_right';
+    } else if (speed > 1.4 && variation > 0.68) {
+      clip = 'catch_turn';
+    }
+  }
+  return specs.has(clip) ? clip : category;
+}
+
+export function receptionGrip(kind?: MotionKind): 'left' | 'one' | 'two' | 'normal' {
+  if (kind === 'catch_one_left') return 'left';
+  if (kind === 'one_hand') return 'one';
+  if (kind === 'jump_catch' || kind?.startsWith('catch_jump') || kind?.startsWith('catch_dive')
+    || kind?.startsWith('catch_sideline')) return 'two';
+  return 'normal';
 }
 /** Body-local +X projection, not world X or an assumed anatomical Left/Right sign. */
 export function receivingLateral(receiver:Vec2,yaw:number,ball:Vec2):number {

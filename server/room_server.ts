@@ -18,12 +18,14 @@ export interface RoomServerOptions {
   allowedOrigins?:readonly string[];
 }
 function loadSpecs() {
-  const files = ['motion.json','qb/motion.json','mocap-20261208/motion.json'];
+  const files = ['motion.json','qb/motion.json','mocap-20261208/motion.json','godot-motion-v1/motion.json'];
   const specs = new Map<MotionKind,ClipSpec>();
   for (const file of files) {
     const {clips} = JSON.parse(readFileSync(new URL('../public/assets/'+file, import.meta.url),'utf8')) as {clips:ClipSpec[]};
     for (const clip of clips) specs.set(clip.name,clip);
   }
+  const forwardCatch = specs.get('front_catch');
+  if (forwardCatch) specs.set('catch', { ...forwardCatch, name: 'catch' });
   return specs;
 }
 function validInput(value:unknown):value is InputCommand {
