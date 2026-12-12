@@ -1,3 +1,4 @@
+import {DefensePreview} from '../render/DefensePreview';
 import { InterceptionQTE } from '../defense/InterceptionQTE';
 import { interceptionScale } from '../core/defense_control';
 import { boundTarget, boundSlotLabel, keyLabel } from '../controllers/pc_controls';
@@ -246,6 +247,7 @@ export interface MatchEntryOptions {
 export class MatchGame {
   private aiDebug=new AIDebugOverlay();
   private scene = new Scene();
+  private defensePreview=new DefensePreview();
   private camera = new PerspectiveCamera(44, 1, 0.1, 520);
   private renderer: WebGLRenderer;
   private hud: MatchHud;
@@ -869,6 +871,14 @@ export class MatchGame {
         this.rebuildRouteLines(this.match);
         this.hud.update(this.match);
       }
+    };
+    this.hud.onSelectDefenseDrawing=(play,mirrored)=>{
+      if(this.online.team){this.hud.flashToast('已保存至本机，联机仅支持预设战术');return}
+      const m=this.match;
+      if(!m)return;
+      m.setCustomDefense(play,mirrored);
+      this.hud.update(m);
+      this.hud.flashToast((m.activeDefensePlan.id===play.id?'防守已应用 · ':'下一防守档 · ')+play.name);
     };
     this.hud.onDefensePlan = (id, mirrored = false) => {
       if(this.online.team){this.online.choose(id);return;}
@@ -2747,6 +2757,7 @@ export class MatchGame {
       if (this.routeWipeElapsed >= 0 && this.routeWipeElapsed < 0.45) {
         this.routeWipeElapsed = Math.min(0.45, this.routeWipeElapsed + dt);
       }
+      this.defensePreview.update(this.scene,m,!online && m.localDefense && !(import.meta.env.DEV && this.trailerPurify));
       const showPreSnapRoutes = !(import.meta.env.DEV && this.trailerPurify) && !online && m.possession === 'home' && m.phase === 'ready';
       const wipingRoutes = !(import.meta.env.DEV && this.trailerPurify) && !online && m.possession === 'home' && m.phase === 'live' && this.routeWipeElapsed >= 0 && this.routeWipeElapsed < 0.45;
       const wipeU = wipingRoutes ? Math.min(1, this.routeWipeElapsed / 0.45) : 0;
@@ -3338,6 +3349,7 @@ export class MatchGame {
     this.unsubNames?.();
     this.recordedAudio.dispose();
     this.disposeFullscreen?.();
+    this.defensePreview.dispose();
     this.flagRibbons.dispose();
     this.turfDust.dispose();
     this.interceptionQte.dispose();

@@ -1,3 +1,6 @@
+import {compileDefense} from '../../defense/CustomDefenseExecutor';
+import {compactDepth,RED_ZONE} from '../../defense/RedZoneDefenseAI';
+import type {CustomDefensivePlay} from '../../playbook/customDefenseTypes';
 import { closestDefender, DEFENSE_CONTROL, flagAssist, interceptionCandidate, interceptionGrade, interceptionOutcome, type InterceptionGrade, type InterceptionOutcome } from '../defense_control';
 import {RushLaneAvoidance} from '../rush_lane_avoidance';
 import {GAMEPLAY_V21} from '../gameplay_v21';
@@ -889,7 +892,15 @@ export class MatchRules {
     }
   }
 
+  private customDefense?:CustomDefensivePlay;
+  setCustomDefense(play:CustomDefensivePlay, mirrored=false):void {
+    this.customDefense=play;
+    this.userDefensePlanId=play.id;
+    this.userDefenseMirrored=mirrored;
+    if(this.phase==='ready'&&this.localDefense)this.lineup();
+  }
   setDefensePlan(id: string, mirrored = false): void {
+    this.customDefense=undefined;
     this.userDefenseMirrored = Boolean(mirrored);
     this.userDefensePlanId = getDefensePlan(id).id;
     if (this.phase === 'ready' && this.possession === 'away') this.lineup();
@@ -1031,7 +1042,7 @@ export class MatchRules {
 
     const pickUniformDefense = (): DefensePlan => {
       if (inRz) {
-        const picked = pickRedZoneDefense(() => this.random(), this.recentAiDefense);
+        const picked = pickRedZoneDefense(() => this.random(), this.recentAiDefense, goalDistYards);
         this.recentAiDefense.push(picked.id);
         if (this.recentAiDefense.length > 2) this.recentAiDefense.shift();
         return picked;
@@ -1058,7 +1069,7 @@ export class MatchRules {
     };
     const pickVariedDefense = (): DefensePlan => {
       if (inRz) {
-        const picked = pickRedZoneDefense(() => this.random(), this.recentAiDefense);
+        const picked = pickRedZoneDefense(() => this.random(), this.recentAiDefense, goalDistYards);
         this.recentAiDefense.push(picked.id);
         if (this.recentAiDefense.length > 2) this.recentAiDefense.shift();
         return picked;
@@ -1082,15 +1093,17 @@ export class MatchRules {
       const baseOff = this.possession === 'home' ? getOffensePlay(this.userOffensePlayId) : pickVariedOffense();
       this.activeOffensePlay = this.possession === 'home' && this.userOffenseMirrored ? mirrorOffensePlay(baseOff) : baseOff;
     }
-    if (this.autoPlay && !this.guidedSnap && this.possession === 'away') {
+    if (this.possession === 'away' && ((this.autoPlay && !this.guidedSnap) || (this.defenseAutoPilot && inRz && !this.customDefense && !getDefensePlan(this.userDefensePlanId).isRedZonePlay))) {
       const picked = pickVariedDefense();
       this.userDefensePlanId = picked.id;
       this.activeDefensePlan = picked;
+    } else if (this.localDefense && this.customDefense && this.userDefensePlanId===this.customDefense.id) {
+      this.activeDefensePlan=compileDefense(this.customDefense,this.userDefenseMirrored,goalDistYards,maxRzDepthYards);
     } else if (this.possession === 'away') {
       // If user enters Red Zone with a forbidden Cover-4/deep-shell play selected, auto-pre-switch to Red Zone Tight 3-2 (still manually changeable!)
       let chosenDef = getDefensePlan(this.userDefensePlanId);
-      if (inRz && chosenDef.forbidInRedZone) {
-        chosenDef = getDefensePlan('D10');
+      if (inRz && (chosenDef.forbidInRedZone || chosenDef.deepShell || (this.guidedSnap && this.autoPlay && !chosenDef.isRedZonePlay))) {
+        chosenDef = getDefensePlan(isGoalLineTight?'D11':'D10');
         this.userDefensePlanId = chosenDef.id;
       }
       this.activeDefensePlan = this.userDefenseMirrored ? mirrorDefensePlan(chosenDef) : chosenDef;
@@ -1100,6 +1113,7 @@ export class MatchRules {
 
     if(this.networkPlayCalls?.offense)this.activeOffensePlay=getOffensePlay(this.networkPlayCalls.offense);
     if(this.networkPlayCalls?.defense)this.activeDefensePlan=getDefensePlan(this.networkPlayCalls.defense);
+    if(inRz&&(this.activeDefensePlan.forbidInRedZone||this.activeDefensePlan.deepShell))this.activeDefensePlan=getDefensePlan(isGoalLineTight?'D11':'D10');
     const noRunActive = this.coachContext().noRun;
     let useCustomPlay =
       this.possession === 'home' &&
@@ -1157,23 +1171,15 @@ export class MatchRules {
         const start = this.activeDefensePlan.starts[defSlot];
         const defAsg = this.activeDefensePlan.assignments[defSlot];
         const isBlitz = this.activeDefensePlan.blitzers.includes(defSlot) || (!this.aiV2 && s === 0);
-        let depthYards = isBlitz ? Math.max(BLITZ_DEPTH_YARDS, start[1]) : Math.max(1.2, start[1]);
-        // Red Zone global compression: tighten coverage cushion to 1.5~3.0 yds and never line up past endzoneBack - 1.5 yds
-        if (inRz && !isBlitz) {
-          if (defAsg?.deep) {
-            const maxDeepStart = Math.min(maxRzDepthYards - 1.0, goalDistYards + (isGoalLineTight ? 4.2 : 5.0));
-            depthYards = clamp(depthYards, Math.max(3.6, goalDistYards * 0.55), Math.max(4.0, maxDeepStart));
-          } else {
-            const maxTightStart = isGoalLineTight ? 2.4 : 3.0;
-            depthYards = clamp(depthYards, 1.5, maxTightStart);
-          }
-          depthYards = Math.min(depthYards, maxRzDepthYards);
-        }
-        const latScale = FIELD.halfWidth / 12.5;
+        const depthYards = this.activeDefensePlan.custom ? start[1]
+          : isBlitz ? Math.max(BLITZ_DEPTH_YARDS,start[1])
+          : inRz ? compactDepth(start[1],!!defAsg.deep,goalDistYards,maxRzDepthYards,this.activeDefensePlan.id)
+          : Math.max(1.2,start[1]);
+        const latScale = this.activeDefensePlan.custom ? FIELD.yard : FIELD.halfWidth / 12.5;
         p.position.x = clamp(start[0] * (d < 0 ? 1 : -1) * latScale, -FIELD.halfWidth + 0.7, FIELD.halfWidth - 0.7);
         p.position.z = clamp(this.los + d * depthYards * FIELD.yard, -FIELD.halfLength + 0.6, FIELD.halfLength - 0.6);
         p.yaw = d < 0 ? 0 : Math.PI;
-        p.role = s === 0 ? 'rusher' : 'runner';
+        p.role = isBlitz ? 'rusher' : 'runner';
         p.maxSpeed = SPEED.defender * SPEED.matchScale;
       }
       p.velocity.x = p.velocity.z = p.speed = p.turn = 0;
@@ -2016,6 +2022,9 @@ export class MatchRules {
       : Infinity;
     const carrierBlocked = Boolean(carrier?.isBlockedByDefenders);
     const dive = assisted ? assistedDive : carrierDist > DEFENSE_CONTROL.pullRange && p.stars >= 2;
+    const reachTime = carrierBlocked ? COLLISION_CONFIG.blockedPullWindowSec :
+      this.inRedZone && this.passed && !this.returning && carrier && FIELD.goal-carrier.position.z*this.direction()<=3*FIELD.yard
+        ? RED_ZONE.quickReach : .2;
     if (dive && !this.canDive(p)) return;
     let direction = { x: Math.sin(p.yaw), z: Math.cos(p.yaw) };
     if ((ai || assisted) && carrier && carrier.team !== p.team) {
@@ -2065,12 +2074,10 @@ export class MatchRules {
         ? this.pickEqual(['rusher_stop_flag', 'rusher_stop_flag_mirror', 'flag'])
         : 'flag';
       this.visual(p, kind);
-      const reachTarget = carrierBlocked ? COLLISION_CONFIG.blockedPullWindowSec : 0.2;
+      const reachTarget = reachTime;
       if (p.visual) p.visual.rate = (this.specs.get(kind)?.event_seconds ?? 0.2) / reachTarget;
     }
-    const contact = carrierBlocked && !dive
-      ? COLLISION_CONFIG.blockedPullWindowSec
-      : dive ? .24 : .2;
+    const contact = dive ? .24 : reachTime;
     this.flagDebug.lastRange = carrierDist;
     this.flagDebug.requests++;this.flagDebug.lastRequester=id;this.flagDebug.lastResult='requested';
     p.attempt = { player: id, elapsed: 0, contact, done: false, dive, direction };
@@ -3428,9 +3435,12 @@ export class MatchRules {
         p.maxSpeed=SPEED.defender*SPEED.matchScale;
         if(decision){target=decision.target;p.role=decision.state==='RUSH_QB'?'rusher':'runner';
           coverageMark = decision.primary;
+          if(!this.passed && this.activeDefensePlan.custom?.defenders.some(d=>d.slot===decision.role && d.role==='ROBBER_SPY')){
+            p.lookTarget=this.players[this.quarterback].position;
+          }
           p.defenseBackpedal=(decision.state==='ZONE_DROP'||decision.state==='DEEP_PROTECTION')&&(target.z-p.position.z)*d>.15;
           p.defenseFacing=d>0?Math.PI:0;
-          if(p.role==='rusher') {
+          if(p.role==='rusher' && !this.activeDefensePlan.custom && !this.activeDefensePlan.isRedZonePlay) {
             const qb = this.players[this.quarterback];
             out.faceTarget = qb.position;
             // Re-sample the pocket every tick. Coverage assignments retain their normal decision interval.
@@ -3919,7 +3929,7 @@ export class MatchRules {
       }
     }
     if(this.aiV2&&(this.totalTime>=this.aiDecisionAt||this.aiDecisionPhase!==this.phase||this.aiDecisionOwner!==this.owner)){
-      this.defensiveCoordinator.update(this.observeDefense(),true);this.aiDecisionAt=this.totalTime+this.defensiveCoordinator.decisionInterval;this.aiDecisionPhase=this.phase;this.aiDecisionOwner=this.owner;
+      this.defensiveCoordinator.update(this.observeDefense(),true);this.aiDecisionAt=this.totalTime+this.defensiveCoordinator.decisionInterval*(this.inRedZone?RED_ZONE.reaction:1);this.aiDecisionPhase=this.phase;this.aiDecisionOwner=this.owner;
     }
     // Christmas Stadium approaching-TD detector: when carrier is <= 8 yds from goal OR on a clean breakaway, launch 2 closest teammates into trail-run!
     if (this.venueHasFoamPit && this.phase === 'live' && this.owner !== null && !this.returning) {
@@ -4113,8 +4123,11 @@ export class MatchRules {
       const prevZ = p.position.z;
       const direction = this.direction();
       const legalRush = p.team !== this.possession && this.defensiveCoordinator.rules.legalRush(p.id, this.passed, this.handoffDone);
-      // Human-controlled LB or legal blitzer lifts LOS clamp on snap frame 0 and charges continuously through LOS with zero stall!
-      const canCrossLos = legalRush || (humanDriven && p.team !== this.possession && p.slot === 0);
+      // A short-aligned LB cannot blitz by switching to manual control.
+      const blitz = legalRush ? this.activeDefensePlan.custom?.defenders.find(d=>d.slot===DEF_SLOT_BY_INDEX[p.slot]) : undefined;
+      const canCrossLos = legalRush && (!blitz || this.passed || this.handoffDone ||
+        (blitz.role==='RUSHER' && this.snapElapsed >= (blitz.delayedRushSec??0)));
+      input.lateralAcceleration = !humanDriven && p.team!==this.possession && this.inRedZone && p.role!=='rusher' ? RED_ZONE.lateral : 1;
       input.rushThroughLine = canCrossLos && p.role === 'rusher' && input.move.z * direction < -0.05;
       if (input.rushThroughLine && input.faceTarget && Math.hypot(input.move.x, input.move.z) > 0.05 && !humanDriven) {
         const length = Math.hypot(input.move.x, input.move.z);
@@ -4264,6 +4277,13 @@ export class MatchRules {
       },
       this.collisionResult,
     );
+    if(this.inRedZone&&!this.returning){
+      const d=this.direction(), edge=FIELD.halfLength-RED_ZONE.margin;
+      for(let i=this.defenseBase;i<this.defenseBase+5;i++){
+        const p=this.players[i];
+        if(p.position.z*d>edge){p.position.z=d*edge;if(p.velocity.z*d>0)p.velocity.z=0}
+      }
+    }
     if (colRes.isBlockedByDefenders && (!prevBlocked || this.blockedLaneCueTimer <= 0.05)) {
       this.blockedLaneCueTimer = 0.25;
       this.blockedLaneCueDir.x = colRes.blockedFrontX;

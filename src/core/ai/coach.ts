@@ -26,7 +26,7 @@ export class AICoach {
 
 
     defense(c: CoachContext, rand: () => number): DefensePlan { if (isRedZone(c.goalDistance))
-        return pickRedZoneDefense(rand); const weights = Array.from(DEFENSE_WEIGHTS, Number); if (c.distance >= 12 || c.history.longRate > .4) {
+        return pickRedZoneDefense(rand,[],c.goalDistance); const weights = Array.from(DEFENSE_WEIGHTS, Number); if (c.distance >= 12 || c.history.longRate > .4) {
         weights[4] *= 1.6;
         weights[5] *= 2;
     } if (c.distance <= 3) {

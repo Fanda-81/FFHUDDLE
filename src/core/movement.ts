@@ -183,7 +183,7 @@ export function stepMovement(p: PlayerState, intent: PlayerIntent, dt: number): 
   const difference = Math.hypot(dx, dz);
   const rate = p.movementPhase === 'planting' ? 24 : target < speed ? MOVE.deceleration : accelRate;
   const scale = difference > 0 ? Math.min(1, (rate * dt) / difference) : 0;
-  p.velocity.x += dx * scale;
+  p.velocity.x += dx * Math.min(1, scale * (intent.lateralAcceleration ?? 1));
   p.velocity.z += dz * scale;
   face(baseTurnRate);
   integrate(p, dt, prevYaw, prevSpeed);

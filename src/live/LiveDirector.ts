@@ -391,11 +391,11 @@ export class LiveDirector {
       '手绘折线/曲线自动识别 + 9区寻空 + 自定义开球',
       '实时演示：在纸质战术板拖拽画线，系统自动拟合折线与贝塞尔曲线！',
     );
-    if(!await this.click('playbook-btn','打开战术簿 → 我的手绘战术',signal,520,380))return;
+    if(!await this.click('playbook-btn','打开战术簿 → 手绘进攻',signal,520,380))return;
     const customTab=this.frame.querySelector<HTMLElement>('[data-ptab="custom"]');
-    if(customTab)await this.clickElement(customTab,'切换到「我的手绘战术」',signal,520,1150);
+    if(customTab)await this.clickElement(customTab,'切换到「手绘进攻」',signal,520,1150);
     const newBtn=this.frame.querySelector<HTMLElement>('#paper-new-custom-btn');
-    if(!await this.clickElement(newBtn,'点击「+ 新建手绘战术」打开画板',signal,540,600))return;
+    if(!await this.clickElement(newBtn,'点击「+ 手绘进攻」打开画板',signal,540,600))return;
 
     const stage=()=>this.frame.querySelector<HTMLElement>('#pd-svg-stage');
     const q=(sel:string)=>this.frame.querySelector<HTMLElement>(sel);
@@ -486,7 +486,7 @@ export class LiveDirector {
       '观察：QB 线后交递给 Y 后，Y 未过线发动二次前传，4 名队友立即刹车观战！',
     );
     if(!await this.click('playbook-btn','打开战术簿选择「双传突袭」',signal,500,320))return;
-    await this.clickElement(this.frame.querySelector<HTMLElement>('[data-ptab="custom"]'),'进入我的手绘战术',signal,480,550);
+    await this.clickElement(this.frame.querySelector<HTMLElement>('[data-ptab="custom"]'),'进入手绘进攻',signal,480,550);
     const card=this.frame.querySelector<HTMLElement>('[data-custom-card="custom_double_pass"]');
     if(card)await this.clickElement(card,'选择「双传突袭 Double Pass」',signal,560,900);
     if(signal.aborted)return;
@@ -548,7 +548,7 @@ export class LiveDirector {
       '观察 Y(深中) / Z(中右) / C(浅左) 在网格内自动滑向防守盲区！',
     );
     if(!await this.click('playbook-btn','打开战术簿选择「9区自由找空」',signal,500,320))return;
-    await this.clickElement(this.frame.querySelector<HTMLElement>('[data-ptab="custom"]'),'进入我的手绘战术',signal,480,520);
+    await this.clickElement(this.frame.querySelector<HTMLElement>('[data-ptab="custom"]'),'进入手绘进攻',signal,480,520);
     const card=this.frame.querySelector<HTMLElement>('[data-custom-card="custom_9zone_roam"]');
     if(card)await this.clickElement(card,'选择「9区自由找空」并开球演示',signal,560,900);
     if(signal.aborted)return;
@@ -584,7 +584,7 @@ export class LiveDirector {
     // Organically showcase hand-drawn custom plays ~25% of home offense snaps outside No-Run Zone!
     if(isOff&&!this.game.demoMatch?.isNoRunZone&&Math.random()<0.25){
       const customTab=this.frame.querySelector<HTMLElement>('[data-ptab="custom"]');
-      if(customTab&&await this.clickElement(customTab,'看看我的手绘战术',signal,480,450)){
+      if(customTab&&await this.clickElement(customTab,'看看手绘进攻',signal,480,450)){
         const cards=Array.from(this.frame.querySelectorAll<HTMLElement>('[data-custom-card][data-norun-locked="0"]'));
         if(cards.length){
           const chosen=cards[Math.floor(Math.random()*cards.length)];

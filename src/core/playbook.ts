@@ -1,3 +1,5 @@
+import {RED_ZONE,redZoneChoices} from '../defense/RedZoneDefenseAI';
+import type {CustomDefensivePlay} from '../playbook/customDefenseTypes';
 import type { Vec2 } from '../contracts';
 
 export type RouteId = string | 'go' | 'slant' | 'out' | 'in' | 'curl' | 'post' | 'corner' | 'drag' | 'short_out';
@@ -10,7 +12,7 @@ export const FIELD_YARD = 0.85;
 export const BLITZ_DEPTH_YARDS = 7.35; // 7-yard rush line (scaled by FIELD_YARD)
 export const RED_ZONE_THRESHOLD_YARDS = 10;
 export const RED_ZONE_GOAL_LINE_YARDS = 5;
-export const RED_ZONE_ENDZONE_BACK_MARGIN_YARDS = 1.5;
+export const RED_ZONE_ENDZONE_BACK_MARGIN_YARDS = RED_ZONE.margin / FIELD_YARD;
 
 /** True whenever the offense line of scrimmage is within <= 10 yards of the defending goal line. */
 export function isRedZone(losYardsToGoal: number): boolean {
@@ -19,7 +21,7 @@ export function isRedZone(losYardsToGoal: number): boolean {
 
 /**
  * Maximum legal defensive depth (yards ahead of LOS) in the Red Zone:
- * strictly clamped to [goalLine .. endzoneBack - 1.5 yards] so defenders never backpedal out of the endzone.
+ * strictly clamped to [goalLine .. endzoneBack - 0.8 m] so defenders never backpedal out of the endzone.
  */
 export function redZoneMaxDepthYards(losYardsToGoal: number, endzoneDepthYards = 10): number {
   const usableEndzone = Math.max(2.0, endzoneDepthYards - RED_ZONE_ENDZONE_BACK_MARGIN_YARDS);
@@ -68,6 +70,7 @@ export interface DefenseAssignment {
 }
 
 export interface DefensePlan {
+  custom?: CustomDefensivePlay;
   id: string;
   name: string;
   subtitle?: string;
@@ -497,7 +500,7 @@ export const DEFENSE_PLANS:readonly DefensePlan[]=[
     CB1:marked('X',1.6,'inside','wide',true),
     CB2:marked('Z',1.6,'inside','wide',true),
     SS:marked('Y',1.8,'inside','inside',true),
-    FS:zone(-11.5,11.5,4.5,10.5,true),
+    FS:marked('C',1.9,'inside','inside',true),
     LB:man('QB'),
   },
   ['LB'],
@@ -505,8 +508,8 @@ export const DEFENSE_PLANS:readonly DefensePlan[]=[
   {
     isRedZonePlay:true,
     forbidInRedZone:false,
-    subtitle:'贴脸 1.6-2.2码紧逼 · FS 守端区防挑传',
-    startsOverride:{CB1:[-9.2,2.1],CB2:[9.2,2.1],SS:[4.2,2.4],FS:[0,6.8],LB:[0,7.5]},
+    subtitle:'四人内卡 1.5–2.2 码 · LB 冲传',
+    startsOverride:{CB1:[-9.2,2.1],CB2:[9.2,2.1],SS:[4.2,1.8],FS:[-.7,1.9],LB:[1.1,7.5]},
   },
  ),
  def(
@@ -533,27 +536,28 @@ export const DEFENSE_PLANS:readonly DefensePlan[]=[
   '红区死守夹击 (RZ Goal-Line Clamp)',
   {
     CB1:marked('X',1.5,'outside','wide',true),
-    SS:zone(-10.5,1.5,1.0,6.2),
+    SS:zone(-12.5,0,3.5,10,true),
     LB:marked('C',1.5,'inside','inside',true),
     CB2:marked('Z',1.6,'inside','wide',true),
-    FS:marked('Y',1.9,'outside','inside',true),
+    FS:zone(0,12.5,3.5,10,true),
   },
   [],
   false,
   {
     isRedZonePlay:true,
     forbidInRedZone:false,
-    subtitle:'全员压线贴防 · 强侧双人内外夹击',
-    startsOverride:{CB1:[-9.0,1.9],SS:[-3.6,3.0],LB:[0.4,2.2],CB2:[9.0,2.0],FS:[4.4,3.8]},
+    subtitle:'三人贴防 1–1.8 码 · 端区双锁',
+    startsOverride:{CB1:[-9,1.4],SS:[-5,5],LB:[0,1.2],CB2:[9,1.4],FS:[5,5]},
   },
  ),
 ];
 export const RED_ZONE_DEFENSE_PLANS:readonly DefensePlan[]=DEFENSE_PLANS.filter((p)=>p.isRedZonePlay);
 export const DEFENSE_WEIGHTS=[14,12,13,12,12,11,13,13,0,0,0] as const;
 
-export function pickRedZoneDefense(rand:()=>number,recentIds:readonly string[]=[]):DefensePlan{
-  const fresh=RED_ZONE_DEFENSE_PLANS.filter((p)=>!recentIds.includes(p.id));
-  const pool=fresh.length?fresh:RED_ZONE_DEFENSE_PLANS;
+export function pickRedZoneDefense(rand:()=>number,recentIds:readonly string[]=[],yards=10):DefensePlan{
+  const preferred=RED_ZONE_DEFENSE_PLANS.filter(p=>redZoneChoices(yards).includes(p.id));
+  const fresh=preferred.filter(p=>!recentIds.includes(p.id));
+  const pool=fresh.length?fresh:preferred;
   return pool[Math.floor(rand()*pool.length)%pool.length]??RED_ZONE_DEFENSE_PLANS[0]??DEFENSE_PLANS[8];
 }
 

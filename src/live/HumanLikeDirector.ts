@@ -429,7 +429,7 @@ export class HumanLikeDirector {
     }
 
     // 2. Natural Playbook browsing (hesitate between 2~3 plays, ~25% chance to draw custom route/9-zone)
-    const canOpenPlaybook = m.possession === 'home' && Math.random() < HUMAN_DIRECTOR_CONFIG.playbookOpenProb;
+    const canOpenPlaybook = Math.random() < (m.localDefense ? (m.inRedZone ? .7 : .24) : HUMAN_DIRECTOR_CONFIG.playbookOpenProb);
     const dueForDeepBreak = m.possession === 'home' && now >= this.nextUiBreakAt;
     if (canOpenPlaybook || dueForDeepBreak) {
       const doDraw = dueForDeepBreak
@@ -440,6 +440,10 @@ export class HumanLikeDirector {
       }
       await this.browsePlaybookNaturally(signal, doDraw);
       if (signal.aborted) return;
+      // A play selection re-runs lineup, incrementing the serial on this very down.
+      if (this.game.demoMatch === m && m.phase === 'ready') {
+        this.handledPlaySerial = serial = m.playSerial;
+      }
     }
 
     // 3. Human pre-snap hesitation (0.8s ~ 4.2s) — cursor stays completely hidden!
@@ -470,6 +474,19 @@ export class HumanLikeDirector {
     await this.sleep(240 + Math.random() * 260, signal);
     if (signal.aborted) return;
 
+    const match=this.game.demoMatch;
+    if(match?.localDefense){
+      const cards=Array.from(this.frame.querySelectorAll<HTMLElement>('[data-def]:not(:disabled)'));
+      const ids=match.yardsToGoal<=5?['D11','D09']:['D09','D10'];
+      const preferred=match.inRedZone?cards.filter(c=>ids.includes(c.dataset.def!)):cards;
+      const pool=preferred.length?preferred:cards;
+      if(pool.length){
+        await this.sleep(650+Math.random()*480,signal);
+        if(!signal.aborted)await this.cursor.clickElement(pool[Math.floor(Math.random()*pool.length)],signal);
+      }else this.game.closeDemoPanels();
+      await this.cursor.driftOutAndHide(signal);
+      return;
+    }
     if (drawCustom && this.game.demoMatch?.possession === 'home') {
       const customTab = this.frame.querySelector<HTMLElement>('[data-ptab="custom"]');
       if (customTab) await this.cursor.clickElement(customTab, signal);

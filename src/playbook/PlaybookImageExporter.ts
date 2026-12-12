@@ -1,8 +1,12 @@
+import {loadDefenses} from './defenseStorage';
+import {compileDefense} from '../defense/CustomDefenseExecutor';
+import type {CustomDefensivePlay} from './customDefenseTypes';
+import {paintDefense} from './defenseDiagram';
 /**
  * Zero-Dependency 2x Offscreen 2D Canvas Playbook Image Exporter (src/playbook/PlaybookImageExporter.ts)
  *
  * Exports either:
- *   - 'custom': Only player-created hand-drawn CustomOffensivePlay cards
+ *   - 'custom': Player-created offensive and defensive cards
  *   - 'all':    All preset offense plays + all preset defense plans + all player hand-drawn plays
  * Renders FF-HUDDLE's charcoal/orange athletic header + 3-column beige graph-paper grid cards
  * with exact polylines, cubic-Bezier curves, 6/9-zone highlights, snap arrows, and mirror support.
@@ -84,6 +88,7 @@ export function buildPlaybookExportPlan(
   scope: PlaybookExportScope,
   customPlays: readonly CustomOffensivePlay[],
   mirrored = false,
+  drawings:readonly CustomDefensivePlay[]=[],
 ): PlaybookExportPlan {
   const entries: PlaybookExportEntry[] = [];
   if (scope === 'custom') {
@@ -102,6 +107,7 @@ export function buildPlaybookExportPlan(
     }
   }
 
+  for(const drawing of drawings)entries.push({kind:'defense',plan:compileDefense(drawing,mirrored)});
   const columns = Math.min(3, Math.max(1, entries.length));
   const rows = Math.max(1, Math.ceil(entries.length / columns));
   const gridW = columns * LAYOUT.cardW + (columns - 1) * LAYOUT.gapX;
@@ -746,7 +752,10 @@ export function renderPlaybookToContext(
     } else if (entry.kind === 'offense') {
       drawOffensePresetBoard(ctx, entry.play, bx, by, bw, bh);
     } else {
-      drawDefensePresetBoard(ctx, entry.plan, bx, by, bw, bh);
+      if(entry.plan.custom){
+        ctx.save();ctx.translate(bx,by);ctx.beginPath();ctx.rect(0,0,bw,bh);ctx.clip();
+        paintDefense(ctx,entry.plan.custom,bw,bh);ctx.restore();
+      }else drawDefensePresetBoard(ctx, entry.plan, bx, by, bw, bh);
     }
 
     // Bottom badges
@@ -775,7 +784,7 @@ export function renderPlaybookToContext(
         tagX += drawPill(ctx, tagX, tagY, '⇄ 镜像', '#E0E7FF', '#3730A3');
       }
     } else {
-      tagX += drawPill(ctx, tagX, tagY, entry.plan.isRedZonePlay ? '红区防守' : '预设防守', '#1D4ED8', '#FFFFFF');
+      tagX += drawPill(ctx, tagX, tagY, entry.plan.custom?'手绘防守':entry.plan.isRedZonePlay ? '红区防守' : '预设防守', '#1D4ED8', '#FFFFFF');
       if (entry.plan.mirrored) {
         tagX += drawPill(ctx, tagX, tagY, '⇄ 镜像', '#E0E7FF', '#3730A3');
       }
@@ -789,10 +798,11 @@ export async function exportPlaybookAsPng(
   customPlays: readonly CustomOffensivePlay[],
   mirrored = false,
 ): Promise<PlaybookExportResult> {
-  if (scope === 'custom' && customPlays.length === 0) {
+  const drawings=loadDefenses();
+  if (scope === 'custom' && customPlays.length === 0 && !drawings.length) {
     return { ok: false, reason: EMPTY_CUSTOM_EXPORT_MSG };
   }
-  const plan = buildPlaybookExportPlan(scope, customPlays, mirrored);
+  const plan = buildPlaybookExportPlan(scope, customPlays, mirrored,drawings);
   if (typeof document === 'undefined') {
     return { ok: false, reason: '当前环境不支持 Canvas 渲染' };
   }

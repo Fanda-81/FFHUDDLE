@@ -1,3 +1,8 @@
+import {DefensePlayDrawerModal} from '../playbook/DefensePlayDrawerModal';
+import {loadDefenses,removeDefense} from '../playbook/defenseStorage';
+import {mirrorDefense,type CustomDefensivePlay} from '../playbook/customDefenseTypes';
+import {compileDefense} from '../defense/CustomDefenseExecutor';
+import {paintDefense} from '../playbook/defenseDiagram';
 import { DEFAULT_KEYS, keyLabel, type KeyBindings } from '../controllers/pc_controls';
 import {FIELD} from '../core/match';
 import {loadQuality} from '../app/mobile_quality';
@@ -40,11 +45,7 @@ import {
   type CustomOffensivePlay,
 } from '../playbook/customPlayTypes';
 import { drawCustomPlaySvg, PlayDrawerModal } from '../playbook/PlayDrawerModal';
-import {
-  EMPTY_CUSTOM_EXPORT_MSG,
-  exportPlaybookAsPng,
-  type PlaybookExportScope,
-} from '../playbook/PlaybookImageExporter';
+import type { PlaybookExportScope } from '../playbook/PlaybookImageExporter';
 import { defaultBeginnerSettings, type BeginnerCoachSettings } from '../tutorial/BeginnerCoach';
 import { BGM_TRACKS, broadcastAudio, type BgmTrackId } from './audio';
 import { openInstallAppDialog } from './install_app';
@@ -271,7 +272,24 @@ export class MatchHud {
   private playbookTab: 'offense' | 'custom' | 'defense' = 'offense';
   private playbookPage = 0;
   private playbookMirrored = false;
-  private activeDrawerModal?: PlayDrawerModal;
+  private activeDrawerModal?: PlayDrawerModal | DefensePlayDrawerModal;
+  onSelectDefenseDrawing?: (play:CustomDefensivePlay,mirrored:boolean)=>void;
+  private openDefenseDrawer(initial?:CustomDefensivePlay){
+    this.panelAbort?.abort();
+    if(this.dialog.open)this.dialog.close();
+    this.paused=true;
+    this.onPause();
+    this.activeDrawerModal=new DefensePlayDrawerModal(this.container,{
+      initial,goal:(FIELD.goal-this.currentLos*this.currentDir)/FIELD.yard,
+      cancel:()=>{this.activeDrawerModal=undefined;this.renderPaperPlaybook()},
+      save:play=>{
+        this.activeDrawerModal=undefined;
+        this.playbookMirrored=false;
+        this.close();
+        this.onSelectDefenseDrawing?.(play,false);
+      },
+    });
+  }
   private sfxVolume = 0.35;
   paused = false;
   onReset = () => {};
@@ -606,11 +624,12 @@ export class MatchHud {
   }
 
   private orderedDefensePlans(): DefensePlan[] {
-    if (!this.inRedZone) return [...DEFENSE_PLANS];
+    const drawings=loadDefenses().map(p=>compileDefense(p));
+    if (!this.inRedZone) return [...drawings,...DEFENSE_PLANS];
     const rz = DEFENSE_PLANS.filter((d) => d.isRedZonePlay);
     const mid = DEFENSE_PLANS.filter((d) => !d.isRedZonePlay && !d.forbidInRedZone);
     const forbid = DEFENSE_PLANS.filter((d) => !d.isRedZonePlay && d.forbidInRedZone);
-    return [...rz, ...mid, ...forbid];
+    return [...rz,...drawings, ...mid, ...forbid];
   }
 
   private pageForActivePlay(): number {
@@ -1197,6 +1216,12 @@ export class MatchHud {
         : defList
           .slice(start, start + pageSize)
           .map((d, localIdx) => {
+            if(d.custom)return `<div class="paper-card ${d.id===this.currentDefenseId?'active':''}" data-def="${d.id}" data-drawing="1" role="button" tabindex="0">
+              <span class="paper-idx">D</span>${mirrorBadge}
+              <canvas class="df-thumb" width="480" height="290"></canvas><b></b>
+              <small>手绘防守 · ${d.blitzers.length} 冲传</small>
+              <div class="paper-custom-actions"><button class="paper-mini-btn edit" data-dedit>编辑</button>
+              <button class="paper-mini-btn del" data-ddel>删除</button></div></div>`;
             const displayDef = mirrored ? mirrorDefensePlan(d) : d;
             const isRzRec = this.inRedZone && Boolean(d.isRedZonePlay);
             const isRzWarn = this.inRedZone && Boolean(d.forbidInRedZone);
@@ -1205,12 +1230,12 @@ export class MatchHud {
               : d.isRedZonePlay
                 ? `<span class="paper-rz-badge subtle">红区专用</span>`
                 : isRzWarn
-                  ? `<span class="paper-rz-badge warn">红区慎用</span>`
+                  ? `<span class="paper-rz-badge warn">红区禁用</span>`
                   : '';
             const desc =
               d.subtitle ?? (d.blitzers.length ? '突袭施压' : d.deepShell ? '深区防长传' : '区域/盯人');
             return `
-          <button type="button" class="paper-card ${d.id === this.currentDefenseId ? 'active' : ''}${isRzRec ? ' rz-rec' : ''}${isRzWarn ? ' rz-warn' : ''}" data-def="${d.id}" data-mirrored="${mirrored ? '1' : '0'}" data-rz-recommended="${isRzRec ? '1' : '0'}" data-live-target="play-card-${localIdx}">
+          <button type="button" class="paper-card ${d.id === this.currentDefenseId ? 'active' : ''}${isRzRec ? ' rz-rec' : ''}${isRzWarn ? ' rz-warn' : ''}" data-def="${d.id}" ${isRzWarn?"disabled":""} data-mirrored="${mirrored ? '1' : '0'}" data-rz-recommended="${isRzRec ? '1' : '0'}" data-live-target="play-card-${localIdx}">
             <span class="paper-idx">${String(start + localIdx + 1).padStart(2, '0')}</span>
             ${mirrorBadge}
             ${badgeHtml}
@@ -1239,11 +1264,11 @@ export class MatchHud {
           </div>
           <div class="paper-tabs" role="tablist">
             <button type="button" class="paper-tab ${isOff ? 'active' : ''}" data-ptab="offense">进攻 ${offList.length}</button>
-            <button type="button" class="paper-tab ${isCustom ? 'active' : ''}" data-ptab="custom">我的手绘战术 (${customList.length})</button>
+            <button type="button" class="paper-tab ${isCustom ? 'active' : ''}" data-ptab="custom">手绘进攻 ${customList.length}</button>
             <button type="button" class="paper-tab ${isDef ? 'active' : ''}" data-ptab="defense">防守 ${defList.length}</button>
-            <button type="button" class="paper-tab paper-mirror-btn ${this.playbookMirrored ? 'active' : ''}" id="paper-mirror-btn" data-live-target="playbook-mirror-btn" aria-pressed="${this.playbookMirrored ? 'true' : 'false'}">⇄ 镜像${this.playbookMirrored ? '已开' : ''}</button>
+            <button type="button" class="paper-tab paper-mirror-btn ${this.playbookMirrored ? 'active' : ''}" id="paper-mirror-btn" data-live-target="playbook-mirror-btn" aria-pressed="${this.playbookMirrored ? 'true' : 'false'}">⇄ 镜像</button>
             <button type="button" class="paper-tab paper-export-btn" id="paper-export-btn" data-live-target="playbook-export-btn">导出战术图</button>
-            <button type="button" class="paper-tab paper-new-btn" id="paper-new-custom-btn">+ 新建手绘战术</button>
+            <button type="button" class="paper-tab paper-new-btn" id="paper-new-custom-btn">${isDef?'+ 手绘防守':'+ 手绘进攻'}</button>
           </div>
         </div>
         <div class="paper-grid${flipClass}" id="paper-grid">${cards}</div>
@@ -1292,7 +1317,7 @@ export class MatchHud {
     );
     this.container.querySelector('#paper-new-custom-btn')?.addEventListener(
       'click',
-      () => this.openPlayDrawer(),
+      () => isDef?this.openDefenseDrawer():this.openPlayDrawer(),
       { signal },
     );
     this.container.querySelectorAll<HTMLButtonElement>('[data-pdir]').forEach((btn) =>
@@ -1402,12 +1427,32 @@ export class MatchHud {
         { signal },
       ),
     );
+    this.container.querySelectorAll<HTMLElement>('[data-drawing]').forEach(b=>{
+      const play=defList.find(d=>d.id===b.dataset.def)?.custom;
+      if(!play)return;
+      const canvas=b.querySelector('canvas')!;
+      paintDefense(canvas.getContext('2d')!,mirrored?mirrorDefense(play):play,canvas.width,canvas.height);
+      b.querySelector('b')!.textContent=play.name;
+      b.querySelector('[data-dedit]')!.addEventListener('click',e=>{
+        e.stopPropagation();this.openDefenseDrawer(play);
+      },{signal});
+      b.querySelector('[data-ddel]')!.addEventListener('click',e=>{
+        e.stopPropagation();
+        if(!confirm('删除防守战术「'+play.name+'」？'))return;
+        removeDefense(play.id);
+        if(this.currentDefenseId===play.id)this.onDefensePlan(this.inRedZone?'D10':'D01');
+        this.playbookPage=0;this.renderPaperPlaybook();
+      },{signal});
+      b.addEventListener('keydown',e=>{if(e.target===b&&e.key==='Enter')b.click()},{signal});
+    });
     this.container.querySelectorAll<HTMLButtonElement>('[data-def]').forEach((b) =>
       b.addEventListener(
         'click',
         () => {
           this.currentDefenseId = b.dataset.def!;
-          this.onDefensePlan(this.currentDefenseId, this.playbookMirrored);
+          const drawing=defList.find(d=>d.id===this.currentDefenseId)?.custom;
+          if(drawing)this.onSelectDefenseDrawing?.(drawing,this.playbookMirrored);
+          else this.onDefensePlan(this.currentDefenseId, this.playbookMirrored);
           this.container.querySelectorAll('[data-def]').forEach((el) => el.classList.toggle('active', el === b));
           window.setTimeout(() => {
             if (this.dialog.open) this.close();
@@ -1421,7 +1466,8 @@ export class MatchHud {
   /** Clean scope-selection overlay for 2x PNG playbook export ('custom' vs 'all'). */
   private openPlaybookExportDialog(): void {
     const customList = loadCustomPlays();
-    const allCount = customList.length + OFFENSE_PLAYS.length + DEFENSE_PLANS.length;
+    const customCount=customList.length+loadDefenses().length;
+    const allCount = customCount + OFFENSE_PLAYS.length + DEFENSE_PLANS.length;
     const backdrop = document.createElement('div');
     backdrop.className = 'paper-export-backdrop';
     backdrop.innerHTML = `
@@ -1431,8 +1477,8 @@ export class MatchHud {
           <button type="button" class="paper-export-close" id="pe-close">✕</button>
         </div>
         <button type="button" class="paper-export-option primary" data-export-scope="custom">
-          <b>✏ 仅导出自己画的战术（${customList.length} 套）</b>
-          <small>导出全部玩家手绘保存的自定义战术（含折线/曲线/6·9区寻空与开球目标）</small>
+          <b>✏ 仅导出手绘攻防战术（${customCount} 套）</b>
+          <small>包含进攻路线、防守分工、冲传路径和覆盖区域</small>
         </button>
         <button type="button" class="paper-export-option" data-export-scope="all">
           <b>📘 导出全部战术（${allCount} 套）</b>
@@ -1450,20 +1496,27 @@ export class MatchHud {
     backdrop.querySelectorAll<HTMLButtonElement>('[data-export-scope]').forEach((btn) =>
       btn.addEventListener('click', async () => {
         const scope = btn.dataset.exportScope as PlaybookExportScope;
-        if (scope === 'custom' && customList.length === 0) {
-          msgEl.textContent = EMPTY_CUSTOM_EXPORT_MSG;
-          msgEl.hidden = false;
-          return;
+        if (btn.disabled) return;
+        const options = backdrop.querySelectorAll<HTMLButtonElement>('[data-export-scope]');
+        options.forEach(option => option.disabled = true);
+        msgEl.textContent = '正在生成高清 PNG…';
+        msgEl.hidden = false;
+        try {
+          const { exportPlaybookAsPng } = await import('../playbook/PlaybookImageExporter');
+          if (!backdrop.isConnected) return;
+          const res = await exportPlaybookAsPng(scope, customList, this.playbookMirrored);
+          if (!res.ok) {
+            msgEl.textContent = res.reason ?? '导出失败';
+            return;
+          }
+          closeModal();
+          this.flashToast('已导出 ' + res.filename + '（共 ' + res.count + ' 套）');
+        } catch (error) {
+          msgEl.textContent = '导出失败，请重试';
+          console.error('Playbook PNG export failed', error);
+        } finally {
+          options.forEach(option => option.disabled = false);
         }
-        msgEl.hidden = true;
-        const res = await exportPlaybookAsPng(scope, customList, this.playbookMirrored);
-        if (!res.ok) {
-          msgEl.textContent = res.reason ?? '导出失败';
-          msgEl.hidden = false;
-          return;
-        }
-        closeModal();
-        this.flashToast(`已导出 ${res.filename}（共 ${res.count} 套）`);
       }),
     );
     this.dialog.append(backdrop);
