@@ -28,6 +28,25 @@ import {
   type Texture,
 } from 'three';
 import type { PerformancePolicy } from '../logic';
+
+/**
+ * Exact world-space dimensions, scale band, and colors of the Christmas Foam Pit cubes
+ * (`BoxGeometry(0.42, 0.42, 0.42)` under `street.root.scale = (13.35/10, 1, 29.75/16.5)`).
+ * Shared directly with `FoamPitSplash` so splash cubes match the pit's original cubes 1:1.
+ */
+export const CHRISTMAS_FOAM_CUBE_SPEC = {
+  localSize: 0.42,
+  worldSize: [0.42 * (13.35 / 10), 0.42, 0.42 * (29.75 / 16.5)] as const,
+  scaleMin: 0.85,
+  scaleMax: 1.19,
+  pitCenterZ: 17.75 * (29.75 / 16.5),
+  pitFrontEdgeZ: (17.75 - 1.02) * (29.75 / 16.5),
+  pitHalfWidth: 4.25 * (13.35 / 10),
+  wallTopY: 0.67,     // Exact top of field-facing padded cushion + bumper stripe (0.64 + 0.03)
+  foamSurfaceY: 0.44, // Resting top surface of the pit's foam cube bed
+  paletteHex: [0x52e5ff, 0xffe66d, 0xff6b81, 0xc084fc, 0x4ade80, 0xf4f6f8] as const,
+  desaturateAmount: 0.14,
+} as const;
 import type { OutlineMode } from './gamified_pbr';
 import { batchStaticMeshes } from './static_batch';
 
@@ -40,6 +59,8 @@ export interface StreetScene {
   setNightMode?(enabled: boolean): void;
   applyPerformancePolicy(policy: PerformancePolicy): void;
   setOutlineMode?(mode: OutlineMode): void;
+  dentFoamPit?(endSign: -1 | 1, worldX: number, worldZ: number): void;
+  resetFoamPits?(): void;
   dispose?(): void;
 }
 
@@ -357,6 +378,22 @@ function drawFFHuddleEmblem(ctx: CanvasRenderingContext2D, size: number): void {
   ctx.restore();
 }
 
+function desaturateHex(hex: string, amount = 0.13): string {
+  const c = new Color(hex);
+  const hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl);
+  c.setHSL(hsl.h, Math.max(0, hsl.s * (1 - amount)), hsl.l);
+  return '#' + c.getHexString();
+}
+
+function desaturateNum(hex: number, amount = 0.13): number {
+  const c = new Color(hex);
+  const hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl);
+  c.setHSL(hsl.h, Math.max(0, hsl.s * (1 - amount)), hsl.l);
+  return c.getHex();
+}
+
 interface FieldPalette {
   stripeA: string;
   stripeB: string;
@@ -377,9 +414,11 @@ export function makeFieldTexture(flipped = false, palette?: FieldPalette, width 
   const endH = 1536 / 7; // 219.43px = full 10 yards (8.5m)
   const playH = 1536 - endH * 2; // 50 yards (42.5m)
 
-  // Lush natural emerald turf with crisp 5-yard alternating mowing stripes & micro grass grain (matching reference!)
+  // Lush natural emerald turf with ~13% desaturated tones for crisp foreground player separation
+  const turfA = desaturateHex(palette?.stripeA ?? '#337d21', 0.13);
+  const turfB = desaturateHex(palette?.stripeB ?? '#41912b', 0.13);
   for (let i = 0; i < 10; i++) {
-    ctx.fillStyle = i % 2 === 0 ? palette?.stripeA ?? '#337d21' : palette?.stripeB ?? '#41912b';
+    ctx.fillStyle = i % 2 === 0 ? turfA : turfB;
     ctx.fillRect(0, endH + i * (playH / 10), 1024, playH / 10 + 1);
   }
   // Subtle organic grass grain speckles across the playing surface
@@ -388,14 +427,14 @@ export function makeFieldTexture(flipped = false, palette?: FieldPalette, width 
   for (let i = 0; i < 4200; i++) {
     const gx = gRnd() * 1024;
     const gy = endH + gRnd() * playH;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(20, 62, 12, 0.14)' : 'rgba(128, 212, 74, 0.12)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(24, 62, 18, 0.12)' : 'rgba(130, 198, 86, 0.10)';
     ctx.fillRect(gx, gy, 2.5 + gRnd() * 3.5, 2.5 + gRnd() * 3.5);
   }
 
-  // North End Zone (Full 10 Yards) — BFCM Cobalt Blue with crisp diagonal stripe accent
-  ctx.fillStyle = palette?.endzone ?? '#2d5ce0';
+  // North End Zone (Full 10 Yards) — Cobalt Blue muted ~13% so player jerseys pop clearly
+  ctx.fillStyle = desaturateHex(palette?.endzone ?? '#2d5ce0', 0.13);
   ctx.fillRect(0, 0, 1024, endH);
-  ctx.fillStyle = palette ? 'rgba(176, 220, 253, 0.11)' : 'rgba(130, 198, 255, 0.24)';
+  ctx.fillStyle = palette ? 'rgba(176, 220, 253, 0.11)' : 'rgba(130, 198, 255, 0.20)';
   for (let x = -240; x < 1260; x += 64) {
     ctx.beginPath();
     ctx.moveTo(x, endH);
@@ -406,10 +445,10 @@ export function makeFieldTexture(flipped = false, palette?: FieldPalette, width 
     ctx.fill();
   }
 
-  // South End Zone (Full 10 Yards) — Vibrant Blaze Coral-Orange with diagonal stripe accent
-  ctx.fillStyle = palette?.endzone ?? '#eb593c';
+  // South End Zone (Full 10 Yards) — Coral-Orange muted ~13% so player jerseys pop clearly
+  ctx.fillStyle = desaturateHex(palette?.endzone ?? '#eb593c', 0.13);
   ctx.fillRect(0, 1536 - endH, 1024, endH);
-  ctx.fillStyle = palette ? 'rgba(176, 220, 253, 0.11)' : 'rgba(255, 224, 138, 0.24)';
+  ctx.fillStyle = palette ? 'rgba(176, 220, 253, 0.11)' : 'rgba(255, 224, 138, 0.20)';
   for (let x = -240; x < 1260; x += 64) {
     ctx.beginPath();
     ctx.moveTo(x, 1536);
@@ -781,8 +820,8 @@ export function buildStreet(vibeSeed?: number): StreetScene {
   const glassFacadeDiff = loadPbr('/assets/street_pbr/facade_glass_diff.jpg', 2, 1, true);
   const glassFacadeRough = loadPbr('/assets/street_pbr/facade_glass_rough.jpg', 2, 1, false);
 
-  const stripeBlueTex = makeStripeTexture('#f7f5ee', '#3b64e8', 6);
-  const stripeRedTex = makeStripeTexture('#f7f5ee', '#e63946', 6);
+  const stripeBlueTex = makeStripeTexture('#f4f2ec', desaturateHex('#3b64e8', 0.14), 6);
+  const stripeRedTex = makeStripeTexture('#f4f2ec', desaturateHex('#e63946', 0.14), 6);
   const candyTex = makeCandyCaneTexture();
   const awningTex = makeAwningTexture();
 
@@ -846,14 +885,14 @@ export function buildStreet(vibeSeed?: number): StreetScene {
     metalness: 0.1,
   });
   const ink = createCelMaterial(0x1e1536, { roughness: 0.85 });
-  const cobalt = createCelMaterial(0x325ee8, { roughness: 0.72 });
-  const skyBlue = createCelMaterial(0x34a8ff, { roughness: 0.65 });
-  const coral = createCelMaterial(0xf55b3c, { roughness: 0.72 });
-  const xmasRed = createCelMaterial(0xe0323c, { roughness: 0.68 });
-  const lilac = createCelMaterial(0xc288f7, { roughness: 0.75 });
-  const pine = createCelMaterial(0x1ea068, { roughness: 0.85 });
-  const pineDark = createCelMaterial(0x126045, { roughness: 0.88 });
-  const gold = createCelMaterial(0xf9df64, { roughness: 0.58 });
+  const cobalt = createCelMaterial(desaturateNum(0x325ee8, 0.14), { roughness: 0.72 });
+  const skyBlue = createCelMaterial(desaturateNum(0x34a8ff, 0.14), { roughness: 0.65 });
+  const coral = createCelMaterial(desaturateNum(0xf55b3c, 0.14), { roughness: 0.72 });
+  const xmasRed = createCelMaterial(desaturateNum(0xe0323c, 0.14), { roughness: 0.68 });
+  const lilac = createCelMaterial(desaturateNum(0xc288f7, 0.14), { roughness: 0.75 });
+  const pine = createCelMaterial(desaturateNum(0x1ea068, 0.13), { roughness: 0.85 });
+  const pineDark = createCelMaterial(desaturateNum(0x126045, 0.13), { roughness: 0.88 });
+  const gold = createCelMaterial(desaturateNum(0xf9df64, 0.13), { roughness: 0.58 });
   const snow = createCelMaterial(0xffffff, { roughness: 0.82 });
   const glass = new MeshStandardMaterial({
     color: 0xffffff,
@@ -1101,17 +1140,37 @@ export function buildStreet(vibeSeed?: number): StreetScene {
   box(0, -0.08, -25.2, 66, 0.52, 12.4, concreteWarm, false, true);
 
   // Build cushioned Foam Pits right outside North (z = -17.65) and South (z = +17.65) endzones
-  const foamPalette = [
-    createCelMaterial(0x52e5ff),
-    createCelMaterial(0xffe66d),
-    createCelMaterial(0xff6b81),
-    createCelMaterial(0xc084fc),
-    createCelMaterial(0x4ade80),
-    createCelMaterial(0xf8fafc),
-  ];
-  const pitPadBlue = createCelMaterial(0x2856d6, { roughness: 0.72 });
-  const pitPadCoral = createCelMaterial(0xef4444, { roughness: 0.72 });
+  // Use a single interactive InstancedMesh for all 144 foam cubes (72 per pit) so divers visibly dent & ripple the pit!
+  const foamCubeRecords: {
+    endSign: -1 | 1;
+    cx: number; cy: number; cz: number;
+    rx: number; ry: number; rz: number;
+    scale: number;
+    dx: number; dy: number; dz: number;
+    drx: number; drz: number;
+  }[] = [];
+  const foamCubeGeo = new BoxGeometry(0.42, 0.42, 0.42);
+  const foamCubeMat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0.02 });
+  const foamCubesInstanced = new InstancedMesh(foamCubeGeo, foamCubeMat, 144);
+  foamCubesInstanced.castShadow = false;
+  foamCubesInstanced.receiveShadow = true;
+  foamCubesInstanced.frustumCulled = false;
+  const foamDummy = new Object3D();
+  const foamTmpCol = new Color();
+  const foamPaletteHex = CHRISTMAS_FOAM_CUBE_SPEC.paletteHex;
+
+  const pitPadBlue = createCelMaterial(desaturateNum(0x2856d6, 0.14), { roughness: 0.72 });
+  const pitPadCoral = createCelMaterial(desaturateNum(0xef4444, 0.14), { roughness: 0.72 });
   const pitBed = createCelMaterial(0x161029, { roughness: 0.95 });
+
+  const writeFoamCubeMatrix = (idx: number) => {
+    const r = foamCubeRecords[idx];
+    foamDummy.position.set(r.cx + r.dx, Math.max(0.14, r.cy + r.dy), r.cz + r.dz);
+    foamDummy.rotation.set(r.rx + r.drx, r.ry, r.rz + r.drz);
+    foamDummy.scale.setScalar(r.scale);
+    foamDummy.updateMatrix();
+    foamCubesInstanced.setMatrixAt(idx, foamDummy.matrix);
+  };
 
   const buildFoamPit = (endSign: -1 | 1) => {
     const pz = endSign * 17.75;
@@ -1126,27 +1185,32 @@ export function buildStreet(vibeSeed?: number): StreetScene {
     box(0, 0.64, pz - endSign * 1.02, 9.86, 0.06, 0.26, snow, false, false);
     box(0, 0.72, pz + endSign * 1.02, 9.86, 0.06, 0.28, gold, false, false);
 
-    // Fill pit with 72 squishy colorful tilted foam cubes (batched cleanly with static meshes!)
+    // Fill pit with 72 squishy colorful tilted foam cubes (interactive InstancedMesh!)
     let pSeed = endSign < 0 ? 731 : 947;
     const pRand = () => ((pSeed = (pSeed * 1664525 + 1013904223) >>> 0) / 4294967296);
-    const cubeGeo = new BoxGeometry(0.42, 0.42, 0.42);
     for (let i = 0; i < 72; i++) {
+      const idx = foamCubeRecords.length;
       const col = i % 18;
       const row = Math.floor(i / 18);
       const cx = -4.25 + col * 0.5 + (pRand() - 0.5) * 0.2;
       const cz = pz - 0.68 + row * 0.44 + (pRand() - 0.5) * 0.16;
       const cy = 0.28 + (row % 2) * 0.1 + pRand() * 0.16;
-      const cube = new Mesh(cubeGeo, foamPalette[i % foamPalette.length]);
-      cube.position.set(cx, cy, cz);
-      cube.rotation.set((pRand() - 0.5) * 0.85, pRand() * Math.PI, (pRand() - 0.5) * 0.85);
-      cube.scale.setScalar(0.85 + pRand() * 0.34);
-      cube.castShadow = false;
-      cube.receiveShadow = true;
-      root.add(cube);
+      const rx = (pRand() - 0.5) * 0.85;
+      const ry = pRand() * Math.PI;
+      const rz = (pRand() - 0.5) * 0.85;
+      const scale = 0.85 + pRand() * 0.34;
+      foamCubeRecords.push({ endSign, cx, cy, cz, rx, ry, rz, scale, dx: 0, dy: 0, dz: 0, drx: 0, drz: 0 });
+      const hex = foamPaletteHex[i % foamPaletteHex.length];
+      foamTmpCol.setHex(hex === 0xf4f6f8 ? hex : desaturateNum(hex, CHRISTMAS_FOAM_CUBE_SPEC.desaturateAmount));
+      foamCubesInstanced.setColorAt(idx, foamTmpCol);
+      writeFoamCubeMatrix(idx);
     }
   };
   buildFoamPit(-1);
   buildFoamPit(1);
+  foamCubesInstanced.instanceMatrix.needsUpdate = true;
+  if (foamCubesInstanced.instanceColor) foamCubesInstanced.instanceColor.needsUpdate = true;
+  root.add(foamCubesInstanced);
 
   // Main Center Glass Stadium Pavilion (two-story sunlit concrete + diagonal-striped glass)
   box(0, 2.6, -28.6, 22, 5.2, 5.4, concrete, true, true);
@@ -1291,8 +1355,8 @@ export function buildStreet(vibeSeed?: number): StreetScene {
 
   // 8. FF-HUDDLE 圣诞特别版 Low Endzone Fascia + Real Image 2 Sunset Poster Totems!
   const mainSignTex = makeBillboardTexture(
-    'FF-HUDDLE · 圣诞特别版',
-    'FF-HUDDLE XMAS',
+    'FF-HUDDLE · 5V5',
+    'FF-HUDDLE',
     '5V5 STREET FLAG FOOTBALL · 2026',
     '#2d5ce0',
     '#e63946',
@@ -1305,8 +1369,8 @@ export function buildStreet(vibeSeed?: number): StreetScene {
   box(0, 1.18, -19.94, 14.1, 1.92, 0.22, ink, true, true);
 
   // Flanking Vertical Stadium Poster Totems showcasing the user's real FF-HUDDLE sunset poster (Image 2)!
-  const leftPosterTex = makePosterTexture('圣诞特别版 · 立即开战');
-  const rightPosterTex = makePosterTexture('主推游戏 · 5V5 街头腰旗');
+  const leftPosterTex = makePosterTexture('FF-HUDDLE · 立即开战');
+  const rightPosterTex = makePosterTexture('5V5 街头腰旗橄榄球');
   const addPosterTotem = (x: number, z: number, tex: CanvasTexture, rotY: number) => {
     const g = new Group();
     g.position.set(x, 0, z);
@@ -1668,6 +1732,42 @@ export function buildStreet(vibeSeed?: number): StreetScene {
       globeAnimGroup.traverse((o) => {
         if (o instanceof Mesh) o.castShadow = true;
       });
+    },
+    dentFoamPit(endSign: -1 | 1, worldX: number, worldZ: number) {
+      const lx = worldX / Math.max(0.01, root.scale.x);
+      const lz = worldZ / Math.max(0.01, root.scale.z);
+      let dirty = false;
+      for (let i = 0; i < foamCubeRecords.length; i++) {
+        const r = foamCubeRecords[i];
+        if (r.endSign !== endSign) continue;
+        const dx = r.cx - lx;
+        const dz = r.cz - lz;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 1.85) {
+          const w = 1 - dist / 1.85;
+          const ease = w * w;
+          // Center depresses downward; rim pushes slightly outward & tilts like displaced soft foam!
+          r.dy = Math.max(-0.20, r.dy - 0.16 * ease);
+          if (dist > 0.05) {
+            const push = 0.22 * w * (1 - w * 0.35);
+            r.dx = Math.max(-0.35, Math.min(0.35, r.dx + (dx / dist) * push));
+            r.dz = Math.max(-0.28, Math.min(0.28, r.dz + (dz / dist) * push));
+            r.drx += (dz / dist) * 0.32 * w;
+            r.drz -= (dx / dist) * 0.32 * w;
+          }
+          writeFoamCubeMatrix(i);
+          dirty = true;
+        }
+      }
+      if (dirty) foamCubesInstanced.instanceMatrix.needsUpdate = true;
+    },
+    resetFoamPits() {
+      for (let i = 0; i < foamCubeRecords.length; i++) {
+        const r = foamCubeRecords[i];
+        r.dx = r.dy = r.dz = r.drx = r.drz = 0;
+        writeFoamCubeMatrix(i);
+      }
+      foamCubesInstanced.instanceMatrix.needsUpdate = true;
     },
     update(time: number) {
       tapeTex.offset.x = time * 0.065;

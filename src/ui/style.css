@@ -82,61 +82,62 @@
 /* BFCM-style comic trick / big-play callout popup (top-left below brand, pointer-events: none) */
 .trick-callout {
   position: absolute;
-  left: 18px;
-  top: 74px;
+  left: 20px;
+  top: 124px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 6px;
   pointer-events: none;
   opacity: 0;
-  transform: translateY(-10px) scale(0.72) rotate(-4deg);
+  transform: translateY(-10px) scale(0.76) rotate(-4deg);
+  z-index: 12;
 }
 .trick-callout.show {
-  animation: calloutPop 1.45s cubic-bezier(0.22, 1.5, 0.36, 1) forwards;
+  animation: calloutPop 1.5s cubic-bezier(0.22, 1.5, 0.36, 1) forwards;
 }
 .trick-callout[data-tone="xmas"].show {
-  animation: calloutPop 2.1s cubic-bezier(0.22, 1.5, 0.36, 1) forwards;
+  animation: calloutPop 1.5s cubic-bezier(0.22, 1.5, 0.36, 1) forwards;
 }
 .trick-callout b {
   font-family: "Arial Black", Impact, sans-serif;
   font-style: italic;
-  font-size: 44px;
+  font-size: 62px;
   line-height: 0.94;
   letter-spacing: -1px;
   color: #ffffff;
-  -webkit-text-stroke: 3.5px var(--bf-ink);
+  -webkit-text-stroke: 4.5px var(--bf-ink);
   paint-order: stroke fill;
-  text-shadow: 4px 5px 0 var(--bf-ink);
-  transform: scaleX(0.9);
+  text-shadow: 5px 6px 0 var(--bf-ink);
+  transform: scaleX(0.92);
   transform-origin: left center;
 }
 .trick-callout span {
   display: inline-block;
-  padding: 4px 12px;
-  font-size: 11px;
+  padding: 6px 18px;
+  font-size: 16px;
   font-weight: 900;
   letter-spacing: 1.4px;
   color: var(--bf-paper);
   background: var(--bf-plum);
-  border: 2px solid var(--bf-ink);
-  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
-  box-shadow: 3px 3px 0 var(--bf-ink);
+  border: 2.5px solid var(--bf-ink);
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  box-shadow: 4px 4px 0 var(--bf-ink);
 }
 .trick-callout[data-tone="gold"] b { color: var(--bf-lime); }
 .trick-callout[data-tone="gold"] span { background: var(--bf-coral); color: #fffef5; }
-.trick-callout[data-tone="xmas"] b { color: #ffe85e; -webkit-text-stroke: 4px #8f1422; text-shadow: 4px 5px 0 #1b1230; }
+.trick-callout[data-tone="xmas"] b { color: #ffe85e; -webkit-text-stroke: 4.5px #8f1422; text-shadow: 5px 6px 0 #1b1230; }
 .trick-callout[data-tone="xmas"] span { background: linear-gradient(90deg, #df2d3a 0%, #1ea05c 100%); color: #fffef5; }
 .trick-callout[data-tone="cobalt"] span { background: var(--bf-cobalt); }
 .trick-callout[data-tone="coral"] span { background: var(--bf-coral); }
 .trick-callout[data-tone="plum"] span { background: #5a278f; }
 
 @keyframes calloutPop {
-  0% { opacity: 0; transform: translateY(10px) scale(0.6) rotate(-6deg); }
-  16% { opacity: 1; transform: translateY(0) scale(1.06) rotate(-2deg); }
-  26% { opacity: 1; transform: translateY(0) scale(1) rotate(-2deg); }
-  82% { opacity: 1; transform: translateY(0) scale(1) rotate(-2deg); }
-  100% { opacity: 0; transform: translateY(-10px) scale(0.92) rotate(0deg); }
+  0% { opacity: 0; transform: translateY(10px) scale(0.64) rotate(-5deg); }
+  12% { opacity: 1; transform: translateY(0) scale(1.06) rotate(-2deg); }
+  20% { opacity: 1; transform: translateY(0) scale(1) rotate(-2deg); }
+  88% { opacity: 1; transform: translateY(0) scale(1) rotate(-2deg); }
+  100% { opacity: 0; transform: translateY(-8px) scale(0.94) rotate(0deg); }
 }
 
 /* Top-center Neo-Brutalist Ticket Scoreboard */
@@ -998,6 +999,36 @@
   border-radius: 2px;
   transform: rotate(3deg);
 }
+.paper-card.rz-rec {
+  background: linear-gradient(180deg, rgba(255, 247, 237, 0.96), rgba(254, 242, 242, 0.94)) !important;
+  border-color: #ea580c !important;
+  box-shadow: 0 0 0 1.5px rgba(234, 88, 12, 0.28), 2px 3px 0 rgba(194, 65, 12, 0.42) !important;
+}
+.paper-card.rz-warn {
+  opacity: 0.72;
+}
+.paper-rz-badge {
+  position: absolute;
+  top: 5px;
+  left: 26px;
+  padding: 1px 6px;
+  background: linear-gradient(90deg, #dc2626, #ea580c);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+  border-radius: 2px;
+  box-shadow: 1px 1px 0 rgba(20, 12, 8, 0.45);
+  z-index: 2;
+}
+.paper-rz-badge.subtle {
+  background: #334155;
+  color: #fef3c7;
+}
+.paper-rz-badge.warn {
+  background: #94a3b8;
+  color: #1e293b;
+}
 .paper-idx {
   position: absolute;
   top: 4px;
@@ -1673,9 +1704,9 @@
   .match-brand .ff-emblem { width: 24px; height: 24px; border-radius: 5px; }
   .brand-copy b { font-size: 13px; }
   .brand-copy small { font-size: 8px; letter-spacing: 0.8px; }
-  .trick-callout { left: 12px; top: 50px; }
-  .trick-callout b { font-size: 32px; -webkit-text-stroke: 2.5px var(--bf-ink); }
-  .trick-callout span { font-size: 9.5px; padding: 3px 9px; }
+  .trick-callout { left: 14px; top: 96px; gap: 5px; }
+  .trick-callout b { font-size: 46px; -webkit-text-stroke: 3.2px var(--bf-ink); }
+  .trick-callout span { font-size: 13px; padding: 4px 13px; }
   .scoreboard { top: 8px; gap: 4px; }
   .team-pill { padding: 4px 10px; gap: 6px; font-size: 10px; }
   .team-pill b { font-size: 19px; }
@@ -2043,9 +2074,15 @@
    Neo-Street Golden-Hour Broadcast UI Upgrade (GPU-composited, zero FPS hit)
    ========================================================================== */
 .match-stick[hidden],
-.bottom-hud-dock[hidden] {
+.bottom-hud-dock[hidden],
+.pc-input-mode .match-stick {
   display: none !important;
 }
+
+.keybind-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:6px; margin-block:8px; }
+.keybind-grid button { display:flex; justify-content:space-between; gap:6px; align-items:center; }
+.keybind-grid kbd { padding:2px 6px; border:1px solid currentColor; border-radius:4px; }
+#pc-mode-quick[hidden], #camera-zoom-quick[hidden] { display:none; }
 
 /* Elevated obsidian-glass top-left brand emblem with warm amber-lime accent */
 .match-brand {
@@ -2175,6 +2212,10 @@
   box-shadow:
     inset 0 0 18px rgba(255, 244, 214, 0.18),
     0 8px 22px rgba(18, 10, 38, 0.32);
+  transition: transform 0.16s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+.match-stick.stick-active {
+  transition: none;
 }
 .left-stick {
   border-color: rgba(125, 211, 252, 0.85) !important;
@@ -2581,4 +2622,741 @@ html,body{overflow:hidden;overscroll-behavior:none;touch-action:none;height:var(
 @media(max-height:500px){
   .net-entry{top:max(58px,calc(env(safe-area-inset-top) + 48px));}
   .net-status{top:max(94px,calc(env(safe-area-inset-top) + 84px));max-width:52vw;}
+}
+
+
+/* Install App Dialog (Android Chrome / Edge + iOS Safari + In-App WebView Guide) */
+.ff-install-dialog {
+  width: min(460px, calc(var(--app-width, 100vw) - 24px));
+  max-width: 460px;
+  padding: 20px 22px 18px;
+  border: 3px solid #1b1230;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #fffdf7 0%, #f6efe0 100%);
+  box-shadow: 6px 8px 0 #1b1230;
+  color: #1b1230;
+  box-sizing: border-box;
+  touch-action: pan-y;
+}
+
+.ff-inst-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding-right: 26px;
+}
+
+.ff-inst-head img {
+  border-radius: 10px;
+  border: 2px solid #1b1230;
+  flex-shrink: 0;
+}
+
+.ff-inst-head h2 {
+  margin: 4px 0 0;
+  font-size: 19px;
+  font-weight: 900;
+}
+
+.ff-inst-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 2px solid #1b1230;
+  margin-bottom: 12px;
+  background: #ffffff;
+}
+
+.ff-inst-status.warn { background: #fef3c7; }
+.ff-inst-status.ready { background: #e0f2fe; }
+.ff-inst-status.ios { background: #f3e8ff; }
+.ff-inst-status.ok { background: #dcfce7; }
+
+.ff-inst-status > span { font-size: 22px; line-height: 1.1; }
+.ff-inst-status b { display: block; font-size: 13.5px; margin-bottom: 2px; }
+.ff-inst-status small { display: block; font-size: 11.5px; color: #334155; line-height: 1.4; }
+
+.ff-inst-steps {
+  margin: 0 0 14px;
+  padding: 10px 14px 10px 30px;
+  background: #ffffff;
+  border: 2px solid #1b1230;
+  border-radius: 12px;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.ff-ios-share {
+  display: inline-block;
+  padding: 0 6px;
+  background: #0ea5e9;
+  color: #ffffff;
+  border-radius: 5px;
+  font-weight: 900;
+}
+
+.ff-inst-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ff-inst-btn {
+  display: block;
+  width: 100%;
+  padding: 11px 14px;
+  border: 2.5px solid #1b1230;
+  border-radius: 10px;
+  box-shadow: 3px 3px 0 #1b1230;
+  font-size: 13px;
+  font-weight: 900;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.ff-install-dialog .ff-inst-btn.primary {
+  background: #ff5e1a;
+  color: #ffffff;
+}
+
+.ff-install-dialog .ff-inst-btn.secondary {
+  background: #ffffff;
+  color: #1b1230;
+}
+
+.ff-inst-url-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: #475569;
+  word-break: break-all;
+}
+
+.football-fail-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.ff-fail-retry,
+.ff-fail-repair {
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 2px solid #1b1230;
+  font-size: 13px;
+  font-weight: 900;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ff-fail-retry { background: #e6ff3c; color: #1b1230; }
+.ff-fail-repair { background: #ffffff; color: #1b1230; }
+
+/* ==========================================================================
+   Paginated Coach Playbook (exact 6 cards/page, zero clipping on ANY screen)
+   ========================================================================== */
+#match-dialog.paper-dialog {
+  width: min(760px, calc(var(--app-width, 100vw) - 20px));
+  max-width: min(760px, calc(var(--app-width, 100vw) - 20px));
+  max-height: calc(var(--app-height, 100dvh) - 16px);
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+#match-dialog.paper-dialog:not([open]) {
+  display: none;
+}
+#match-dialog.paper-dialog #match-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(var(--app-height, 100dvh) - 22px);
+}
+#match-dialog.paper-dialog .paper-sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: clamp(10px, 2dvh, 20px) clamp(12px, 2vw, 22px) clamp(8px, 1.5dvh, 14px) clamp(24px, 3vw, 34px);
+}
+#match-dialog.paper-dialog .paper-header {
+  flex-shrink: 0;
+  margin-top: clamp(2px, 0.8dvh, 8px);
+  margin-bottom: clamp(6px, 1.2dvh, 10px);
+  padding-right: 40px;
+  padding-bottom: clamp(4px, 0.9dvh, 8px);
+}
+#match-dialog.paper-dialog .paper-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: clamp(5px, 1.1dvh, 9px);
+  min-height: 0;
+}
+#match-dialog.paper-dialog .paper-grid.flip-next {
+  animation: paperFlipNext 0.22s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+#match-dialog.paper-dialog .paper-grid.flip-prev {
+  animation: paperFlipPrev 0.22s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+@keyframes paperFlipNext {
+  from { opacity: 0.25; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes paperFlipPrev {
+  from { opacity: 0.25; transform: translateX(-18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+#match-dialog.paper-dialog .play-sketch {
+  height: clamp(44px, 13.5dvh, 84px);
+}
+.paper-pager {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: clamp(6px, 1.2dvh, 10px);
+  padding-top: clamp(5px, 0.9dvh, 8px);
+  border-top: 1.5px dashed rgba(43, 33, 24, 0.28);
+}
+.paper-page-btn {
+  padding: 5px 12px !important;
+  border: 2px solid #2b2118 !important;
+  border-radius: 5px !important;
+  background: #ffffff !important;
+  color: #1f1610 !important;
+  font-size: 12px !important;
+  font-weight: 900 !important;
+  box-shadow: 2px 2px 0 #2b2118 !important;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.paper-page-btn:disabled {
+  opacity: 0.38 !important;
+  cursor: not-allowed;
+  box-shadow: none !important;
+}
+.paper-page-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.paper-page-dot {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px !important;
+  border: 2px solid #2b2118 !important;
+  border-radius: 999px !important;
+  background: #ebe0c2 !important;
+  color: #2b2118 !important;
+  font-size: 11px !important;
+  font-weight: 900 !important;
+  cursor: pointer;
+}
+.paper-page-dot.active {
+  background: #f55706 !important;
+  color: #ffffff !important;
+}
+.paper-page-info {
+  font-size: 11px;
+  font-weight: 900;
+  color: #4a3b2e;
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-height: 520px) {
+  #match-dialog.paper-dialog .paper-holes { display: none; }
+  #match-dialog.paper-dialog .paper-stamp { display: none; }
+  #match-dialog.paper-dialog .paper-title h2 { font-size: 13.5px !important; margin: 0 !important; }
+  #match-dialog.paper-dialog .paper-tab { padding: 4px 9px !important; font-size: 11px !important; }
+  #match-dialog.paper-dialog .paper-card { padding: 4px 5px !important; gap: 2px; }
+  #match-dialog.paper-dialog .play-sketch { height: clamp(36px, 14dvh, 56px); }
+  #match-dialog.paper-dialog .paper-card b { font-size: 10.5px; margin-top: 1px; }
+  #match-dialog.paper-dialog .paper-card small { display: none; }
+  #match-dialog.paper-dialog .paper-footer { display: none; }
+  #match-dialog.paper-dialog .paper-page-btn { padding: 4px 10px !important; font-size: 11px !important; }
+  #match-dialog.paper-dialog .paper-page-dot { min-width: 22px; height: 22px; font-size: 10px !important; }
+  .pc-input-mode .pc-key-hint { display: none; }
+}
+
+/* Slim non-intrusive PC keyboard legend (shown ONLY in desktop PC mode, hidden on touch & Live Studio) */
+.pc-key-hint {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 6;
+  pointer-events: none;
+  white-space: nowrap;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(16, 12, 30, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(4px);
+  color: rgba(248, 250, 255, 0.9);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+.pc-key-hint b {
+  display: inline-block;
+  padding: 0 4px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffe86e;
+  font-weight: 900;
+}
+.pc-input-mode .pc-key-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+
+/* ==========================================================================
+   UI & Mobile/iPad Polish Round 1:
+   - Collapsible Top-Right Utility Drawer + Compact Mobile Scoreboard
+   - Dynamic Team Jersey Primary Scoreboard Colors
+   - Symmetric Mobile Locker Room Arrows (centered on playerCenterX = 50%) + No-Wrap Bottom Bar
+   - Strict 4:3 Paper Playbook + Compact Single-Row Pills + 70%+ Preview Area
+   - Touch-Action/Overscroll Lock Against Swipe-Down Exit Fullscreen
+   - iPad / iPadOS PWA Safe Black Brand Top Bar (--ipad-top-bar-h)
+   ========================================================================== */
+
+:root {
+  --ipad-top-bar-h: 0px;
+}
+html.ipad-pwa-mode {
+  --ipad-top-bar-h: calc(30px + env(safe-area-inset-top, 0px));
+}
+
+/* Task 4.1: Prevent left-stick downward drag from triggering exit-fullscreen or pull-to-refresh */
+html,
+body,
+#app,
+#world,
+#markers,
+.match-stick {
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Task 4.2: iPad / iPadOS PWA Top Safe Black Brand Banner (LED Ticker Style) */
+.ipad-top-brand-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--ipad-top-bar-h);
+  padding-top: env(safe-area-inset-top, 0px);
+  background: #06080f;
+  border-bottom: 1.5px solid rgba(255, 94, 26, 0.55);
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ipad-top-brand-bar[hidden] {
+  display: none !important;
+}
+.ipad-brand-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 56px;
+  white-space: nowrap;
+  padding-left: 24px;
+  animation: ipadTickerScroll 28s linear infinite;
+}
+.ipad-brand-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: "Arial Black", system-ui, sans-serif;
+  font-size: 11px;
+  letter-spacing: 1.6px;
+  color: #f8fafc;
+}
+.ipad-brand-item .ff-emblem {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.ipad-brand-item b {
+  color: #ffffff;
+  font-weight: 900;
+}
+.ipad-brand-item i {
+  font-style: normal;
+  color: #ff5e1a;
+  font-weight: 900;
+}
+.ipad-brand-item span {
+  color: #fdba74;
+  font-weight: 800;
+  font-size: 10px;
+}
+@keyframes ipadTickerScroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+/* Automatic top-offset sync for iPad safe black top bar */
+html.ipad-pwa-mode .match-brand {
+  top: calc(var(--ipad-top-bar-h) + 8px);
+}
+html.ipad-pwa-mode .scoreboard {
+  top: calc(var(--ipad-top-bar-h) + 8px);
+}
+html.ipad-pwa-mode .right-rail {
+  top: calc(var(--ipad-top-bar-h) + 8px);
+}
+html.ipad-pwa-mode .locker-top {
+  top: calc(var(--ipad-top-bar-h) + 8px);
+}
+
+/* Task 1.1: Compact Top-Right Utility Bar (More Tools + Fullscreen) & Collapsible Drawer */
+.right-rail {
+  z-index: 30;
+}
+.right-rail-top {
+  display: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+.right-rail-top button {
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
+  min-height: 34px !important;
+  border: 2px solid var(--bf-ink);
+  border-radius: 6px;
+  background: var(--bf-paper);
+  color: var(--bf-ink);
+  box-shadow: 2px 3px 0 var(--bf-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.right-rail-top button svg {
+  width: 18px;
+  height: 18px;
+}
+.right-rail.tools-open .tools-drawer-toggle {
+  background: #ff5e1a;
+  color: #ffffff;
+}
+
+/* Desktop wide screens: keep fullscreen right on top of the vertical rail */
+@media (min-width: 1025px) and (min-height: 561px) {
+  .right-rail-top {
+    display: flex;
+  }
+  .tools-drawer-toggle {
+    display: none !important;
+  }
+}
+
+/* Mobile / Landscape / Tablet narrow screens: ONLY show More Tools + Fullscreen by default -> 0% overlap with scoreboard! */
+@media (max-width: 1024px), (max-height: 560px) {
+  .right-rail {
+    top: calc(var(--ipad-top-bar-h) + max(6px, env(safe-area-inset-top, 6px)));
+    right: max(8px, env(safe-area-inset-right, 8px));
+    gap: 5px;
+  }
+  .right-rail-top {
+    display: flex;
+  }
+  .right-rail .match-nav {
+    display: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    width: 120px;
+    padding: 7px;
+    gap: 6px;
+    justify-content: center;
+    background: rgba(252, 247, 232, 0.96);
+    border: 2.5px solid var(--bf-ink);
+    border-radius: 10px;
+    box-shadow: 4px 5px 0 var(--bf-ink), 0 12px 26px rgba(0, 0, 0, 0.32);
+  }
+  .right-rail.tools-open .match-nav {
+    display: grid;
+    grid-template-columns: repeat(2, 36px);
+    width: auto;
+  }
+  .right-rail .match-nav button {
+    width: 36px;
+    height: 36px;
+    border-width: 2px;
+    box-shadow: 2px 2px 0 var(--bf-ink);
+  }
+  .right-rail .match-nav button svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* Compact scoreboard & down-bar for crisp breathing room on 844x390 / 932x430 */
+  .match-brand {
+    top: calc(var(--ipad-top-bar-h) + max(6px, env(safe-area-inset-top, 6px)));
+    left: max(8px, env(safe-area-inset-left, 8px));
+    padding: 3px 9px 3px 6px;
+    gap: 5px;
+  }
+  .match-brand .ff-emblem {
+    width: 22px;
+    height: 22px;
+  }
+  .brand-copy b {
+    font-size: 12px;
+  }
+  .scoreboard {
+    top: calc(var(--ipad-top-bar-h) + max(5px, env(safe-area-inset-top, 5px)));
+    gap: 3px;
+  }
+  .team-pill {
+    padding: 3px 9px;
+    gap: 5px;
+    font-size: 10px;
+  }
+  .team-pill b {
+    font-size: 18px;
+  }
+  .match-clock {
+    padding: 0 9px;
+    font-size: 11px;
+  }
+  .down-bar {
+    gap: 5px;
+  }
+  #down-label {
+    font-size: 9.5px;
+    padding: 2px 10px;
+  }
+  .playbook-quick-btn,
+  .auto-match-btn {
+    padding: 2px 7px;
+    font-size: 9.5px;
+  }
+}
+
+/* Task 1.3: Dynamic jersey-color scoreboard contrast refinement (overrides legacy gradients) */
+.home-score[data-jersey-bg],
+.away-score[data-jersey-bg] {
+  background-image: none !important;
+}
+.team-pill[data-contrast-tone="light"] em,
+.team-pill[data-contrast-tone="light"] b {
+  color: #111827;
+}
+.team-pill[data-contrast-tone="dark"] em,
+.team-pill[data-contrast-tone="dark"] b {
+  color: #ffffff;
+}
+
+/* Task 2: Mobile Locker Room Strictly Symmetric Arrows around playerCenterX = 50% + No-Wrap Bottom Bar */
+@media (max-width: 1080px), (max-height: 560px) {
+  .locker-stage-ui {
+    --locker-arrow-offset: clamp(92px, 13.5vw, 136px);
+    left: 50% !important;
+    transform: translate(-50%, -52%) !important;
+    width: calc(var(--locker-arrow-offset) * 2 + 36px) !important;
+    height: min(230px, 58dvh) !important;
+  }
+  .locker-stage-ui .comic-arrow {
+    width: 36px;
+    height: 36px;
+  }
+  .locker-stage-ui .comic-arrow svg {
+    width: 28px;
+    height: 28px;
+  }
+  .locker-stage-ui .locker-row-tag {
+    right: calc(100% + 6px) !important;
+    padding: 3px 7px;
+    font-size: 10px;
+  }
+}
+.locker-bottom {
+  flex-wrap: nowrap !important;
+  max-width: calc(100vw - 16px);
+}
+.locker-btn {
+  white-space: nowrap !important;
+  flex-shrink: 0;
+}
+@media (max-width: 960px), (max-height: 540px) {
+  .locker-bottom {
+    bottom: max(6px, env(safe-area-inset-bottom, 6px)) !important;
+    gap: 6px !important;
+  }
+  .locker-btn {
+    min-width: auto !important;
+    height: 33px !important;
+    padding: 0 11px !important;
+    font-size: 11px !important;
+    letter-spacing: 0.3px !important;
+    gap: 5px !important;
+  }
+  .locker-btn svg {
+    width: 14px !important;
+    height: 14px !important;
+  }
+}
+
+/* Task 3.1: Strict 4:3 Paper Playbook Modal + Compact Single-Row Pills + 70%+ Preview Area */
+#match-dialog.paper-dialog {
+  aspect-ratio: 4 / 3;
+  width: min(820px, 94vw, calc(min(92dvh, var(--app-height, 100dvh) - 16px) * 4 / 3)) !important;
+  max-width: 94vw !important;
+  max-height: min(92dvh, calc(var(--app-height, 100dvh) - 16px)) !important;
+  height: auto !important;
+}
+#match-dialog.paper-dialog #match-panel {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+}
+#match-dialog.paper-dialog .paper-sheet {
+  flex: 1 1 auto;
+  height: 100%;
+  padding: 10px 14px 8px 18px !important;
+}
+#match-dialog.paper-dialog .paper-header {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0 0 6px !important;
+  padding: 0 32px 6px 0 !important;
+}
+#match-dialog.paper-dialog .paper-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+#match-dialog.paper-dialog .paper-title h2 {
+  font-size: 13px !important;
+  margin: 0 !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#match-dialog.paper-dialog .paper-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap !important;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#match-dialog.paper-dialog .paper-tabs::-webkit-scrollbar {
+  display: none;
+}
+#match-dialog.paper-dialog .paper-tab {
+  height: 28px !important;
+  padding: 0 9px !important;
+  font-size: 11px !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap !important;
+  flex-shrink: 0;
+}
+#match-dialog.paper-dialog .paper-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 6px !important;
+}
+#match-dialog.paper-dialog .paper-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 5px 6px 4px !important;
+  min-height: 0;
+}
+#match-dialog.paper-dialog .play-sketch,
+#match-dialog.paper-dialog .paper-card[data-custom-card] .paper-svg {
+  flex: 1 1 74% !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0;
+  max-height: none !important;
+}
+#match-dialog.paper-dialog .paper-card b {
+  font-size: 11px !important;
+  line-height: 1.15;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#match-dialog.paper-dialog .paper-card small {
+  font-size: 9.5px !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#match-dialog.paper-dialog .paper-pager {
+  margin-top: 6px !important;
+  padding-top: 5px !important;
+}
+#match-dialog.paper-dialog .paper-page-btn {
+  height: 26px !important;
+  padding: 0 10px !important;
+  font-size: 11px !important;
+}
+#match-dialog.paper-dialog .paper-footer {
+  display: none !important;
+}
+
+
+/* Module 4.5: Combat-State HUD Auto-Yield (BALL_IN_PLAY -> smooth 0.25s fade to 0.35; restores to 1.0 on dead/pre-snap) */
+.match-brand,
+.right-rail,
+.scoreboard,
+.net-entry,
+.net-status,
+.online-1v1-btn,
+.slowmo-hud-pill {
+  transition: opacity 0.25s ease;
+}
+.hud-combat-yield .match-brand,
+.hud-combat-yield .right-rail,
+.hud-combat-yield .net-entry,
+.hud-combat-yield .net-status,
+.hud-combat-yield .online-1v1-btn,
+.hud-combat-yield .slowmo-hud-pill {
+  opacity: 0.35;
+}
+.hud-combat-yield .right-rail.tools-open,
+.hud-combat-yield .right-rail:hover,
+.hud-combat-yield .match-brand:hover {
+  opacity: 1;
+}
+.hud-combat-yield .scoreboard {
+  opacity: 0.72;
+}
+.hud-combat-yield .match-stick,
+.hud-combat-yield .interception-qte,
+.hud-combat-yield .interception-qte-ring {
+  opacity: 1;
 }

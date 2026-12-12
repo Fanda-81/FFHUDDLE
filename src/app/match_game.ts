@@ -1,4 +1,12 @@
+import { InterceptionQTE } from '../defense/InterceptionQTE';
+import { interceptionScale } from '../core/defense_control';
+import { boundTarget, boundSlotLabel, keyLabel } from '../controllers/pc_controls';
+import { bindPcSettings } from '../ui/pc_settings';
+import { broadcastCamera, cameraZoomClamp, cycleCameraZoom } from './match_camera';
+import { DefenseBroadcast } from './defense_broadcast';
 import { receptionGrip } from '../logic/receiving';
+import { getUniformScoreboardPrimary } from '../logic/uniform_colors';
+import { FOAM_PIT_TIMING, isFoamPitMotion } from '../contracts/foam_pit';
 import {MatchPhase} from '../core/net/protocol';
 import {OnlineMatch} from './online_match';
 import {AIDebugOverlay} from './ai_debug';
@@ -27,6 +35,7 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
+  Quaternion,
   RingGeometry,
   Scene,
   SRGBColorSpace,
@@ -41,12 +50,21 @@ import { DEF_SLOT_BY_INDEX, FIELD, MatchSimulation } from '../core/sim/match_sim
 import { chargeFromHoldMs, PASS_CHARGE } from '../core/passing';
 import { angleDelta } from '../core/simulation';
 import { FIXED_DT as STEP } from '../core/sim/fixed_step';
-import { ActorView, loadActorAsset, type ActorAsset } from '../render/actors';
+import { ActorView, loadActorAsset, type ActorAsset, type BallSocketPose } from '../render/actors';
+import { characterAssetManager } from '../assets/CharacterAssetManager';
+import { HighlightRecorder, type RecordedBallMeta } from '../replay/HighlightRecorder';
+import { HighlightActorSwapper } from '../replay/HighlightActorSwapper';
+import { ImpactReplayDirector } from '../replay/ImpactReplayDirector';
+import { AnimeReplayOverlay } from '../replay/AnimeReplayOverlay';
+import '../tutorial/beginner_coach.css';
+import { BeginnerCoachUI } from '../tutorial/BeginnerCoach';
+import { OpenReceiverReplayDirector } from '../tutorial/OpenReceiverReplay';
 import { loadFootball, getBallStyle, setFootballStyle, subscribeBallStyle } from '../render/football';
-import {snapProgress, SNAP_RECEIVE_SECONDS} from '../core/ball_motion';
+import {snapProgress, SNAP_RECEIVE_SECONDS, SNAP_RELEASE_SECONDS} from '../core/ball_motion';
 import { disposeTree } from '../render/resources';
-import { buildStreet, type StreetScene } from '../render/street';
+import { buildStreet, CHRISTMAS_FOAM_CUBE_SPEC, type StreetScene } from '../render/street';
 import { SHENZHEN_CAMERA, ShenzhenBay } from '../render/shenzhen_bay';
+import { MONTREAL_CAMERA, MONTREAL_SKY_CONFIG, MontrealSnowPark } from '../render/montreal_snow';
 import { buildCityStadium, CITY_LIGHTING, isCityStadium } from '../render/city_stadiums';
 import { createLightweightIBL, loadOutlineMode, saveOutlineMode, type OutlineMode } from '../render/gamified_pbr';
 import {
@@ -71,9 +89,11 @@ import { OFFENSE_SLOTS } from '../core/playbook';
 import { registerGameServiceWorker } from '../../pwa-client';
 import { captureAndShareScreenshot } from '../ui/screenshot';
 import { FieldAudioBackend } from '../ui/sfx_backend';
-import { DroppedFlagsFX, EndzoneLightFX, EndzonePylons, FoamPitSplash, PassTrail, TouchdownCelebration, type EndzoneSide } from '../render/vfx';
+import { EndzoneLightFX, EndzonePylons, FoamPitSplash, PassTrail, TouchdownCelebration, TurfDustFX, type EndzoneSide } from '../render/vfx';
+import { chooseContrastFlagColor, FlagRibbonSystem, type FlagActorKinematics } from '../physics/FlagRibbonSim';
 import {
   applyRosterLookChange,
+  hairStylesForGender,
   loadSavedRosterLooks,
   OUTFIT_PRESETS,
   resetSavedRosterLooks,
@@ -112,6 +132,8 @@ const ROUTE_SAMPLES = 16;
 interface RouteRibbon {
   mesh: Mesh;
   positions: Float32Array;
+  totalIndices: number;
+  hasRoute: boolean;
 }
 
 /** Creates a thick 3D ribbon + arrowhead mesh so WebGL2 routes are bold and unmistakable (no 1px line cap). */
@@ -135,19 +157,22 @@ function createRouteRibbon(color: number): RouteRibbon {
   const mat = new MeshBasicMaterial({
     color,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.38,
     side: DoubleSide,
     depthWrite: false,
   });
   const mesh = new Mesh(geo, mat);
   mesh.frustumCulled = false;
-  return { mesh, positions };
+  return { mesh, positions, totalIndices: indices.length, hasRoute: false };
 }
 
 function updateRouteRibbon(ribbon: RouteRibbon, poly: readonly Vec2[]): void {
   const pos = ribbon.positions;
   const sampled: Vec2[] = [];
-  if (poly.length >= 2) {
+  let pathLen = 0;
+  for (let i = 1; i < poly.length; i++) pathLen += Math.hypot(poly[i].x - poly[i - 1].x, poly[i].z - poly[i - 1].z);
+  ribbon.hasRoute = poly.length >= 2 && pathLen >= 0.45;
+  if (ribbon.hasRoute) {
     for (let j = 0; j < ROUTE_SAMPLES; j++) {
       const u = j / (ROUTE_SAMPLES - 1);
       const idxFloat = u * (poly.length - 1);
@@ -226,6 +251,7 @@ export class MatchGame {
   private renderer: WebGLRenderer;
   private hud: MatchHud;
   private locker: LockerRoomOverlay;
+  private lockerOpen = false;
   private miniGames: MiniGameHub;
   private miniGamesOpen = false;
   private worldMap: WorldMapOverlay;
@@ -248,7 +274,24 @@ export class MatchGame {
   private tdVfx = new TouchdownCelebration();
   private endzoneFX = new EndzoneLightFX();
   private foamSplash = new FoamPitSplash();
-  private droppedFlagsFX = new DroppedFlagsFX();
+  private readonly foamCueSerials = new Int32Array(10).fill(-1);
+  private readonly flagRibbons = new FlagRibbonSystem(10);
+  private readonly flagKinematics: FlagActorKinematics[] = Array.from({ length: 10 }, () => ({
+    visible: true,
+    socketL: new Vector3(),
+    socketR: new Vector3(),
+    hips: new Vector3(),
+    leftUpLeg: new Vector3(),
+    leftLeg: new Vector3(),
+    rightUpLeg: new Vector3(),
+    rightLeg: new Vector3(),
+    velocity: new Vector3(),
+    facingYaw: 0,
+    rightHand: new Vector3(),
+  }));
+  private readonly flagPullHandScratch = new Vector3();
+  private lastFlagColorPossession?: 'home' | 'away';
+  private turfDust = new TurfDustFX();
   private lastDroppedCount = 0;
   private disposeFullscreen?: () => void;
   private perfPolicy: PerformancePolicy;
@@ -262,6 +305,18 @@ export class MatchGame {
   private replayRecorder = new ReplayRecorder({ seconds: 10, sampleHz: 30, maxPlayers: 10 });
   private replayPlayer = new ReplayPlayer();
   private replayCamera = new ReplayCameraController({ sideline: 1, transitionSeconds: 0.65 });
+  // Round 2 & 3 High-Poly Highlight Replay Foundation + Anime Impact Replay Director
+  private readonly highlightRecorder = new HighlightRecorder();
+  private readonly highlightSwapper: HighlightActorSwapper;
+  private readonly animeOverlay: AnimeReplayOverlay;
+  private readonly impactDirector: ImpactReplayDirector;
+  private readonly openReplay: OpenReceiverReplayDirector;
+  private readonly beginnerCoach: BeginnerCoachUI;
+  private lastPassCaptureSerial = -1;
+  private lastMistakeHandledSerial = -1;
+  private pendingAutoOpenReplay = false;
+  private lastCoachPcMode?: boolean;
+  private readonly appearanceIndices: readonly number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
   private lastHighlight?: { clip: ReplayClip; idToIndex: Map<string, number>; attackDirection: 1 | -1 };
   private replayActive = false;
   private savedLiveCamera?: { pos: Vector3; look: Vector3; fov: number };
@@ -274,7 +329,6 @@ export class MatchGame {
   private ball?: Group;
   private losLine: Group;
   private gainLine: Group;
-  private landingRing: Mesh;
   private ballShadow: Mesh;
   private previous = new Float32Array(30);
   private demoTargets:HTMLElement[]=[];
@@ -283,22 +337,74 @@ export class MatchGame {
   private ctx: CanvasRenderingContext2D;
   private projected = new Vector3();
   private grip = new Vector3();
+  private ballQuatScratch = new Quaternion();
+  private readonly ballRecordMeta: RecordedBallMeta = { mode: 'FREE', actorId: -1, pose: 'NONE', twoHanded: false };
   private snapOrigin = new Vector3();
+  private readonly snapGroundRotation = new Quaternion();
   private ballScratch = new Vector3();
-  private readonly perfEnabled = new URLSearchParams(location.search).get("perf") === "1";
+  private readonly perfEnabled = !import.meta.env.PROD && new URLSearchParams(location.search).get("perf") === "1";
   private perfStamp=0;private perfFrames=0;
   private snapReleased=false;
   private lastGrip = new Vector3();
   private flightCorrection = new Vector3();
   private lastOwner: number | null = null;
+  // Module 4 restrained diegetic & juice runtime state
+  private fovBreathTimer = 0;
+  private routeWipeElapsed = 99;
+  private prevSimPhase: string = 'ready';
+  private duckReadyFlashTimer = 0;
+  private prevDuckCooldownRem = 0;
+  private readonly turfProjScratch = new Vector3();
   private priorSerial = -1;
   private lastScoreTotal = 0;
   private target = new Vector3();
   private look = new Vector3();
   private currentLook = new Vector3(0, 0.5, 9);
+  private readonly keyTargets = new Map<string, { index: number; serial: number; passer: number }>();
+  private chargingKeyboard = false;
   private cameraFocus = 17;
-  private cameraZoom = 1.0;
-  private cameraZoomTarget = 1.0;
+  private cameraFocusX = 0;
+
+  private savedZoom(): number {
+    try {
+      const saved = localStorage.getItem('ff.camera.zoom');
+      const zoom = saved === null ? 1 : Number(saved);
+      return Number.isFinite(zoom) ? cameraZoomClamp(zoom) : 1;
+    } catch { return 1; }
+  }
+
+  private setZoom(value: number): void {
+    this.cameraZoomTarget = cameraZoomClamp(value);
+    try { localStorage.setItem('ff.camera.zoom', String(this.cameraZoomTarget)); } catch { /* storage unavailable */ }
+    const button = this.hud.canvas.parentElement?.querySelector<HTMLButtonElement>('#camera-zoom-quick');
+    if (button) button.title = `镜头缩放 ${Math.round(this.cameraZoomTarget * 100)}%`;
+  }
+
+  private readonly interceptionQte: InterceptionQTE;
+  private bulletTimeScale?: number;
+  private readonly interceptionProjection = new Vector3();
+
+  private showInterception(match: MatchSimulation): void {
+    const prompt = match.interceptionPrompt, flight = match.flight;
+    const feedback = match.interceptionFeedback;
+    const point = prompt?.point ?? feedback?.point;
+    if (point) {
+      const projected = this.interceptionProjection.set(point.x, point.y, point.z).project(this.camera);
+      const x = Math.max(47, Math.min(viewportWidth() - 47, (projected.x * .5 + .5) * viewportWidth()));
+      const y = Math.max(56, Math.min(viewportHeight() - 47, (.5 - projected.y * .5) * viewportHeight()));
+      if (prompt && flight) {
+        const key = this.input.isPcMode
+          ? (this.input.bindings.action === 'Space' ? 'SPACE' : keyLabel(this.input.bindings.action)) : '';
+        this.interceptionQte.show(prompt, flight.elapsed + this.accumulator, x, y, key);
+        return;
+      }
+      if (feedback && Number.isFinite(x + y)) this.interceptionQte.showResult(feedback, x, y);
+    }
+    this.interceptionQte.hide();
+  }
+
+  private cameraZoom = this.savedZoom();
+  private cameraZoomTarget = this.cameraZoom;
   private brightness = 1.0;
   private nightMode = false;
   private baseExposure = 1.08;
@@ -309,8 +415,36 @@ export class MatchGame {
   private cameraOrbitTo = 0;
   private cameraOrbitT = 1;
   private cameraInitialized = false;
+  private readonly defenseBroadcast = new DefenseBroadcast();
+  private readonly interceptionWave = new Mesh(new RingGeometry(.8, 1, 32),
+    new MeshBasicMaterial({ color: 0x22ff88, transparent: true, depthWrite: false, fog: false }));
+  private interceptionWaveId?: number;
+  private interceptionWaveAge = 0;
+
+  private updateInterceptionWave(match: MatchSimulation, seconds: number, visible: boolean): void {
+    const opportunity = match.interceptionOpportunity;
+    const wave = this.interceptionWave;
+    wave.visible = false;
+    if (!opportunity || !visible) return;
+    if (this.interceptionWaveId !== opportunity.id) {
+      this.interceptionWaveId = opportunity.id;
+      this.interceptionWaveAge = 0;
+      wave.rotation.x = -Math.PI / 2;
+      if (!wave.parent) this.scene.add(wave);
+    }
+    this.interceptionWaveAge += seconds;
+    const progress = this.interceptionWaveAge / .46;
+    if (progress >= 1) return;
+    const { x, z } = this.actors[opportunity.defender].root.position;
+    wave.position.set(x, .055, z);
+    wave.scale.setScalar(.55 + progress * 2.2);
+    wave.material.opacity = .92 * (1 - progress);
+    wave.visible = true;
+  }
   private lastPossession: 'home' | 'away' = 'home';
   private possessionGlide = 0;
+  private rusherCamBlend = 0;
+  private queuedSnap = false;
   private intent: PlayerIntent = { move: { x: 0, z: 0 }, sprint: true };
   private abort = new AbortController();
   private frame = 0;
@@ -361,6 +495,7 @@ export class MatchGame {
       this.locker.close();
       this.localMatch=this.match;
       this.match=new MatchSimulation(this.localMatch.specs);
+      this.match.setVenueHasFoamPit(this.stadiumId === 'xmas');
       this.hud.setAwayTeamIdentity('AWAY');
       this.resetMatchTrackers();
       this.hud.paused=false;
@@ -374,6 +509,107 @@ export class MatchGame {
       this.hud.onReset?.();
     },()=>this.hud.onReset?.());
     this.locker = new LockerRoomOverlay(container);
+    this.highlightSwapper = new HighlightActorSwapper({
+      scene: this.scene,
+      getAsset: () => this.asset,
+      getFieldActors: () => this.actors,
+      getLookForActor: (actorId) => {
+        if (actorId >= 0 && actorId < 5) {
+          return this.rosterLooks[this.activeRosterOffset() + actorId];
+        }
+        return this.actors[actorId]?.currentLook;
+      },
+    });
+    this.animeOverlay = new AnimeReplayOverlay(container);
+    const self = this;
+    this.impactDirector = new ImpactReplayDirector({
+      camera: this.camera,
+      recorder: this.highlightRecorder,
+      swapper: this.highlightSwapper,
+      overlay: this.animeOverlay,
+      audio: this.sfx,
+      lights: {
+        get hemi() { return self.hemiLight; },
+        get ambient() { return self.ambientLight; },
+        get sun() { return self.sunLight; },
+      },
+      getActors: () => this.actors,
+      getBall: () => this.ball,
+      getFlagSystem: () => this.flagRibbons,
+      getActorIdentity: (actorId) => {
+        const stableId = this.match ? this.match.stablePlayerId(actorId) : undefined;
+        let resolvedName: string | undefined;
+        if (stableId) {
+          try {
+            resolvedName = this.playerNames.get(stableId).name;
+          } catch {
+            resolvedName = undefined;
+          }
+        }
+        if (actorId >= 0 && actorId < 5) {
+          const slot = this.activeRosterOffset() + actorId;
+          const look = this.rosterLooks[slot] ?? this.rosterLooks[actorId];
+          const name = resolvedName ?? this.playerNames.list()[slot]?.name ?? `球员 #${look?.number ?? 7}`;
+          return { name, number: look?.number ?? 7 };
+        }
+        const look = this.actors[actorId]?.currentLook;
+        const name = resolvedName ?? `对手 #${look?.number ?? 21}`;
+        return { name, number: look?.number ?? 21 };
+      },
+      getPlaySerial: () => this.match?.playSerial ?? 0,
+      isPcMode: () => (this.input?.isPcMode ?? !mobileDevice()) && !this.embedded,
+      isTdCelebrationActive: () => Boolean(this.match?.tdCelebrationActive && !this.match?.tdCelebrationCompleted),
+      hasFoamPit: () => this.stadiumId === 'xmas',
+      restoreCameraViewOffset: () => this.updateCameraFov(),
+      onReplayStateChange: (active) => {
+        if (!active && this.match) {
+          this.accumulator = 0;
+          for (let i = 0; i < this.actors.length; i++) {
+            const p = this.match.players[i];
+            if (p) this.actors[i]?.update(p, 0);
+          }
+          this.budget();
+          this.hud.canvas.focus({ preventScroll: true });
+        }
+      },
+    });
+    this.animeOverlay.onSkip = () => this.impactDirector.skip();
+    this.openReplay = new OpenReceiverReplayDirector({
+      container,
+      camera: this.camera,
+      recorder: this.highlightRecorder,
+      getActors: () => this.actors,
+      getBall: () => this.ball,
+      getFlagSystem: () => this.flagRibbons,
+      isPcMode: () => (this.input?.isPcMode ?? !mobileDevice()) && !this.embedded,
+      restoreCameraViewOffset: () => this.updateCameraFov(),
+      onStateChange: (active) => {
+        if (!active && this.match) {
+          this.accumulator = 0;
+          for (let i = 0; i < this.actors.length; i++) {
+            const p = this.match.players[i];
+            if (p) this.actors[i]?.update(p, 0);
+          }
+          this.budget();
+          this.hud.canvas.focus({ preventScroll: true });
+        }
+      },
+    });
+    this.beginnerCoach = new BeginnerCoachUI({
+      container,
+      getHelpButton: () => this.hud.getHelpButton(),
+      isPcMode: () => (this.input?.isPcMode ?? !mobileDevice()) && !this.embedded,
+      getControlKeys: () => this.input?.bindings,
+      onSettingsChange: (next) => {
+        this.hud.setBeginnerSettings(next);
+      },
+      onRequestOpenReplay: () => {
+        if (this.impactDirector.isActive) this.impactDirector.skip();
+        this.openReplay.startLastPassReplay();
+      },
+    });
+    this.hud.setBeginnerSettings(this.beginnerCoach.currentSettings);
+    this.beginnerCoach.setSuppressed(embedded);
     this.miniGames = new MiniGameHub(container, {
       onClose: () => {
         this.miniGamesOpen = false;
@@ -402,17 +638,45 @@ export class MatchGame {
     } else {
       this.hud.paused = true;
     }
-    this.input = new MatchInput(this.hud.left, this.hud.right, this.hud.canvas);
+    this.input = new MatchInput(this.hud.left, this.hud.right, this.hud.canvas, embedded);
+    const controls = this.hud.canvas.parentElement!;
+    const modeButton = controls.querySelector<HTMLButtonElement>('#pc-mode-quick')!;
+    const cameraButton = controls.querySelector<HTMLButtonElement>('#camera-zoom-quick')!;
+    modeButton.hidden = this.input.touchOnly;
+    cameraButton.hidden = embedded;
+    const syncControls = () => {
+      this.hud.controlKeys = this.input.bindings;
+      this.beginnerCoach.refreshControlText();
+      controls.querySelector<HTMLElement>('#pc-key-hint')?.removeAttribute('data-mode');
+      modeButton.setAttribute('aria-pressed', String(this.input.isPcMode));
+      modeButton.title = this.input.isPcMode ? '全键盘 · 点击切为虚拟摇杆' : '虚拟摇杆 · 点击切为全键盘';
+    };
+    syncControls();
+    this.input.onSkillsChanged = syncControls;
+    this.hud.bindControlSettings = (host, signal) => bindPcSettings(host, this.input, signal);
+    try { this.hud.defenseAutoPilot = localStorage.getItem('ff.defense.ai') === '1'; } catch { /* storage unavailable */ }
+    this.hud.onDefenseAutoPilot = (enabled) => {
+      if (this.match) this.match.defenseAutoPilot = enabled;
+      this.input.reset();
+      try { localStorage.setItem('ff.defense.ai', enabled ? '1' : '0'); } catch { /* storage unavailable */ }
+    };
+    this.input.onCameraCycle = () => this.setZoom(cycleCameraZoom(this.cameraZoomTarget));
+    cameraButton.addEventListener('click', () => this.input.onCameraCycle?.(), { signal: this.abort.signal });
+    modeButton.addEventListener('click', () => this.input.configure(this.input.bindings, !this.input.isPcMode), { signal: this.abort.signal });
+    this.setZoom(this.cameraZoomTarget);
+    this.interceptionQte = new InterceptionQTE(controls, (id) => {
+      if (this.hud.paused || this.portrait || this.online.team || this.embedded) return;
+      if (this.match?.respondToInterception(id, this.accumulator)) this.interceptionQte.hide();
+    }, () => this.sfx.interceptionAirCue());
     // Desktop mouse wheel + mobile 2-finger pinch gentle tactical zoom (clamped so outer ground edges never appear!)
     const zoomEl = this.hud.canvas;
-    const clampZoom = (z: number) => Math.max(0.86, Math.min(1.34, z));
     zoomEl.addEventListener(
       'wheel',
       (e: WheelEvent) => {
         if (this.hud.paused) return;
         e.preventDefault();
-        const factor = Math.exp(e.deltaY * 0.0014);
-        this.cameraZoomTarget = clampZoom(this.cameraZoomTarget * factor);
+        const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 180 : 1);
+        this.setZoom(this.cameraZoomTarget + pixels * .0017);
       },
       { passive: false, signal: this.abort.signal },
     );
@@ -433,7 +697,7 @@ export class MatchGame {
         if (e.touches.length === 2 && this.pinchStartDist > 0) {
           e.preventDefault();
           const cur = Math.max(10, touchDist(e.touches));
-          this.cameraZoomTarget = clampZoom(this.pinchStartZoom * (this.pinchStartDist / cur));
+          this.setZoom(this.pinchStartZoom - Math.log(cur / this.pinchStartDist) * .65);
         }
       },
       { passive: false, signal: this.abort.signal },
@@ -447,12 +711,22 @@ export class MatchGame {
     );
     this.ctx = this.hud.overlay.getContext('2d')!;
     // preserveDrawingBuffer ensures WebGL Canvas screenshots are always crisp & non-blank across desktop/mobile GPUs
-    this.renderer = new WebGLRenderer({
-      canvas: this.hud.canvas,
-      antialias: true,
-      preserveDrawingBuffer: true,
-      powerPreference: 'high-performance',
-    });
+    try {
+      this.renderer = new WebGLRenderer({
+        canvas: this.hud.canvas,
+        antialias: true,
+        preserveDrawingBuffer: true,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      this.renderer = new WebGLRenderer({
+        canvas: this.hud.canvas,
+        antialias: false,
+        preserveDrawingBuffer: false,
+        powerPreference: 'default',
+        failIfMajorPerformanceCaveat: false,
+      });
+    }
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
@@ -500,7 +774,7 @@ export class MatchGame {
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.035;
     this.hud.setOutlineMode(this.outlineMode);
-    this.scene.add(sun, this.pylons.root, this.passTrail.root, this.tdVfx.root, this.endzoneFX.root, this.foamSplash.root, this.droppedFlagsFX.root);
+    this.scene.add(sun, this.pylons.root, this.passTrail.root, this.tdVfx.root, this.endzoneFX.root, this.foamSplash.root, this.flagRibbons.mesh, this.turfDust.root);
     this.applyStadium(this.stadiumId);
 
     // PWA mobile auto-fullscreen on first trusted gesture & service worker registration
@@ -532,15 +806,6 @@ export class MatchGame {
     this.losLine = boldLine(0x2ce0ff, 0.36, 0.54);
     this.gainLine = boldLine(0xffe44d, 0.32, 0.48);
 
-    this.landingRing = new Mesh(
-      new RingGeometry(0.42, 0.7, 28),
-      new MeshBasicMaterial({ color: 0xffe44d, transparent: true, opacity: 0.9, depthWrite: false }),
-    );
-    this.landingRing.rotation.x = -Math.PI / 2;
-    this.landingRing.position.y = 0.078;
-    this.landingRing.visible = false;
-    this.scene.add(this.landingRing);
-
     this.ballShadow = new Mesh(
       new CircleGeometry(0.28, 16),
       new MeshBasicMaterial({ color: 0x291a4d, transparent: true, opacity: 0.45, depthWrite: false }),
@@ -550,9 +815,10 @@ export class MatchGame {
     this.ballShadow.visible = false;
     this.scene.add(this.ballShadow);
 
-    // Thick 3D Route Ribbons + Arrowheads (matching tactic_routes.SLOT_COLORS)
-    for (let i = 0; i < 4; i++) {
-      const ribbon = createRouteRibbon(ROUTE_COLORS[i]);
+    // Module 4.4: 5 restrained holographic PRE_SNAP Route Ribbons (all 5 offensive slots, honors mirror + 0.45s snap wipe)
+    const fiveColors = [0xf8fafc, ...ROUTE_COLORS];
+    for (let i = 0; i < 5; i++) {
+      const ribbon = createRouteRibbon(fiveColors[i % fiveColors.length]);
       this.routes.push(ribbon);
       this.scene.add(ribbon.mesh);
     }
@@ -599,17 +865,17 @@ export class MatchGame {
     this.hud.onStars = (v) => {
       if (this.match) for (const p of this.match.players) if (p.team === 'home') p.stars = v;
     };
-    this.hud.onOffensePlay = (id) => {
+    this.hud.onOffensePlay = (id, mirrored = false) => {
       if(this.online.team){this.online.choose(id);return;}
-      this.match?.setOffensePlay(id);
+      this.match?.setOffensePlay(id, mirrored);
       if (this.match) {
         this.rebuildRouteLines(this.match);
         this.hud.update(this.match);
       }
     };
-    this.hud.onDefensePlan = (id) => {
+    this.hud.onDefensePlan = (id, mirrored = false) => {
       if(this.online.team){this.online.choose(id);return;}
-      this.match?.setDefensePlan(id);
+      this.match?.setDefensePlan(id, mirrored);
       if (this.match) this.hud.update(this.match);
     };
     this.hud.onSaveCustomTactic = (tactic) => {
@@ -619,6 +885,15 @@ export class MatchGame {
         this.rebuildRouteLines(this.match);
         this.hud.update(this.match);
         this.hud.flashToast(`已应用自定义战术 · ${tactic.name}`);
+      }
+    };
+    this.hud.onSelectCustomPlay = (play, mirrored = false) => {
+      if (this.online.team) return;
+      this.match?.setCustomOffensivePlay(play, mirrored);
+      if (this.match) {
+        this.rebuildRouteLines(this.match);
+        this.hud.update(this.match);
+        this.hud.flashToast(`已应用手绘战术 · ${play.name}${mirrored ? ' (镜像)' : ''}`);
       }
     };
     this.hud.onSfxVolume = (v) => {
@@ -693,7 +968,11 @@ export class MatchGame {
       }
     };
     this.hud.onOpenWorldMap = () => {
-      if(this.entry?.onReturnToLobby&&!this.online.team){this.entry.onReturnToLobby();return;}
+      if (this.entry?.onReturnToLobby) {
+        if (this.online.team) this.online.dispose();
+        this.entry.onReturnToLobby();
+        return;
+      }
       this.hud.paused = true;
       this.input.reset();
       this.charging = undefined;
@@ -702,6 +981,15 @@ export class MatchGame {
     };
     this.hud.onLangChange = (lang) => {
       this.worldMap.setLang(lang);
+    };
+    this.hud.onImpactReplayMode = (mode) => {
+      this.impactDirector.setMode(mode);
+    };
+    this.hud.onToggleCoachHelp = () => {
+      this.beginnerCoach.toggleFromToolbar();
+    };
+    this.hud.onBeginnerSettingsChange = (patch) => {
+      this.beginnerCoach.updateSettings(patch);
     };
     this.hud.onBrightnessChange = (val) => {
       this.brightness = Math.max(0.7, Math.min(1.35, val));
@@ -767,16 +1055,18 @@ export class MatchGame {
       this.accumulator = 0;
       this.capture.cancel();
       const offset = this.activeRosterOffset();
-      const shenzhen = this.street instanceof ShenzhenBay ? this.street : undefined;
-      if (shenzhen) {
+      const domeVenue = this.street instanceof ShenzhenBay || this.street instanceof MontrealSnowPark ? this.street : undefined;
+      if (domeVenue) {
         this.shenzhenSuspended = true;
-        shenzhen.suspend();
+        domeVenue.suspend();
       }
       try {
+        this.lockerOpen = true;
         this.locker.open(this.asset, this.rosterLooks, offset + Math.min(4, this.match.controlled));
       } catch (error) {
+        this.lockerOpen = false;
         this.shenzhenSuspended = false;
-        shenzhen?.resume();
+        domeVenue?.resume();
         throw error;
       }
     };
@@ -830,8 +1120,9 @@ export class MatchGame {
       if (this.match) for (const p of this.match.players) if (p.team === 'home') p.stars = 3;
     };
     this.locker.onClose = () => {
+      this.lockerOpen = false;
       this.shenzhenSuspended = false;
-      if (!this.disposed && this.street instanceof ShenzhenBay) this.street.resume();
+      if (!this.disposed && (this.street instanceof ShenzhenBay || this.street instanceof MontrealSnowPark)) this.street.resume();
       this.hud.paused = false;
       this.hud.canvas.focus({ preventScroll: true });
     };
@@ -844,9 +1135,12 @@ export class MatchGame {
       this.pylons.reset();
       this.passTrail.clear();
       this.tdVfx.clear();
-      this.droppedFlagsFX.clear();
+      this.flagRibbons.resetAll();
+      this.turfDust.clear();
       this.lastDroppedCount = 0;
       this.charging = undefined;
+      this.queuedSnap = false;
+      this.rusherCamBlend = 0;
       this.lastScoreTotal = 0;
       this.input.reset();
     };
@@ -858,9 +1152,12 @@ export class MatchGame {
       this.pylons.reset();
       this.passTrail.clear();
       this.tdVfx.clear();
-      this.droppedFlagsFX.clear();
+      this.flagRibbons.resetAll();
+      this.turfDust.clear();
       this.lastDroppedCount = 0;
       this.charging = undefined;
+      this.queuedSnap = false;
+      this.rusherCamBlend = 0;
       this.lastScoreTotal = 0;
       this.input.reset();
     };
@@ -921,6 +1218,19 @@ export class MatchGame {
       return bestId;
     };
 
+    this.input.canPassAt = (x, y) => {
+      if (!this.match || this.hud.paused || this.portrait) return false;
+      if (this.match.phase !== 'live' || this.match.possession !== (this.online.team ?? 'home')) return false;
+      if (this.input.forbidden(x, y)) return false;
+      const origin = this.hud.canvas.getBoundingClientRect();
+      for (const m of this.markers) {
+        if (!m.visible || this.input.forbidden(m.x + origin.x, m.y + origin.y)) continue;
+        if (!this.online.team && !this.match.eligible(m.id)) continue;
+        if (Math.hypot(x - m.x - origin.x, y - m.y - origin.y) <= 44) return true;
+      }
+      return false;
+    };
+
     this.input.onPressStart = (x, y) => {
       if (!this.match || this.hud.paused || this.portrait) return;
       if (this.match.possession === (this.online.team??'home')) {
@@ -933,6 +1243,7 @@ export class MatchGame {
     this.input.onPressCancel = () => {
       this.charging = undefined;
     };
+    this.input.onReset = () => { this.keyTargets.clear(); this.chargingKeyboard = false; };
     this.input.onTap = (x, y, holdMs = 0) => {
       if (!this.match || this.hud.paused || this.portrait) return;
       const chargeTarget = this.charging;
@@ -963,6 +1274,79 @@ export class MatchGame {
       }
       if (bestDef) this.match.select(bestDef.id);
     };
+
+    // PC pure-keyboard controls (all event.code bound, immune to Chinese IME, zero mouse pass)
+    this.input.onTogglePlaybook = () => {
+      if (this.portrait || this.lockerOpen || this.miniGamesOpen || !this.match) return;
+      this.hud.togglePlaybook();
+    };
+    this.input.onDirectionCut = (dir) => {
+      if (!this.match || this.hud.paused || this.portrait || this.online.team || this.match.phase !== 'live') return;
+      this.match.requestKeyboardCut(dir);
+    };
+    this.input.onSpaceAction = () => {
+      if (!this.match || this.hud.paused || this.portrait) return;
+      if (this.online.team) {
+        this.online.gesture('tap');
+        return;
+      }
+      if (this.match.respondToInterception(undefined, this.accumulator)) {
+        this.interceptionQte.hide();
+        return;
+      }
+      if (
+        this.match.phase === 'ready' &&
+        this.match.possession === 'home' &&
+        this.match.phaseClock < this.match.preSnapBufferSeconds
+      ) {
+        this.queuedSnap = true;
+        return;
+      }
+      this.queuedSnap = false;
+      this.match.requestSpaceAction();
+    };
+    this.input.onThrowAway = () => {
+      if (!this.match || this.hud.paused || this.portrait || this.online.team) return;
+      if (this.match.possession === 'home') {
+        this.charging = undefined;
+        this.match.requestThrowAway();
+      }
+    };
+    this.input.onTargetKeyDown = (code) => {
+      if (!this.match || this.hud.paused || this.portrait) return;
+      const ownTeam = this.online.team ?? 'home';
+      if (this.match.possession !== ownTeam) {
+        if (this.online.team) return;
+        const slot = boundTarget(code, this.input.bindings, true);
+        if (slot !== undefined) this.match.select(this.match.defenseBase + slot);
+        return;
+      }
+      const passerSlot = this.match.quarterback - this.match.offenseBase;
+      const slot = boundTarget(code, this.input.bindings, false, passerSlot);
+      if (slot === undefined) return;
+      const targetId = this.match.offenseBase + slot;
+      const eligible = this.online.team
+        ? this.match.phase === 'live' && this.match.owner === this.match.controlled && targetId !== this.match.owner
+        : this.match.eligible(targetId);
+      if (eligible) {
+        this.charging = { id: targetId, startMs: performance.now() };
+        this.chargingKeyboard = true;
+        this.keyTargets.set(code, { index: targetId, serial: this.match.playSerial, passer: this.match.quarterback });
+      }
+    };
+    this.input.onTargetKeyUp = (code, holdMs) => {
+      const lock = this.keyTargets.get(code);
+      this.keyTargets.delete(code);
+      if (!lock || !this.match) return;
+      if (this.charging?.id === lock.index) this.charging = undefined;
+      this.chargingKeyboard = this.keyTargets.size > 0;
+      if (this.hud.paused || this.portrait || this.match.playSerial !== lock.serial ||
+          this.match.quarterback !== lock.passer || this.match.possession !== (this.online.team ?? 'home')) return;
+      const eligible = this.online.team
+        ? this.match.phase === 'live' && this.match.owner === this.match.controlled && lock.index !== this.match.owner
+        : this.match.eligible(lock.index);
+      if (eligible) this.passInput(lock.index, holdMs >= 250 ? 1 : 0);
+    };
     this.resize();
   }
 
@@ -979,7 +1363,7 @@ export class MatchGame {
   demoRematch(){this.hud.close();this.hud.onReset();}
   demoStats(){this.hud.onShowStats();}
   demoDefense(){this.hud.close();this.hud.onSide();}
-  closeDemoPanels(){this.hud.close();this.locker.close();}
+  closeDemoPanels(){this.hud.close();this.lockerOpen=false;this.locker.close();}
   demoRight(phase:'down'|'move'|'up',x:number,y:number){this.input.virtualRight(phase,x,y);}
   demoTraining(driver?:Parameters<MiniGameHub['setDemoDriver']>[0]){this.miniGames.setDemoDriver(driver);}
   demoCloseTraining(){this.miniGames.close();}
@@ -1005,20 +1389,281 @@ export class MatchGame {
     if(marker?.visible&&marker.eligible){const r=this.hud.canvas.getBoundingClientRect();return {x:marker.x+r.x,y:marker.y+r.y};}
   }
   get demoScreenSign(){return this.match?.direction()===1?-1:1;}
+  get isImpactReplayActive(): boolean {
+    return this.impactDirector.isActive;
+  }
+
+  // === Trailer Studio Bridge (dev-only live.html?mode=trailer; zero overhead in normal game) ===
+  private trailerCameraOverride?: { pos: [number, number, number]; look: [number, number, number]; fov?: number };
+  private trailerPortraitTighten = false;
+  private trailerPurify = false;
+  private trailerHidePlayers = false;
+  private savedTrailerHairStyles?: number[];
+
+  getTrailerCanvas(): HTMLCanvasElement {
+    return this.hud.canvas;
+  }
+
+  /** Strips all game-UI clutter (foot rings, route arrows, overhead badges, non-Xmas Santa hats) for pure cinema capture. */
+  setTrailerCinemaPurify(active: boolean): void {
+    this.trailerPurify = active;
+    for (const a of this.actors) {
+      a.setRingVisible(!active);
+    }
+    if (active) {
+      this.ctx.clearRect(0, 0, viewportWidth(), viewportHeight());
+      for (const r of this.routes) r.mesh.visible = false;
+      this.stripNonXmasSantaHats();
+    } else if (this.savedTrailerHairStyles) {
+      for (let i = 0; i < this.rosterLooks.length; i++) {
+        if (this.savedTrailerHairStyles[i] !== undefined) {
+          this.rosterLooks[i].hairStyle = this.savedTrailerHairStyles[i];
+        }
+      }
+      this.savedTrailerHairStyles = undefined;
+      this.syncActiveHomeUnit();
+      this.applyAiContrastStyle();
+    }
+  }
+
+  private stripNonXmasSantaHats(): void {
+    if (!this.trailerPurify || this.stadiumId === 'xmas') return;
+    if (!this.savedTrailerHairStyles) {
+      this.savedTrailerHairStyles = this.rosterLooks.map((l) => l.hairStyle);
+    }
+    for (const look of this.rosterLooks) {
+      const styles = hairStylesForGender(look.gender);
+      if (styles[look.hairStyle]?.santaHat) {
+        look.hairStyle = 1; // clean athletic street hairstyle on sunny Shenzhen Bay!
+      }
+    }
+    this.syncActiveHomeUnit();
+    this.applyAiContrastStyle();
+    for (const a of this.actors) {
+      const cur = a.currentLook;
+      if (cur && hairStylesForGender(cur.gender)[cur.hairStyle]?.santaHat) {
+        a.applyLook({ ...cur, hairStyle: 1 });
+      }
+    }
+  }
+
+  /** Hides all field players/flags/ball cleanly during Act 5 empty-stadium aerial pull-back (zero camera clipping). */
+  setTrailerHideFieldPlayers(hidden: boolean): void {
+    this.trailerHidePlayers = hidden;
+    if (hidden) {
+      this.impactDirector.skip();
+      this.hud.close();
+    }
+    for (const a of this.actors) a.root.visible = !hidden;
+    this.flagRibbons.mesh.visible = !hidden;
+    if (this.ball) this.ball.visible = !hidden;
+  }
+
+  /** Pre-warms both male & female HQ models in background before OOTD / Replay shots (zero gray flash!). */
+  async trailerPrewarmHqModels(): Promise<void> {
+    await Promise.allSettled([
+      characterAssetManager.loadHighPolyModel('male', 'trailer-prewarm'),
+      characterAssetManager.loadHighPolyModel('female', 'trailer-prewarm'),
+    ]);
+  }
+
+  setTrailerQuality(ultra: boolean): void {
+    this.dpr = ultra ? 2 : 1.5;
+    this.renderer.setPixelRatio(ultra ? 2 : Math.min(devicePixelRatio, 1.5));
+    this.renderer.shadowMap.enabled = true;
+    this.sunLight.castShadow = true;
+    for (const a of this.actors) {
+      a.setShadows(true);
+      a.setRimBoost(ultra ? 1.32 : 1.0);
+    }
+    this.resize();
+  }
+
+  setTrailerPortraitTighten(enabled: boolean): void {
+    this.trailerPortraitTighten = enabled;
+    this.updateCameraFov();
+  }
+
+  setTrailerCameraOverride(pose: { pos: [number, number, number]; look: [number, number, number]; fov?: number } | null): void {
+    this.trailerCameraOverride = pose ?? undefined;
+    if (!pose) this.updateCameraFov();
+  }
+
+  trailerSwitchStadium(id: StadiumId): void {
+    if (this.stadiumId !== id) this.applyStadium(id);
+    if (this.trailerPurify && id !== 'xmas') {
+      this.stripNonXmasSantaHats();
+    }
+  }
+
+  trailerOpenPlaybook(open: boolean): void {
+    if (open) {
+      this.hud.close();
+      this.hud.togglePlaybook();
+    } else {
+      this.hud.close();
+    }
+  }
+
+  /** Act 2: Deterministic 22-yard high-arc Lob with 100% forced JUMP_CATCH in Shenzhen Bay. */
+  trailerStageJumpCatchPass(): void {
+    const m = this.demoMatch;
+    if (!m) return;
+    this.closeDemoPanels();
+    this.impactDirector.skip();
+    m.autoPlay = true;
+    m.guidedSnap = false;
+    m.setOffensePlay('O04'); // Four Verticals
+    m.restart('home');
+    m.los = 6;
+    m.firstDown = -FIELD.goal;
+    m.down = 1;
+    m.snap();
+    // Pre-warm HQ models for smooth replay readiness
+    void characterAssetManager.loadHighPolyModel('male', 'trailer-prewarm').catch(() => {});
+    void characterAssetManager.loadHighPolyModel('female', 'trailer-prewarm').catch(() => {});
+  }
+
+  trailerLaunchForcedJumpPass(): boolean {
+    const m = this.demoMatch;
+    if (!m || m.phase !== 'live' || m.owner !== m.quarterback || m.passed) return false;
+    // Pick deep WR (slot 2 = X or slot 3 = Y) and give clear 2.4m separation so jump catch lands cleanly
+    const targetIdx = m.offenseBase + 2;
+    const rec = m.players[targetIdx];
+    const qb = m.players[m.quarterback];
+    rec.position.x = -3.2;
+    rec.position.z = Math.max(-FIELD.goal + 2.5, qb.position.z - 22 * FIELD.yard);
+    rec.velocity.x = 0;
+    rec.velocity.z = -3.4;
+    for (let i = m.defenseBase; i < m.defenseBase + 5; i++) {
+      const def = m.players[i];
+      if (Math.hypot(def.position.x - rec.position.x, def.position.z - rec.position.z) < 2.8) {
+        def.position.x += def.position.x >= rec.position.x ? 2.4 : -2.4;
+      }
+    }
+    return m.requestPass(targetIdx, false, 0.0, true);
+  }
+
+  /** Act 3A: Deterministic Outside Jet Sweep run burst with waist flags flying. */
+  trailerStageRunBurst(): void {
+    const m = this.demoMatch;
+    if (!m) return;
+    this.closeDemoPanels();
+    this.impactDirector.skip();
+    m.autoPlay = true;
+    m.guidedSnap = false;
+    m.setOffensePlay('O10'); // Outside Jet Sweep
+    m.restart('home');
+    m.los = 10;
+    m.down = 1;
+    m.snap();
+  }
+
+  /** Act 3B: Guaranteed Diving Flag Pull triggering Round 3 Anime Impact HQ Replay + fluttering waist flag! */
+  trailerStageDivingFlagReplay(): boolean {
+    const m = this.demoMatch;
+    if (!m || m.phase !== 'live' || m.owner === null) return false;
+    this.impactDirector.setMode('all');
+    this.impactDirector.resetCooldown();
+    return m.trailerForceDivingFlagPull(m.defenseBase + 3); // SS diving pull
+  }
+
+  /** Act 3C: Red Zone sprint TD -> ball spike/toss turf bounce -> full 2.0s TD celebration! */
+  trailerStageRedZoneTouchdown(): void {
+    const m = this.demoMatch;
+    if (!m) return;
+    this.closeDemoPanels();
+    this.impactDirector.skip();
+    this.impactDirector.setMode('off'); // Keep full 2.0s TD celebration front-and-center in Act 3C
+    m.autoPlay = true;
+    m.guidedSnap = false;
+    m.setOffensePlay('O10');
+    m.restart('home');
+    m.los = -FIELD.goal + 6 * FIELD.yard;
+    m.firstDown = -FIELD.goal;
+    m.down = 1;
+    // Clear goal-line lane slightly so carrier punches cleanly across the pylon for TD + 2.0s celebration
+    for (let i = m.defenseBase; i < m.defenseBase + 5; i++) {
+      m.players[i].position.x = i % 2 === 0 ? -7.5 : 7.5;
+    }
+    m.snap();
+  }
+
+  /** Act 4A: Clean HQ Locker Room OOTD Showcase with 3-point studio runway lighting. */
+  trailerShowcaseLocker(open: boolean, preset?: Partial<PlayerLook>, zoom = 1.0): void {
+    if (!open) {
+      this.locker.setTrailerRunwayMode(false);
+      this.lockerOpen = false;
+      this.locker.close();
+      return;
+    }
+    if (!this.lockerOpen && this.asset) {
+      this.hud.close();
+      this.lockerOpen = true;
+      this.locker.open(this.asset, this.rosterLooks, 2);
+      this.locker.setTrailerRunwayMode(true);
+    }
+    if (preset) this.locker.showcaseLook(preset);
+    this.locker.setShowcaseZoom(zoom);
+  }
+
+  /** Act 4B: Direct 3D Training Camp Footwork Drill showcase with auto cone-shuttle runner. */
+  trailerOpenFootworkDrill(open: boolean): void {
+    if (!open) {
+      this.miniGamesOpen = false;
+      this.miniGames.setDemoDriver(undefined);
+      this.miniGames.close();
+      this.hud.paused = false;
+      return;
+    }
+    this.closeDemoPanels();
+    this.miniGamesOpen = true;
+    this.hud.paused = true;
+    this.miniGames.openFootworkDrillDirect();
+    // Enable assisted auto-runner inside FootworkDrillGame so cone cuts & turf dust FX fire live!
+    this.miniGames.setDemoDriver(() => {});
+  }
+
+  trailerRestoreReplayMode(): void {
+    this.impactDirector.setMode('all');
+  }
   async start(): Promise<void> {
     this.frame = requestAnimationFrame((t) => this.loop(t));
     try {
-      const [asset, ball] = await Promise.all([loadActorAsset((t) => this.hud.progress(t), [...this.rosterLooks,{...this.rosterLooks[0],gender:'female',outfit:1}]), loadFootball()]);
+      const [asset, ball] = await Promise.all([loadActorAsset((t, pct) => this.hud.progress(t, pct), [...this.rosterLooks,{...this.rosterLooks[0],gender:'female',outfit:1}]), loadFootball()]);
       if (this.disposed) {
-        disposeTree(asset.model);
+        characterAssetManager.disposeAll();
         disposeTree(ball);
         return;
       }
       this.asset = asset;
       this.ball = ball;
+      this.hud.progress('正在布置球员阵容…',60);
       setFootballStyle(ball,getBallStyle());
       this.scene.add(ball);
       this.match = new MatchSimulation(new Map(asset.manifest.clips.map((c) => [c.name, c])));
+      this.match.setVenueHasFoamPit(this.stadiumId === 'xmas');
+      this.match.defenseAssist = true;
+      this.match.interceptionInteraction = !this.embedded;
+      this.match.defenseAutoPilot = this.hud.defenseAutoPilot;
+      this.match.defaultDefenseSlot = 3; // Default defense control -> Strong Safety (SS)
+      this.match.preSnapBufferSeconds = 1.0; // Mandatory +1.0s pre-snap settle wait
+      this.match.onHighlightEvent = (ev) => {
+        this.hud.showHighlight(ev);
+        this.highlightSwapper.handleHighlightEvent(ev, ev.secondaryActorIndex);
+        if (!this.online.team) {
+          this.impactDirector.onHighlightEvent(ev);
+          if (this.match && !this.match.autoPlay && !this.embedded && this.match.possession === 'home') {
+            if (ev.type === 'sack') {
+              this.beginnerCoach.triggerTopicOnce('first_sack');
+            } else if (ev.type === 'pass_breakup' || ev.type === 'interception') {
+              this.handlePassMistakeForCoach();
+            }
+          }
+        }
+      };
+      this.match.onBallBounce = (x, z, strength) => this.turfDust.burst(x, z, strength);
+      this.match.onTurfDust = (x, z, strength) => this.turfDust.burst(x, z, strength);
       const aiDifficulty=new URLSearchParams(location.search).get('aiDifficulty');
       if(aiDifficulty&&['Rookie','Pro','All-Pro','Elite'].includes(aiDifficulty))this.match.defensiveCoordinator.difficulty=aiDifficulty as import('../core/ai/coordinator').Difficulty;
       this.match.onStatEvent = (ev) => {
@@ -1037,16 +1682,40 @@ export class MatchGame {
         else if(effect==='touchdown')this.recordedAudio.cue('touchdown');
         else this.sfx.trigger(effect, gender);
       };
-      if (new URLSearchParams(location.search).get('side') === 'defense') this.match.restart('away');
+      this.match.onEvasionJuice = (tier) => {
+        this.sfx.playEvasionSwish(tier);
+        if (tier === 3) this.fovBreathTimer = 0.18;
+      };
+      this.match.onDiveJuice = (kind) => {
+        if (kind === 'launch') {
+          this.fovBreathTimer = 0.18;
+        } else if (kind === 'flag_pull') {
+          this.sfx.playDiveFlagSnap();
+          try {
+            navigator.vibrate?.(20);
+          } catch {
+            // ignore unsupported vibration API
+          }
+        } else if (kind === 'perfect_int') {
+          try {
+            navigator.vibrate?.(20);
+          } catch {
+            // ignore
+          }
+        }
+      };
+      const sideParam = new URLSearchParams(location.search).get('side');
+      if (sideParam === 'defense' || sideParam === 'away') this.match.restart('away');
       const homeOffset = this.activeRosterOffset();
       for (let i = 0; i < 10; i++) {
         if (this.disposed) return;
         const homeLook = i < 5 ? this.rosterLooks[homeOffset + i] : undefined;
         const gender = homeLook ? homeLook.gender : i === 7 || i === 9 ? 'female' : 'male';
-        const a = new ActorView(asset, i < 5 ? 0x35e4ff : 0xff5a8a, i / 10, 0.0085, gender);
+        const a = new ActorView(asset, i < 5 ? 0x35e4ff : 0xff5a8a, i / 10, 0.0085, gender, i < 5 ? 0xd8f6ff : 0xff8c52);
         if (homeLook) a.applyLook(homeLook);
         else a.setTeam('away');
         this.actors.push(a);
+        this.match.players[i].athleticGender = gender;
         this.scene.add(a.root);
         a.update(this.match.players[i], 0);
         if (i % 2 === 1) await new Promise((r) => setTimeout(r, 0));
@@ -1055,6 +1724,7 @@ export class MatchGame {
       this.storePrevious();
       this.rebuildRouteLines(this.match);
       this.budget();
+      this.hud.progress('正在准备开球…',90);
       await this.renderer.compileAsync(this.scene, this.camera);
       if (this.disposed) return;
       this.ready = true;
@@ -1072,6 +1742,63 @@ export class MatchGame {
 
       if (new URLSearchParams(location.search).has('showSettlement')) {
         this.hud.showSettlement(this.matchStats.snapshot(), this.match.score, true);
+      }
+
+      // Dev-only Round 2 verification hooks (?testHqSwap=1 & window.__ffTestHqSwap / __ffRound2Debug)
+      if (!import.meta.env.PROD) {
+        const w = window as unknown as Record<string, unknown>;
+        w.__ffTestHqSwap = (actorIds?: number[], seconds?: number) =>
+          this.highlightSwapper.runDevSwapTest(actorIds ?? [0, 2], seconds ?? 2.0, this.highlightRecorder.getLatestFrame());
+        w.__ffRestoreFieldActors = () => this.highlightSwapper.restoreFieldActors();
+        w.__triggerTestReplay = (type?: string, respectMode?: boolean) =>
+          this.impactDirector.triggerTestReplay(type ?? 'DIVING_FLAG_PULL', Boolean(respectMode));
+        w.__skipTestReplay = () => {
+          this.impactDirector.skip();
+          this.openReplay.skip();
+        };
+        w.__triggerOpenReplayTest = () => this.openReplay.startLastPassReplay();
+        w.__ffRound2Debug = () => ({
+          assetStats: characterAssetManager.getStats(),
+          lockerStats: this.locker.getResourceStats(),
+          recorder: {
+            frames: this.highlightRecorder.frameCount,
+            recordedSeconds: Number(this.highlightRecorder.recordedSeconds.toFixed(2)),
+          },
+          swapper: {
+            active: this.highlightSwapper.active,
+            actorIds: this.highlightSwapper.activeActorIds,
+            lastEvent: this.highlightSwapper.lastHighlightEvent,
+          },
+          impactReplay: {
+            state: this.impactDirector.state,
+            mode: this.impactDirector.currentMode,
+            type: this.impactDirector.currentInfo?.type ?? null,
+            usedHq: this.impactDirector.currentInfo?.usedHq ?? false,
+          },
+          flags: {
+            count: this.flagRibbons.ribbons.length,
+            triangles: this.flagRibbons.totalTriangles,
+            drawCalls: this.flagRibbons.drawCallCount,
+          },
+          memory: { ...this.renderer.info.memory },
+          render: { ...this.renderer.info.render },
+        });
+        if (autoParams.get('testHqSwap') === '1') {
+          window.setTimeout(() => {
+            if (!this.disposed && this.actors.length === 10) {
+              void this.highlightSwapper.runDevSwapTest([0, 2], 2.0, this.highlightRecorder.getLatestFrame());
+            }
+          }, 1200);
+        }
+        const testReplayParam = autoParams.get('testReplay');
+        if (testReplayParam) {
+          const replayType = testReplayParam === '1' ? 'DIVING_FLAG_PULL' : testReplayParam;
+          window.setTimeout(() => {
+            if (!this.disposed && this.actors.length === 10) {
+              this.impactDirector.triggerTestReplay(replayType, false);
+            }
+          }, 1300);
+        }
       }
     } catch (e) {
       if (this.disposed) return;
@@ -1124,7 +1851,10 @@ export class MatchGame {
   private updateCameraFov(): void {
     const compact = viewportHeight() <= 520;
     const verticalFov = this.streetKind === 'shenzhen'
-      ? SHENZHEN_CAMERA[compact ? 'compact' : 'desktop'].fov : (compact ? 38 : 44);
+      ? SHENZHEN_CAMERA[compact ? 'compact' : 'desktop'].fov
+      : this.streetKind === 'montreal'
+        ? MONTREAL_CAMERA[compact ? 'compact' : 'desktop'].fov
+        : (compact ? 38 : 44);
     this.camera.fov=this.embedded&&this.camera.aspect<1
       ? Math.min(105,2*Math.atan(Math.tan(verticalFov*Math.PI/360)/this.camera.aspect)*180/Math.PI)
       : verticalFov;
@@ -1146,17 +1876,18 @@ export class MatchGame {
     ctx.clearRect(0, 0, viewportWidth(), viewportHeight());
     const origin=this.hud.canvas.getBoundingClientRect();
     const compact = viewportHeight() <= 520;
-    const baseR = compact ? 12.5 : 15.5;
-    const pulse = 0.5 + 0.5 * Math.sin(m.totalTime * 6.5);
+    // 30% smaller strictly circular markers (constant diameter — NEVER scaled up when highlighted!)
+    const r = compact ? 9.0 : 11.0;
     const nowMs = performance.now();
     const ownTeam=this.online.team??'home';
     const defending = m.possession !== ownTeam;
+    const pcBadges = this.input.isPcMode && !this.embedded;
 
     if (this.charging && !defending) {
       const held = nowMs - this.charging.startMs;
       if (!this.online.team&&!m.eligible(this.charging.id)) {
         this.charging = undefined;
-      } else if (held >= PASS_CHARGE.maxMs) {
+      } else if (!this.chargingKeyboard && held >= PASS_CHARGE.maxMs) {
         const targetId = this.charging.id;
         this.charging = undefined;
         this.passInput(targetId, 1.0);
@@ -1173,9 +1904,14 @@ export class MatchGame {
       this.actors[index].headPosition(this.projected).project(this.camera);
       if (this.projected.z < 0 || this.projected.z > 1) continue;
       marker.x = (this.projected.x * 0.5 + 0.5) * viewportWidth();
-      marker.y = (-this.projected.y * 0.5 + 0.5) * viewportHeight() - (compact ? 10 : 14);
+      marker.y = (-this.projected.y * 0.5 + 0.5) * viewportHeight() - (compact ? 8 : 11);
       marker.eligible = this.online.team ? !defending && m.phase==='live' && m.owner===m.controlled && index!==m.owner : m.eligible(index);
       marker.openness = marker.eligible && !this.online.team ? m.receiverOpenness(index) : 0;
+      if (marker.eligible && !pcBadges) {
+        marker.x = Math.max(34, Math.min(viewportWidth() - 34, marker.x));
+        marker.y = Math.max(79, Math.min(viewportHeight() - 24, marker.y));
+        while (marker.y > 79 && this.input.forbidden(marker.x + origin.x, marker.y + origin.y)) marker.y -= 12;
+      }
       marker.visible =
         marker.x > 22 &&
         marker.x < viewportWidth() - 22 &&
@@ -1191,75 +1927,265 @@ export class MatchGame {
       const active = marker.eligible || defending;
       const isControlled = index === m.controlled && defending;
       const wideOpen = marker.eligible && marker.openness >= 0.6;
+      const isCharging = this.charging?.id === index;
+      const highlighted = isControlled || wideOpen || isCharging;
       const palette = SLOT_PALETTE[i];
-      const label = defending ? DEF_SLOT_BY_INDEX[i] : m.rbIndex === i && m.rbTask !== 'none' ? 'RB' : OFF_BADGES[i];
-      const r = active ? baseR : baseR * 0.86;
-      const pillHalfW = label.length >= 3 ? r + 6 : label.length === 2 ? r + 3 : r;
+      const passerSlot = m.quarterback - m.offenseBase;
+      const label = pcBadges
+        ? defending
+          ? (boundSlotLabel(i, this.input.bindings, true) ?? DEF_SLOT_BY_INDEX[i])
+          : (boundSlotLabel(i, this.input.bindings, false, passerSlot) ?? OFF_BADGES[i])
+        : defending
+          ? DEF_SLOT_BY_INDEX[i]
+          : m.rbIndex === i && m.rbTask !== 'none'
+            ? 'RB'
+            : OFF_BADGES[i];
 
-      // Downward pointer stem toward the player's head
-      ctx.beginPath();
-      ctx.moveTo(marker.x - 5, marker.y + r - 1);
-      ctx.lineTo(marker.x + 5, marker.y + r - 1);
-      ctx.lineTo(marker.x, marker.y + r + 7);
-      ctx.closePath();
-      ctx.fillStyle = active ? '#1b1230' : 'rgba(27, 18, 48, 0.55)';
-      ctx.fill();
-
-      const drawShape = (cx: number, cy: number, hw: number, hr: number) => {
-        ctx.beginPath();
-        if (hw > hr + 0.5) ctx.roundRect(cx - hw, cy - hr, hw * 2, hr * 2, hr);
-        else ctx.arc(cx, cy, hr, 0, Math.PI * 2);
-      };
-
-      // Pulsing halo (vivid green on wide-open receiver, gold on active controlled defender)
-      if (active) {
-        drawShape(marker.x, marker.y, pillHalfW + 3.5 + pulse * 3.5, r + 3.5 + pulse * 3.5);
-        ctx.strokeStyle = isControlled
-          ? `rgba(255, 228, 77, ${(0.72 - pulse * 0.3).toFixed(2)})`
-          : wideOpen
-            ? `rgba(74, 240, 145, ${(0.88 - pulse * 0.25).toFixed(2)})`
-            : `${palette.halo}${(0.68 - pulse * 0.38).toFixed(2)})`;
-        ctx.lineWidth = wideOpen || isControlled ? 3.2 : 2.3;
-        ctx.stroke();
-      }
-
-      // Hard offset shadow
-      drawShape(marker.x + 2, marker.y + 3, pillHalfW, r);
-      ctx.fillStyle = active ? 'rgba(24, 15, 46, 0.85)' : 'rgba(24, 15, 46, 0.38)';
-      ctx.fill();
-
-      // Main color-coded disc / defense position pill
       ctx.save();
-      ctx.globalAlpha = active ? 1 : 0.78;
-      drawShape(marker.x, marker.y, pillHalfW, r);
+      // Translucent by default; raise opacity + crisp outer ring on controlled / wide-open WITHOUT scaling radius
+      ctx.globalAlpha = highlighted ? 0.96 : active ? 0.56 : 0.42;
+
+      // Subtle grounded shadow (same exact radius)
+      ctx.beginPath();
+      ctx.arc(marker.x + 1.2, marker.y + 1.8, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(20, 14, 38, 0.55)';
+      ctx.fill();
+
+      // Main perfect circular disc (width === height, never oval/capsule)
+      ctx.beginPath();
+      ctx.arc(marker.x, marker.y, r, 0, Math.PI * 2);
       ctx.fillStyle = isControlled ? '#ffe44d' : palette.fill;
       ctx.fill();
-      ctx.lineWidth = active ? 2.6 : 2;
+      ctx.lineWidth = 1.8;
       ctx.strokeStyle = '#1b1230';
       ctx.stroke();
 
-      // Bright inner rim highlight
-      drawShape(marker.x, marker.y, pillHalfW - 3, r - 3);
-      ctx.strokeStyle = isControlled ? 'rgba(255,255,255,0.75)' : wideOpen ? '#86ff9f' : palette.rim;
-      ctx.lineWidth = wideOpen ? 2.2 : active ? 1.6 : 1.1;
-      ctx.stroke();
+      // Highlight outer bright rim (strictly constant radius, zero scale-up animation!)
+      if (highlighted) {
+        ctx.beginPath();
+        ctx.arc(marker.x, marker.y, r + 1.8, 0, Math.PI * 2);
+        ctx.strokeStyle = isControlled ? '#fff285' : isCharging ? '#ff7b54' : '#4af091';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(marker.x, marker.y, r - 2.0, 0, Math.PI * 2);
+        ctx.strokeStyle = palette.rim;
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+      }
 
-      // Centered slot/position label sharing exact projection center
-      ctx.font = `900 ${label.length >= 3 ? (compact ? 9.5 : 11) : compact ? 11 : 13}px "Arial Black", sans-serif`;
+      // Centered label compressed cleanly inside the perfect circle (handles CB1/CB2/SS/FS & keycaps)
+      const fontSize =
+        label.length >= 3
+          ? (compact ? 6.5 : 7.8)
+          : label.length === 2
+            ? (compact ? 7.8 : 9.2)
+            : (compact ? 9.5 : 11.5);
+      ctx.font = `900 ${fontSize}px "Arial Black", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = isControlled ? '#1b1230' : '#ffffff';
-      ctx.fillText(label, marker.x, marker.y + 0.5);
+      ctx.fillText(label, marker.x, marker.y + 0.4, r * 1.66);
       ctx.restore();
 
-      // FF Pass Charge radial arc when holding a receiver badge
-      if (this.charging && this.charging.id === i) {
-        const ratio = chargeFromHoldMs(nowMs - this.charging.startMs);
+      // Pass charge arc when holding a receiver key/badge (Lob < 250ms, Bullet >= 250ms)
+      if (isCharging && this.charging) {
+        const heldMs = nowMs - this.charging.startMs;
+        const ratio = Math.min(1, heldMs / 250);
         ctx.beginPath();
-        ctx.arc(marker.x, marker.y, r + 6.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.08, ratio));
-        ctx.strokeStyle = ratio >= 0.5 ? '#ff5b45' : '#f2ff6e';
-        ctx.lineWidth = 4;
+        ctx.arc(marker.x, marker.y, r + 3.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.1, ratio));
+        ctx.strokeStyle = heldMs >= 250 ? '#ff5b45' : '#f2ff6e';
+        ctx.lineWidth = 2.8;
         ctx.stroke();
+      }
+    }
+
+    // Module 4.1, 4.2, 4.4: Restrained Diegetic UI x Gameplay Micro-Cues (<=2px, opacity 0.25~0.52, hidden at rest)
+    if (!this.trailerPurify) {
+      this.drawRestrainedDiegeticCues(ctx, m, origin);
+    }
+  }
+
+  private projectTurfPoint(wx: number, wz: number, wy = 0.06): { x: number; y: number } | null {
+    this.turfProjScratch.set(wx, wy, wz).project(this.camera);
+    if (this.turfProjScratch.z < 0 || this.turfProjScratch.z > 1) return null;
+    return {
+      x: (this.turfProjScratch.x * 0.5 + 0.5) * viewportWidth(),
+      y: (-this.turfProjScratch.y * 0.5 + 0.5) * viewportHeight(),
+    };
+  }
+
+  private drawRestrainedDiegeticCues(
+    ctx: CanvasRenderingContext2D,
+    m: MatchSimulation,
+    canvasOrigin: DOMRect,
+  ): void {
+    // 1) Module 4.4: PRE_SNAP 6/9-Zone Free-Roam Holographic Turf Rectangles (+ 0.45s fade on Snap)
+    const zonePreSnap = m.possession === 'home' && m.phase === 'ready';
+    const zoneWiping = m.possession === 'home' && m.phase === 'live' && this.routeWipeElapsed >= 0 && this.routeWipeElapsed < 0.45;
+    if (zonePreSnap || zoneWiping) {
+      const zones = m.getPreSnapZoneRects();
+      if (zones.length > 0) {
+        const fade = zoneWiping ? Math.max(0, 1 - this.routeWipeElapsed / 0.45) : 1;
+        ctx.save();
+        for (const zRect of zones) {
+          const c0 = this.projectTurfPoint(zRect.minX, zRect.minZ, 0.05);
+          const c1 = this.projectTurfPoint(zRect.maxX, zRect.minZ, 0.05);
+          const c2 = this.projectTurfPoint(zRect.maxX, zRect.maxZ, 0.05);
+          const c3 = this.projectTurfPoint(zRect.minX, zRect.maxZ, 0.05);
+          if (!c0 || !c1 || !c2 || !c3) continue;
+          ctx.beginPath();
+          ctx.moveTo(c0.x, c0.y);
+          ctx.lineTo(c1.x, c1.y);
+          ctx.lineTo(c2.x, c2.y);
+          ctx.lineTo(c3.x, c3.y);
+          ctx.closePath();
+          ctx.fillStyle = `rgba(56, 189, 248, ${(0.10 * fade).toFixed(3)})`;
+          ctx.fill();
+          ctx.strokeStyle = `rgba(125, 211, 252, ${(0.38 * fade).toFixed(3)})`;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([5, 4]);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    }
+
+    // 2) Carrier Foot-Ring Diegetic Micro-Cues (ONLY active when triggered!)
+    if (m.phase === 'live' && m.owner !== null) {
+      const carrier = m.players[m.owner];
+      const foot = this.projectTurfPoint(carrier.position.x, carrier.position.z, 0.04);
+
+      // Track duck 1.0s reload completion glint (0.15s subtle flash, then invisible)
+      const rem = carrier.duckWalkCooldownRemaining ?? 0;
+      if (this.prevDuckCooldownRem > 0.01 && rem <= 0.01 && !carrier.duck) {
+        this.duckReadyFlashTimer = 0.16;
+      }
+      this.prevDuckCooldownRem = rem;
+      if (this.duckReadyFlashTimer > 0) this.duckReadyFlashTimer = Math.max(0, this.duckReadyFlashTimer - 1 / 60);
+
+      if (foot) {
+        // 2a) Module 4.1: Duck 1.0s Reload Thin Arc around carrier's foot (<=2px, opacity <=0.50, hidden when ready)
+        if (rem > 0.005 || this.duckReadyFlashTimer > 0) {
+          const progress = rem > 0.005 ? Math.max(0, Math.min(1, 1 - rem / 1.0)) : 1;
+          const flashAlpha = this.duckReadyFlashTimer > 0 ? (this.duckReadyFlashTimer / 0.16) * 0.50 : 0.46;
+          ctx.save();
+          ctx.translate(foot.x, foot.y);
+          ctx.scale(1, 0.56);
+          ctx.beginPath();
+          ctx.arc(0, 0, 17, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+          ctx.strokeStyle = this.duckReadyFlashTimer > 0
+            ? `rgba(255, 251, 235, ${flashAlpha.toFixed(3)})`
+            : `rgba(251, 191, 120, ${flashAlpha.toFixed(3)})`;
+          ctx.lineWidth = 1.8;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 2b) Module 4.2: Blocked-Lane Short Front Warning Arc (<=2px, opacity <=0.45, 0.25s flash)
+        if (m.blockedLaneCueTimer > 0) {
+          const env = Math.min(1, m.blockedLaneCueTimer / 0.25);
+          const frontPt = this.projectTurfPoint(
+            carrier.position.x + m.blockedLaneCueDir.x * 0.72,
+            carrier.position.z + m.blockedLaneCueDir.z * 0.72,
+            0.05,
+          );
+          if (frontPt) {
+            const ang = Math.atan2(frontPt.y - foot.y, frontPt.x - foot.x);
+            ctx.save();
+            ctx.translate(foot.x, foot.y);
+            ctx.scale(1, 0.56);
+            ctx.beginPath();
+            ctx.arc(0, 0, 20, ang - 0.58, ang + 0.58);
+            ctx.strokeStyle = `rgba(249, 115, 22, ${(0.45 * env).toFixed(3)})`;
+            ctx.lineWidth = 2.0;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+
+      // 2c) Module 4.2: Open-Lane Leading Chevrons (>>>) for 0.8s after catch / INT (opacity <= 0.28, <= 2px)
+      if (m.openLaneCueTimer > 0) {
+        const u = 1 - m.openLaneCueTimer / 0.80;
+        const env = Math.sin(Math.max(0, Math.min(1, u)) * Math.PI);
+        const alpha = 0.26 * env;
+        if (alpha > 0.02) {
+          const dx = m.openLaneCueDir.x;
+          const dz = m.openLaneCueDir.z;
+          const px = -dz;
+          const pz = dx;
+          ctx.save();
+          ctx.strokeStyle = `rgba(226, 255, 238, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = 1.8;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          for (let k = 0; k < 3; k++) {
+            const dist = 1.15 + k * 0.92 + u * 0.75;
+            const cx = carrier.position.x + dx * dist;
+            const cz = carrier.position.z + dz * dist;
+            const tip = this.projectTurfPoint(cx + dx * 0.36, cz + dz * 0.36, 0.05);
+            const left = this.projectTurfPoint(cx - dx * 0.14 + px * 0.42, cz - dz * 0.14 + pz * 0.42, 0.05);
+            const right = this.projectTurfPoint(cx - dx * 0.14 - px * 0.42, cz - dz * 0.14 - pz * 0.42, 0.05);
+            if (!tip || !left || !right) continue;
+            ctx.beginPath();
+            ctx.moveTo(left.x, left.y);
+            ctx.lineTo(tip.x, tip.y);
+            ctx.lineTo(right.x, right.y);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+    }
+
+    // 3) Module 4.1: Right-Stick 3-Tier Micro-Notches (ONLY while finger drags right stick; fades immediately on release!)
+    const drag = this.input.getLiveRightStickDrag();
+    if (drag.active && drag.ratio >= 0.14) {
+      const stickRect = this.hud.right.getBoundingClientRect();
+      if (stickRect.width > 0) {
+        const cx = stickRect.left + stickRect.width / 2 - canvasOrigin.left;
+        const cy = stickRect.top + stickRect.height / 2 - canvasOrigin.top;
+        const rimR = stickRect.width / 2 + 5;
+        const tierColors: readonly string[] = [
+          'rgba(125, 211, 252, 0.48)', // Tier 1: Hip Swivel (cyan-white)
+          'rgba(251, 146, 60, 0.50)',  // Tier 2: Side Hop (soft orange)
+          'rgba(253, 224, 71, 0.52)',  // Tier 3: Double Cut (warm gold)
+        ];
+        const segSpan = 0.24;
+        const gap = 0.07;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 1.8;
+        for (let t = 1; t <= 3; t++) {
+          const offset = (t - 2) * (segSpan + gap);
+          const a0 = drag.angle + offset - segSpan / 2;
+          const a1 = drag.angle + offset + segSpan / 2;
+          const lit = drag.tier >= t;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rimR + (t - 1) * 3.0, a0, a1);
+          ctx.strokeStyle = lit ? tierColors[t - 1] : 'rgba(255, 255, 255, 0.18)';
+          ctx.stroke();
+        }
+        // Subtle matching directional tick at carrier's feet when tier >= 1
+        if (drag.tier >= 1 && m.owner !== null) {
+          const carrier = m.players[m.owner];
+          const foot = this.projectTurfPoint(carrier.position.x, carrier.position.z, 0.04);
+          if (foot) {
+            ctx.translate(foot.x, foot.y);
+            ctx.scale(1, 0.56);
+            ctx.beginPath();
+            ctx.arc(0, 0, 21, drag.angle - 0.34, drag.angle + 0.34);
+            ctx.strokeStyle = tierColors[drag.tier - 1];
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
       }
     }
   }
@@ -1274,8 +2200,8 @@ export class MatchGame {
     this.match.halfSeconds=this.seriesRoundHalf;this.match.restart();
     this.match.setAutoPlay(true);this.syncActiveHomeUnit();this.applyAiContrastStyle();
     this.input.reset();this.charging=undefined;this.accumulator=0;this.lastOwner=null;
-    this.passTrail.clear();this.pylons.reset();this.tdVfx.clear();this.droppedFlagsFX.clear();this.lastDroppedCount=0;
-    if (this.street instanceof ShenzhenBay) this.street.resetPylons();
+    this.passTrail.clear();this.pylons.reset();this.tdVfx.clear();this.flagRibbons.resetAll();this.turfDust.clear();this.lastDroppedCount=0;this.queuedSnap=false;this.rusherCamBlend=0;
+    if (this.street instanceof ShenzhenBay || this.street instanceof MontrealSnowPark) this.street.resetPylons();
     this.lastScoreTotal=0;
     this.storePrevious();this.rebuildRouteLines(this.match);
     this.match.message='第 '+next.round+' 场 · '+OUTFIT_PRESETS[next.homeKit].name+' VS '+OUTFIT_PRESETS[next.awayKit].name;
@@ -1296,10 +2222,11 @@ export class MatchGame {
     const look = this.rosterLooks[lookSlot];
     const current = this.actors[actorIndex];
     if (!look || !current || !this.asset) return;
+    if (this.match) this.match.players[actorIndex].athleticGender = look.gender;
     if (current.gender !== look.gender) {
       this.scene.remove(current.root);
       current.dispose();
-      const next = new ActorView(this.asset, 0x35e4ff, actorIndex / 10, 0.0085, look.gender);
+      const next = new ActorView(this.asset, 0x35e4ff, actorIndex / 10, 0.0085, look.gender, 0xd8f6ff);
       next.applyLook(look);
       this.actors[actorIndex] = next;
       this.scene.add(next.root);
@@ -1309,28 +2236,58 @@ export class MatchGame {
     }
   }
 
+  /** Syncs high-contrast offense (yellow/orange) & defense (cyan/white) flag colors against active uniforms. */
+  private syncFlagTeamColors(): void {
+    const homeOutfit = OUTFIT_PRESETS[this.rosterLooks[0]?.outfit ?? 0] ?? OUTFIT_PRESETS[0];
+    const awayOutfit = this.awayKit !== undefined ? OUTFIT_PRESETS[this.awayKit] : undefined;
+    const aiFallback = chooseAiUniform({ primary: homeOutfit.jerseyBg, secondary: homeOutfit.accent });
+    const homeJersey = homeOutfit.jerseyBg;
+    const homePants = homeOutfit.pants ?? '#111827';
+    const awayJersey = awayOutfit?.jerseyBg ?? aiFallback.primary;
+    const awayPants = awayOutfit?.pants ?? '#1f2937';
+    const homeOnOffense = (this.match?.possession ?? 'home') === 'home';
+    this.lastFlagColorPossession = homeOnOffense ? 'home' : 'away';
+    if (homeOnOffense) {
+      const offColor = chooseContrastFlagColor('offense', homeJersey, homePants);
+      const defColor = chooseContrastFlagColor('defense', awayJersey, awayPants, offColor);
+      this.flagRibbons.setTeamColors(offColor, defColor);
+    } else {
+      const offColor = chooseContrastFlagColor('offense', awayJersey, awayPants);
+      const defColor = chooseContrastFlagColor('defense', homeJersey, homePants, offColor);
+      this.flagRibbons.setTeamColors(defColor, offColor);
+    }
+  }
+
   /** Applies Codex's contrast-checked AI uniform + greyish semi-transparent ghost look on players 5..9. */
   private applyAiContrastStyle(): void {
-    this.hud.setHomeTeamIdentity((OUTFIT_PRESETS[this.rosterLooks[0]?.outfit??0]??OUTFIT_PRESETS[0]).id);
     const homeOutfit = OUTFIT_PRESETS[this.rosterLooks[0]?.outfit ?? 0] ?? OUTFIT_PRESETS[0];
+    this.hud.setHomeTeamIdentity(homeOutfit.id);
+    const homePrimary = getUniformScoreboardPrimary(homeOutfit);
     if(this.awayKit!==undefined){
+      const awayOutfit = OUTFIT_PRESETS[this.awayKit] ?? OUTFIT_PRESETS[1];
       for(let i=5;i<10;i++)this.actors[i]?.applyLook({...this.rosterLooks[i-5],gender:this.actors[i].gender,outfit:this.awayKit,number:10+(i-5)*7});
+      this.hud.setTeamScoreboardColors(homePrimary, getUniformScoreboardPrimary(awayOutfit));
+      this.syncFlagTeamColors();
       return;
     }
     const aiColors = chooseAiUniform({ primary: homeOutfit.jerseyBg, secondary: homeOutfit.accent });
     for (let i = 5; i < 10; i++) {
       this.actors[i]?.setAiGhostStyle(aiColors.primary, aiColors.secondary);
     }
+    this.hud.setTeamScoreboardColors(homePrimary, aiColors.primary);
+    this.syncFlagTeamColors();
   }
 
   private rebuildRouteLines(m: MatchSimulation): void {
-    for (let i = 0; i < 4; i++) {
-      updateRouteRibbon(this.routes[i], m.routeWaypoints(i + 1));
+    for (let slot = 0; slot < Math.min(5, this.routes.length); slot++) {
+      updateRouteRibbon(this.routes[slot], m.routeWaypoints(slot));
+      this.routes[slot].mesh.geometry.setDrawRange(0, this.routes[slot].totalIndices);
+      (this.routes[slot].mesh.material as MeshBasicMaterial).opacity = 0.38;
     }
   }
 
   private updatePerf():void {
-    if(!this.perfEnabled)return;
+    if(import.meta.env.PROD || !this.perfEnabled)return;
     const now=performance.now();if(!this.perfStamp)this.perfStamp=now;this.perfFrames++;
     if(now-this.perfStamp<500)return;
     let bar=document.getElementById('ff-perf');if(!bar){bar=document.createElement('output');bar.id='ff-perf';bar.style.cssText='position:fixed;left:4px;top:3px;z-index:999;pointer-events:none;background:#000b;color:#bff;padding:3px;font:10px monospace';this.hud.canvas.parentElement?.append(bar);}
@@ -1345,15 +2302,110 @@ export class MatchGame {
       return;
     }
     const cpuStart = performance.now(),
-      rawDt = this.last ? (now - this.last) / 1000 : 0,
-      dt = Math.min(0.1, rawDt)*this.timeScale;
+      rawDt = this.last ? (now - this.last) / 1000 : 0;
     this.poseUpdates = 0;
     this.simSteps = 0;
     this.last = now;
     const m = this.match, online=!!this.online.team;
+
+    // Suppress Beginner Coach & force 1.0x speed during Auto-Play, Live Studio (`embedded`), Online 1v1, or modal overlays
+    const coachSuppressed = Boolean(this.embedded || online || m?.autoPlay || this.hud.paused || this.miniGamesOpen);
+    this.beginnerCoach.setSuppressed(coachSuppressed);
+    const curPcMode = this.input.isPcMode && !this.embedded;
+    if (curPcMode !== this.lastCoachPcMode) {
+      this.lastCoachPcMode = curPcMode;
+      this.beginnerCoach.refreshPlatformCopy();
+    }
+    const gameplayTimeScale = this.beginnerCoach.effectiveGameplayTimeScale;
+    const baseSpeed = this.timeScale * gameplayTimeScale;
+    const qteVisible = !coachSuppressed && !this.portrait && !document.hidden && !this.replayActive
+      && !this.impactDirector.isActive && !this.openReplay.isActive;
+    const promptActive = qteVisible && !!m?.interceptionPrompt;
+    if (!qteVisible) this.interceptionQte.hide(true);
+    if (promptActive || this.bulletTimeScale !== undefined) {
+      const current = this.bulletTimeScale ?? baseSpeed;
+      const speed = interceptionScale(baseSpeed, current, promptActive, rawDt);
+      this.bulletTimeScale = promptActive || speed !== baseSpeed ? speed : undefined;
+    }
+    const dt = Math.min(0.1, rawDt) * (this.bulletTimeScale ?? baseSpeed);
+
     if(m&&online)this.online.apply(m,now,dt);
     if(online&&(this.hud.paused||this.portrait||document.hidden))this.online.controls({move:{x:0,z:0},sprint:false});
-    const active = this.ready && m && !this.hud.paused && !this.portrait && !document.hidden && !this.replayActive;
+    const active =
+      this.ready &&
+      m &&
+      !this.hud.paused &&
+      !this.portrait &&
+      !document.hidden &&
+      !this.replayActive &&
+      !this.impactDirector.isActive &&
+      !this.openReplay.isActive;
+
+    // Task 3: Open-Receiver Overhead Tactical Replay (driven strictly by rawDt = 1.0x, zero slow-mo double scaling!)
+    if (!online && this.ready && m && !this.hud.paused && !this.portrait && !document.hidden && !this.impactDirector.isActive) {
+      if (
+        this.pendingAutoOpenReplay &&
+        m.phase === 'dead' &&
+        (!m.looseBall || (m.looseBall.decorative && m.looseBall.elapsed >= 0.5)) &&
+        this.openReplay.hasLastSnapshot
+      ) {
+        this.pendingAutoOpenReplay = false;
+        this.openReplay.startLastPassReplay();
+      }
+      if (this.openReplay.isActive) {
+        const stillOpenReplay = this.openReplay.update(Math.min(0.05, rawDt), this.ctx, viewportWidth(), viewportHeight());
+        if (stillOpenReplay) {
+          for (const r of this.routes) r.mesh.visible = false;
+          this.interceptionWave.visible = false;
+          this.interceptionQte.hide(true);
+          this.losLine.visible = false;
+          this.gainLine.visible = false;
+          this.renderer.info.reset();
+          this.renderer.render(this.scene, this.camera);
+          this.updatePerf();
+          return;
+        }
+      }
+    }
+
+    // Round 3: Anime Impact Highlight Close-Up Replay (suspends live sim & broadcast camera cleanly!)
+    if (!online && this.ready && m && !this.hud.paused && !this.portrait && !document.hidden) {
+      if (m.phase === 'dead' || m.phase === 'over') {
+        this.impactDirector.notifyPlayEnded();
+      }
+      const impactOwnsFrame = this.impactDirector.update(Math.min(0.05, rawDt), m.phase);
+      if (impactOwnsFrame) {
+        this.ctx.clearRect(0, 0, viewportWidth(), viewportHeight());
+        this.interceptionWave.visible = false;
+        for (const r of this.routes) r.mesh.visible = false;
+        this.interceptionQte.hide(true);
+        this.losLine.visible = false;
+        this.gainLine.visible = false;
+        this.renderer.info.reset();
+        this.renderer.render(this.scene, this.camera);
+        if (!import.meta.env.PROD) {
+          this.hud.canvas.dataset.render = JSON.stringify({
+            calls: this.renderer.info.render.calls,
+            triangles: this.renderer.info.render.triangles,
+            geometries: this.renderer.info.memory.geometries,
+            textures: this.renderer.info.memory.textures,
+          });
+          this.hud.canvas.dataset.round2 = JSON.stringify({
+            assetStats: characterAssetManager.getStats(),
+            recorderFrames: this.highlightRecorder.frameCount,
+            recordedSeconds: Number(this.highlightRecorder.recordedSeconds.toFixed(2)),
+            swapperActive: this.highlightSwapper.active,
+            swapperIds: this.highlightSwapper.activeActorIds,
+            impactState: this.impactDirector.state,
+            impactMode: this.impactDirector.currentMode,
+            impactType: this.impactDirector.currentInfo?.type ?? null,
+            impactUsedHq: this.impactDirector.currentInfo?.usedHq ?? false,
+          });
+        }
+        this.updatePerf();
+        return;
+      }
+    }
 
     this.recordedAudio.setPaused(!active);
     if(m&&active){
@@ -1369,6 +2421,7 @@ export class MatchGame {
 
     // Isolated Instant Replay Playback Loop (live AI, physics, stats, and scoring completely suspended!)
     if (this.replayActive && this.ready && m && !this.portrait && !document.hidden) {
+      this.interceptionWave.visible = false;
       const frame = this.replayPlayer.step(dt);
       this.applyReplayFrame(frame);
       const pose = this.replayCamera.update(dt, this.buildReplayCameraInput(frame));
@@ -1388,9 +2441,10 @@ export class MatchGame {
     }
 
     if (active) {
-      let g;
-      while ((g = this.input.gesture()) !== undefined) {
-        if(online)this.online.gesture(g);else m.queueGesture(g);
+      let gm;
+      while ((gm = this.input.gestureWithMeta()) !== undefined) {
+        if (online) this.online.gesture(gm.gesture);
+        else m.queueGesture(gm.gesture, gm.meta);
       }
       if(online){
         this.input.read(this.intent);
@@ -1401,11 +2455,15 @@ export class MatchGame {
       this.accumulator += dt;
       while (this.accumulator >= STEP) {
         this.storePrevious();
+        if (this.queuedSnap && m.phase === 'ready' && m.possession === 'home' && m.phaseClock >= m.preSnapBufferSeconds) {
+          this.queuedSnap = false;
+          m.requestSpaceAction();
+        }
         this.input.read(this.intent);
         const screen = m.direction(m.possession) < 0 ? 1 : -1;
         this.intent.move.x *= screen;
         this.intent.move.z *= screen;
-        m.step({[m.slotIndex(m.controlled)]:{moveX:this.intent.move.x,moveY:this.intent.move.z,sprint:this.intent.sprint,action:'none'}});
+        m.step({[m.slotIndex(m.controlled)]:{moveX:this.intent.move.x,moveY:this.intent.move.z,sprint:this.intent.sprint,boost:this.intent.boost,action:'none'}});
         this.simSteps++;
         this.accumulator -= STEP;
       }
@@ -1415,23 +2473,28 @@ export class MatchGame {
         this.storePrevious();
         this.input.reset();
         this.charging = undefined;
+        this.queuedSnap = false;
         this.pylons.reset();
         this.passTrail.clear();
-        this.droppedFlagsFX.clear();
+        this.flagRibbons.resetAll();
+        this.turfDust.clear();
+        this.foamSplash.clear();
+        this.street.resetFoamPits?.();
+        this.foamCueSerials.fill(-1);
         this.lastDroppedCount = 0;
         for (const a of this.actors) {
           a.reset();
           a.setFlagSides(true, true);
         }
+        this.syncFlagTeamColors();
         this.lastOwner = null;
         this.rebuildRouteLines(m);
       }
 
-      // Sync Codex's 2-flag state machine -> 3D dropped flags on turf + carrier's remaining L/R flags
-      while (this.lastDroppedCount < m.droppedFlags.length) {
-        const drop = m.droppedFlags[this.lastDroppedCount++];
-        this.droppedFlagsFX.spawn(drop.x, drop.y, drop.z, drop.side === 'left' ? 0xfacc15 : 0xf97316);
+      if (this.lastFlagColorPossession !== m.possession) {
+        this.syncFlagTeamColors();
       }
+
       if (m.owner !== null) {
         this.actors[m.owner]?.setFlagSides(m.carrierFlags.leftFlag, m.carrierFlags.rightFlag);
       }
@@ -1470,6 +2533,18 @@ export class MatchGame {
       for (let i = 0; i < 10; i++) {
         const p = renderPlayers[i],
           o = i * 3;
+        // Assign BallSocket posture BEFORE ActorView.update so Carry Arm Pose Override engages cleanly!
+        let ballPose: BallSocketPose = 'NONE';
+        if (m.owner === i) {
+          if (m.catchHoldRemaining > 0 && m.catchHoldActor === i) {
+            ballPose = 'CATCH_HOLD';
+          } else if (i === m.quarterback && !m.passed && (m.phase === 'ready' || (m.phase === 'live' && p.speed < 1.35))) {
+            ballPose = 'QB_READY';
+          } else {
+            ballPose = 'CARRY_TUCK';
+          }
+        }
+        this.actors[i].setBallPose(ballPose);
         this.actors[i].setFocus(i === m.controlled, m.totalTime);
         this.poseUpdates++;
         this.actors[i].update(
@@ -1481,68 +2556,238 @@ export class MatchGame {
           undefined,
           i === m.quarterback,
         );
+        this.actors[i].sampleFlagKinematics(
+          this.flagKinematics[i],
+          p.velocity.x,
+          p.velocity.z,
+          this.actors[i].root.visible,
+        );
+        const foam = p.visual;
+        if (this.stadiumId === 'xmas' && foam && isFoamPitMotion(foam.kind) && foam.elapsed >= FOAM_PIT_TIMING[foam.kind].landing
+          && this.foamCueSerials[i] !== foam.serial) {
+          this.foamCueSerials[i] = foam.serial;
+          const { x, z } = this.actors[i].root.position;
+          const endSign: -1 | 1 = z < 0 ? -1 : 1;
+          const clampedX = Math.max(-CHRISTMAS_FOAM_CUBE_SPEC.pitHalfWidth, Math.min(CHRISTMAS_FOAM_CUBE_SPEC.pitHalfWidth, x));
+          const pitZ = endSign * CHRISTMAS_FOAM_CUBE_SPEC.pitCenterZ;
+          this.foamSplash.land(clampedX, pitZ);
+          this.street.dentFoamPit?.(endSign, clampedX, pitZ);
+        }
       }
 
+      // Advance all 20 permanent 3D waist flags in one batched zero-GC pass (160 tris, 1 Draw Call)
+      // The simulation owns the outcome. The reach pose tracks the same visible waist socket for all close standing pulls.
+      for (let i = 0; i < this.actors.length; i++) {
+        const player = m.players[i], attempt = player.attempt;
+        const targetIdx = attempt?.assistedOwner ?? (m.owner !== null && m.players[m.owner].team !== player.team ? m.owner : undefined);
+        const visualKind = player.visual?.kind;
+        const isStandingFlag = visualKind === 'flag' || visualKind === 'rusher_stop_flag' || visualKind === 'rusher_stop_flag_mirror';
+        if (!attempt || targetIdx === undefined || attempt.dive || !isStandingFlag || !player.visual) continue;
+        const carrier = this.flagKinematics[targetIdx];
+        const position = this.actors[i].root.position;
+        const side = carrier.socketL.distanceToSquared(position) < carrier.socketR.distanceToSquared(position) ? 'left' : 'right';
+        const clipContact = m.flagReachContactSeconds;
+        const weight = Math.max(0, 1 - Math.abs(player.visual.elapsed - clipContact) / (attempt.done ? .26 : .63));
+        this.actors[i].guideFlagHand(side === 'left' ? carrier.socketL : carrier.socketR, weight);
+      }
+      // Sample the rendered contact pose before handing the flag to the ribbon simulation.
+      while (this.lastDroppedCount < m.droppedFlags.length) {
+        const drop = m.droppedFlags[this.lastDroppedCount++];
+        const carrierIdx = drop.carrierIndex ?? m.owner ?? 0;
+        const defenderIdx = drop.defenderIndex ?? -1;
+        if (defenderIdx >= 0 && this.actors[defenderIdx]) {
+          this.actors[defenderIdx].grip(this.flagPullHandScratch, 'normal');
+        } else {
+          this.flagPullHandScratch.set(drop.x, drop.y, drop.z);
+        }
+        this.flagRibbons.pullNearestFlag(carrierIdx, this.flagPullHandScratch, defenderIdx, drop.side);
+      }
+      this.flagRibbons.update(dt, this.flagKinematics, m.totalTime);
+
       if (this.pylons.root.visible) this.pylons.update(m.players, dt);
-      if (this.street instanceof ShenzhenBay) this.street.updatePylons(dt, m);
+      if (this.street instanceof ShenzhenBay || this.street instanceof MontrealSnowPark) this.street.updatePylons(dt, m);
 
       if (this.ball) {
         if(online){
           this.ball.position.set(m.ball.x,m.ball.y,m.ball.z);
           if(this.online.phase===MatchPhase.LIVE_PLAY&&m.owner===null)this.ball.rotateZ(dt*15);
+          this.ballRecordMeta.mode = m.owner !== null ? 'ATTACHED' : 'FREE';
+          this.ballRecordMeta.actorId = m.owner ?? -1;
+          this.ballRecordMeta.pose = m.owner !== null ? this.actors[m.owner].currentBallPose : 'NONE';
+          this.ballRecordMeta.twoHanded = false;
         }else if (m.owner !== null) {
           const holder = m.players[m.owner];
-          this.actors[m.owner].grip(this.grip, holder.duck ? 'two' : receptionGrip(holder.visual?.kind));
-          if (m.phase === 'ready' || (m.phase === 'live' && m.owner === m.quarterback && m.snapElapsed < m.snapReceiveSeconds)) {
+          const holderActor = this.actors[m.owner];
+          const twoHanded = holder.duck || receptionGrip(holder.visual?.kind) === 'two';
+          const hasSocket = holderActor.sampleBallSocket(this.grip, this.ballQuatScratch, undefined, twoHanded);
+          if (!hasSocket) {
+            holderActor.grip(this.grip, twoHanded ? 'two' : 'normal');
+            this.ballQuatScratch.setFromAxisAngle(this.ballScratch.set(0, 1, 0), holder.yaw);
+          }
+          const snapTransport =
+            m.phase === 'ready' || (m.phase === 'live' && m.owner === m.quarterback && m.snapElapsed < m.snapReceiveSeconds);
+          if (snapTransport) {
             const centerActor = this.actors[m.offenseBase + 1];
-            const pSnap = m.phase === 'ready' ? 0 : snapProgress(m.snapElapsed * SNAP_RECEIVE_SECONDS / m.snapReceiveSeconds);
-            if(pSnap === 0){centerActor.grip(this.snapOrigin, 'two');this.snapReleased=false;}
-            else if(!this.snapReleased){centerActor.grip(this.snapOrigin,'two');this.snapReleased=true;}
-            this.ball.position.lerpVectors(this.snapOrigin, this.grip, pSnap);
-            this.ball.position.y += Math.sin(pSnap * Math.PI) * 0.12;
-            this.ball.rotation.set(0.3, m.players[m.owner].yaw, m.snapElapsed * 24);
+            const pSnap = m.phase === 'ready' ? 0 : snapProgress((m.snapElapsed * SNAP_RECEIVE_SECONDS) / m.snapReceiveSeconds);
+            if (m.phase === 'ready') {
+              centerActor.groundCenterSnap(this.snapOrigin, this.snapGroundRotation);
+              this.snapReleased = false;
+              this.ball.position.copy(this.snapOrigin);
+              this.ball.quaternion.copy(this.snapGroundRotation);
+            } else if (pSnap === 0) {
+              if (m.snapElapsed <= 1 / 20) centerActor.groundCenterSnap(this.snapOrigin, this.snapGroundRotation);
+              const lift = Math.min(1, m.snapElapsed / (SNAP_RELEASE_SECONDS * m.snapReceiveSeconds / SNAP_RECEIVE_SECONDS));
+              centerActor.grip(this.ballScratch, 'normal');
+              this.ball.position.lerpVectors(this.snapOrigin, this.ballScratch, lift);
+              this.ball.quaternion.copy(this.snapGroundRotation);
+            } else if (!this.snapReleased) {
+              centerActor.grip(this.snapOrigin, 'normal');
+              this.snapReleased = true;
+            }
+            if (pSnap > 0) {
+              this.ball.position.lerpVectors(this.snapOrigin, this.grip, pSnap);
+              this.ball.position.y += Math.sin(pSnap * Math.PI) * 0.12;
+              this.ball.quaternion.copy(this.snapGroundRotation).slerp(this.ballQuatScratch, pSnap);
+            }
+            this.ballRecordMeta.mode = 'FREE';
+            this.ballRecordMeta.actorId = -1;
+            this.ballRecordMeta.pose = 'NONE';
+            this.ballRecordMeta.twoHanded = false;
           } else {
             this.ball.position.copy(this.grip);
-            this.ball.rotation.set(0.2, m.players[m.owner].yaw, Math.PI / 8);
+            this.ball.quaternion.copy(this.ballQuatScratch);
+            // Keep rules release origin synced to exact millimeter of BallSocket for seamless TD spike/toss & flag drop!
+            m.syncReleaseOrigin(this.grip.x, this.grip.y, this.grip.z);
+            this.ballRecordMeta.mode = 'ATTACHED';
+            this.ballRecordMeta.actorId = m.owner;
+            this.ballRecordMeta.pose = holderActor.currentBallPose;
+            this.ballRecordMeta.twoHanded = twoHanded;
           }
           this.lastGrip.copy(this.grip);
-        } else {
+        } else if (m.looseBall) {
+          this.ball.position.set(m.ball.x, m.ball.y, m.ball.z);
+          this.ball.rotation.set(m.looseBall.rotation.x, m.looseBall.rotation.y, m.looseBall.rotation.z);
+          this.ballRecordMeta.mode = 'FREE';
+          this.ballRecordMeta.actorId = -1;
+          this.ballRecordMeta.pose = 'NONE';
+          this.ballRecordMeta.twoHanded = false;
+        } else if (m.flight) {
           if (this.lastOwner !== null) this.flightCorrection.copy(this.lastGrip).sub(this.ballScratch.set(m.ball.x, m.ball.y, m.ball.z));
-          const blend = m.flight ? Math.max(0, 1 - m.flight.elapsed / 0.14) : 0;
+          const blend = Math.max(0, 1 - m.flight.elapsed / 0.14);
           this.ball.position.set(m.ball.x, m.ball.y, m.ball.z).addScaledVector(this.flightCorrection, blend);
-          if (m.flight) {
-            const v=sampleGodotPass(m.flight.from,m.flight.to,m.flight.duration,m.flight.elapsed,m.flight.drag,m.flight.gravityScale).velocity;
-            this.ball.lookAt(this.ball.position.x+v.x,this.ball.position.y+v.y,this.ball.position.z+v.z);
-            this.ball.rotateZ(-m.flight.elapsed*Math.PI*2*8);
-          }
+          const v = sampleGodotPass(m.flight.from, m.flight.to, m.flight.duration, m.flight.elapsed, m.flight.drag, m.flight.gravityScale).velocity;
+          this.ball.lookAt(this.ball.position.x + v.x, this.ball.position.y + v.y, this.ball.position.z + v.z);
+          this.ball.rotateZ(-m.flight.elapsed * Math.PI * 2 * 8);
+          this.ballRecordMeta.mode = 'FREE';
+          this.ballRecordMeta.actorId = -1;
+          this.ballRecordMeta.pose = 'NONE';
+          this.ballRecordMeta.twoHanded = false;
+        } else {
+          // Ball rests visibly on the turf after incomplete pass or dead-ball finish — NEVER vanish!
+          this.ball.position.set(m.ball.x, Math.max(0.14, m.ball.y), m.ball.z);
+          this.ballRecordMeta.mode = 'FREE';
+          this.ballRecordMeta.actorId = -1;
+          this.ballRecordMeta.pose = 'NONE';
+          this.ballRecordMeta.twoHanded = false;
         }
         this.lastOwner = m.owner;
-        this.ball.visible = m.phase !== 'dead' && m.phase !== 'over';
+        // Hard invariant: NEVER hide football on flag-pull, interception, touchdown, or celebration!
+        this.ball.visible = true;
       }
 
-      const inFlight = m.phase === 'flight';
+      const inFlight = m.phase === 'flight' && !m.looseBall;
       if (this.ball) this.passTrail.update(inFlight, this.ball.position, dt, m.totalTime);
       if (inFlight && m.flight) {
-        this.landingRing.visible = true;
-        this.landingRing.position.set(m.flight.to.x, 0.078, m.flight.to.z);
-        const s = 0.88 + 0.16 * Math.sin(m.totalTime * 12);
-        this.landingRing.scale.set(s, s, 1);
+        this.ballShadow.visible = true;
+        this.ballShadow.position.set(m.ball.x, 0.072, m.ball.z);
+        const shadowScale = Math.max(0.55, 1.15 - m.ball.y * 0.14);
+        this.ballShadow.scale.set(shadowScale, shadowScale, 1);
+      } else if (m.looseBall) {
         this.ballShadow.visible = true;
         this.ballShadow.position.set(m.ball.x, 0.072, m.ball.z);
         const shadowScale = Math.max(0.55, 1.15 - m.ball.y * 0.14);
         this.ballShadow.scale.set(shadowScale, shadowScale, 1);
       } else {
-        this.landingRing.visible = false;
         this.ballShadow.visible = false;
       }
 
       this.tdVfx.update(dt, m.totalTime);
       this.endzoneFX.update(dt, m.totalTime);
       this.foamSplash.update(dt);
-      this.droppedFlagsFX.update(dt);
+      this.turfDust.update(dt);
 
-      // Replay mechanism disabled
-      for (const r of this.routes) r.mesh.visible = !online && m.possession === 'home' && m.phase === 'ready';
+      // Zero-GC 30Hz ring-buffer capture (last 3.5s, including ATTACHED/FREE ball + flag states & 4-node pull curve)
+      if (this.actors.length === 10) {
+        this.highlightRecorder.recordStep(
+          dt,
+          this.actors,
+          this.ball,
+          this.appearanceIndices,
+          m.totalTime,
+          this.ballRecordMeta,
+          this.flagRibbons,
+        );
+        // Capture pre-release 1.0s snapshot right as QB releases a home pass (for Open-Receiver Tactical Replay!)
+        if (!online && m.phase === 'flight' && m.flight && !m.flight.throwAway && m.possession === 'home' && this.lastPassCaptureSerial !== m.playSerial) {
+          this.lastPassCaptureSerial = m.playSerial;
+          this.openReplay.capturePassRelease(
+            m.offenseBase,
+            m.defenseBase,
+            m.quarterback,
+            m.direction() as 1 | -1,
+            m.playSerial,
+          );
+          this.beginnerCoach.setHasReplayAvailable(this.openReplay.hasLastSnapshot);
+        }
+        // Drive contextual Beginner Coach triggers strictly in natural first-encounter order!
+        if (!coachSuppressed) {
+          this.stepContextualBeginnerCoach(m);
+        }
+        if (this.highlightSwapper.active) {
+          this.highlightSwapper.syncWithLiveFieldActors();
+        }
+      }
+
+      // Module 4.4: PRE_SNAP holographic routes (0.38 opacity) -> progressive 0.45s forward wipe on Snap!
+      if (this.prevSimPhase === 'ready' && m.phase === 'live') {
+        this.routeWipeElapsed = 0;
+      } else if (m.phase === 'ready') {
+        this.routeWipeElapsed = -1;
+      }
+      this.prevSimPhase = m.phase;
+      if (this.routeWipeElapsed >= 0 && this.routeWipeElapsed < 0.45) {
+        this.routeWipeElapsed = Math.min(0.45, this.routeWipeElapsed + dt);
+      }
+      const showPreSnapRoutes = !this.trailerPurify && !online && m.possession === 'home' && m.phase === 'ready';
+      const wipingRoutes = !this.trailerPurify && !online && m.possession === 'home' && m.phase === 'live' && this.routeWipeElapsed >= 0 && this.routeWipeElapsed < 0.45;
+      const wipeU = wipingRoutes ? Math.min(1, this.routeWipeElapsed / 0.45) : 0;
+      for (const r of this.routes) {
+        const visible = r.hasRoute && (showPreSnapRoutes || wipingRoutes);
+        r.mesh.visible = visible;
+        if (visible) {
+          const mat = r.mesh.material as MeshBasicMaterial;
+          if (wipingRoutes) {
+            // Wipe progressively along running direction (discard trailing quads first) + smooth fade
+            const segQuads = ROUTE_SAMPLES - 1;
+            const dropQuads = Math.min(segQuads, Math.floor(wipeU * segQuads));
+            const startIdx = dropQuads * 6;
+            r.mesh.geometry.setDrawRange(startIdx, Math.max(0, r.totalIndices - startIdx));
+            mat.opacity = 0.38 * (1 - wipeU);
+          } else {
+            r.mesh.geometry.setDrawRange(0, r.totalIndices);
+            mat.opacity = 0.38;
+          }
+        }
+      }
+      if (this.trailerPurify) {
+        this.interceptionQte.hide(true);
+        for (const a of this.actors) a.setRingVisible(false);
+      }
+      if (this.trailerHidePlayers) {
+        for (const a of this.actors) a.root.visible = false;
+        this.flagRibbons.mesh.visible = false;
+        if (this.ball) this.ball.visible = false;
+      }
       this.street.update(m.totalTime);
       if (this.capturePending) {
         this.warmup += dt;
@@ -1557,17 +2802,67 @@ export class MatchGame {
     } else this.accumulator = 0;
 
     if (m) {
-      // Always keep attacking team driving bottom -> top of screen:
-      // - Player on Offense: attacks upward from bottom of screen
-      // - Player on Defense: smoothly orbits 180° so defenders face downward toward bottom of screen!
+      // Preserve broadcast north-south orientation (NEVER 180° reverse defenders to bottom of screen).
+      // Smoothly pan camera downward toward LOS & offensive backfield over 0.30s when controlling rusher (LB).
       const desiredAzimuth = m.direction(this.online.team??m.possession) < 0 ? 0 : Math.PI;
+      const offDir = m.direction(m.possession);
       const p = m.players[m.controlled];
-      const focus = m.phase === 'ready' ? m.los : m.phase === 'flight' ? (m.ball.z + p.position.z) * 0.5 : p.position.z;
+      const qb = m.players[m.quarterback];
+      const defending = !online && m.localDefense && !this.embedded && !this.trailerCameraOverride;
+      const controllingRusher = !defending && !online && m.possession !== 'home' && m.controlled === m.defenseBase && (m.phase === 'ready' || m.phase === 'live');
+      const blendRate = dt / 0.30;
+      this.rusherCamBlend = controllingRusher
+        ? Math.min(1, this.rusherCamBlend + blendRate)
+        : Math.max(0, this.rusherCamBlend - blendRate);
+      const rk = this.rusherCamBlend * this.rusherCamBlend * (3 - 2 * this.rusherCamBlend);
+
+      const tdCelebrating = !online && m.phase === 'dead' && m.tdCelebrationActive && m.tdCelebrationActor >= 0;
+      const tdScorer = tdCelebrating ? m.players[m.tdCelebrationActor] : undefined;
+      const standardFocus = tdScorer
+        ? tdScorer.position.z
+        : m.phase === 'ready'
+          ? m.los + (m.possession !== 'home' ? 1.5 * offDir : 0)
+          : m.phase === 'flight'
+            ? (m.ball.z + p.position.z) * 0.5
+            : defending ? m.ball.z : p.position.z;
+      const rusherFocus = p.position.z * 0.35 + qb.position.z * 0.65 - 1.8 * offDir;
+      const focus = standardFocus + (rusherFocus - standardFocus) * rk;
+
       const compact = viewportHeight() <= 520;
-      const bay = this.streetKind === 'shenzhen' ? SHENZHEN_CAMERA[compact ? 'compact' : 'desktop'] : undefined;
-      const dist = bay?.distance ?? (compact ? 20 : 24);
-      const height = bay?.height ?? (compact ? 18 : 21);
-      const lookAhead = bay?.lookAhead ?? (compact ? 8 : 10);
+      const bay = this.streetKind === 'shenzhen'
+        ? SHENZHEN_CAMERA[compact ? 'compact' : 'desktop']
+        : this.streetKind === 'montreal'
+          ? MONTREAL_CAMERA[compact ? 'compact' : 'desktop']
+          : undefined;
+      const baseDist = bay?.distance ?? (compact ? 20 : 24);
+      const baseHeight = bay?.height ?? (compact ? 18 : 21);
+      const tacticalFov = bay?.fov ?? (compact ? 38 : 44);
+      const baseLookAhead = bay?.lookAhead ?? (compact ? 8 : 10);
+      this.cameraZoom += (this.cameraZoomTarget - this.cameraZoom) * (1 - Math.exp(-dt * 8.5));
+      const framing = broadcastCamera(this.cameraZoom, {
+        distance: tdScorer ? baseDist * .85 : baseDist, height: tdScorer ? baseHeight * .86 : baseHeight,
+        lookAhead: tdScorer ? baseLookAhead * .35 : baseLookAhead * (1 - .38 * rk), fov: tacticalFov,
+      });
+      const { distance: dist, height, lookAhead } = framing;
+      const lowWeight = 1 - framing.eased;
+      const subject = tdScorer ?? p;
+      const trackBall = m.phase === 'flight' && m.ball.y > .4;
+      const focusX = (defending ? m.ball.x
+        : subject.position.x * (trackBall ? .65 : 1) + (trackBall ? m.ball.x * .35 : 0)) * lowWeight;
+      const lookHeight = framing.lookHeight + (trackBall ? Math.min(2.3, Math.max(0, m.ball.y - 1) * .38) * lowWeight : 0);
+      const aspect = this.camera.aspect;
+      // Module 4.3: Subtle +2.0° FOV breath on Double Cut or High-Speed Dive, rebounding smoothly over 0.18s
+      if (this.fovBreathTimer > 0) this.fovBreathTimer = Math.max(0, this.fovBreathTimer - dt);
+      const breathU = this.fovBreathTimer > 0 ? 1 - this.fovBreathTimer / 0.18 : 0;
+      const fovBreath = this.fovBreathTimer > 0 ? 2.0 * Math.sin(breathU * Math.PI) : 0;
+      const liveFov = framing.fov + fovBreath + (trackBall ? Math.min(10, m.ball.y * 1.6) * lowWeight : 0);
+      const fov = this.embedded && aspect < 1
+        ? Math.min(105, 2 * Math.atan(Math.tan(liveFov * Math.PI / 360) / aspect) * 180 / Math.PI) : liveFov;
+      if (!this.trailerCameraOverride && Math.abs(fov - this.camera.fov) > .05) {
+        this.camera.fov = fov;
+        if (this.camera.view?.enabled) this.camera.view.offsetY = this.camera.view.fullHeight * .10 * framing.eased;
+        this.camera.updateProjectionMatrix();
+      }
 
       if (!this.cameraInitialized) {
         this.cameraInitialized = true;
@@ -1575,8 +2870,9 @@ export class MatchGame {
         this.cameraOrbitT = 1;
         this.lastPossession = m.possession;
         this.cameraFocus = focus;
-        this.currentLook.set(0, 0.5, focus - Math.cos(desiredAzimuth) * lookAhead);
-        this.camera.position.set(Math.sin(desiredAzimuth) * dist, height, focus + Math.cos(desiredAzimuth) * dist);
+        this.cameraFocusX = focusX;
+        this.currentLook.set(focusX, lookHeight, focus - Math.cos(desiredAzimuth) * lookAhead);
+        this.camera.position.set(focusX + Math.sin(desiredAzimuth) * dist, height, focus + Math.cos(desiredAzimuth) * dist);
         this.camera.lookAt(this.currentLook);
       } else {
         // Trigger smooth 180° orbital sweep when field direction flips (1H <-> 2H)
@@ -1585,7 +2881,7 @@ export class MatchGame {
           this.cameraOrbitTo = desiredAzimuth;
           this.cameraOrbitT = 0;
         }
-        // Trigger smooth broadcast rotation glide when possession flips (Offense <-> Defense)
+        // Trigger smooth broadcast transition when possession flips (Offense <-> Defense)
         if (m.possession !== this.lastPossession) {
           this.lastPossession = m.possession;
           this.possessionGlide = 1;
@@ -1608,32 +2904,71 @@ export class MatchGame {
         const glideArc = Math.sin(this.possessionGlide * Math.PI);
         const orbitArc = Math.sin(this.cameraOrbitT * Math.PI);
         // Smoothly damp gentle tactical zoom (0.86..1.34, never revealing outer ground borders)
-        this.cameraZoom += (this.cameraZoomTarget - this.cameraZoom) * (1 - Math.exp(-dt * 8.5));
-        const zFactor = this.cameraZoom;
-        const zoomDist = dist * zFactor;
-        const effAzimuth = this.cameraAzimuth + glideArc * (m.possession === 'away' ? 0.38 : -0.38);
-        const camY = height * (1 + (zFactor - 1) * 0.65) + Math.max(orbitArc * 3.8, glideArc * 2.4);
 
-        const focusRate = this.possessionGlide > 0 || this.cameraOrbitT < 1 ? 2.1 : 3.2;
+        const zFactor = (1 - 0.04 * rk * framing.eased) * (this.trailerPortraitTighten ? 0.84 : 1);
+        const zoomDist = dist * zFactor;
+        const effAzimuth = this.cameraAzimuth;
+        const camY = height * (1 + (zFactor - 1) * 0.65) + Math.max(orbitArc * 3.8, glideArc * 1.4) * framing.eased;
+
+        const focusRate = rk > 0.01 && rk < 0.99 ? 11.5 : this.possessionGlide > 0 || this.cameraOrbitT < 1 ? 2.4 : 4.2;
         this.cameraFocus += (focus - this.cameraFocus) * (1 - Math.exp(-dt * focusRate));
-        this.target.set(
-          Math.sin(effAzimuth) * zoomDist,
-          camY,
-          this.cameraFocus + Math.cos(effAzimuth) * zoomDist,
-        );
-        this.look.set(
-          Math.sin(effAzimuth) * -2.2,
-          0.5,
-          this.cameraFocus - Math.cos(effAzimuth) * lookAhead,
-        );
-        const camLerp = 1 - Math.exp(-dt * (this.possessionGlide > 0 || this.cameraOrbitT < 1 ? 3.2 : 4.6));
-        this.camera.position.lerp(this.target, camLerp);
-        this.currentLook.lerp(this.look, 1 - Math.exp(-dt * 4.8));
+        this.cameraFocusX += (focusX - this.cameraFocusX) * (1 - Math.exp(-dt * focusRate));
+        const xmasFoamCam = !online && !this.trailerCameraOverride && m.phase === 'dead' && m.tdCelebrationActive && this.stadiumId === 'xmas' && Boolean(m.tdFoamDivers?.length);
+        if (xmasFoamCam && m.tdFoamDivers?.length) {
+          // 45° side-front slightly low heroic angle framing the foam pit wall & all 3 vaulting divers!
+          const endSign = m.tdFoamDivers[0].endSign;
+          const pitFrontZ = endSign * CHRISTMAS_FOAM_CUBE_SPEC.pitFrontEdgeZ;
+          const pitCenterZ = endSign * CHRISTMAS_FOAM_CUBE_SPEC.pitCenterZ;
+          this.target.set(6.4, 2.55, pitFrontZ - endSign * 6.5);
+          this.look.set(0, 1.38, pitCenterZ - endSign * 0.65);
+          if (Math.abs(42 - this.camera.fov) > 0.08) {
+            this.camera.fov += (42 - this.camera.fov) * (1 - Math.exp(-dt * 5.0));
+            this.camera.updateProjectionMatrix();
+          }
+          const foamLerp = 1 - Math.exp(-dt * 4.8);
+          this.camera.position.lerp(this.target, foamLerp);
+        } else {
+          this.target.set(
+            this.cameraFocusX + Math.sin(effAzimuth) * zoomDist,
+            camY,
+            this.cameraFocus + Math.cos(effAzimuth) * zoomDist,
+          );
+          this.look.set(
+            this.cameraFocusX + Math.sin(effAzimuth) * -2.2,
+            lookHeight,
+            this.cameraFocus - Math.cos(effAzimuth) * lookAhead,
+          );
+          const camLerp = 1 - Math.exp(-dt * (rk > 0.01 && rk < 0.99 ? 12.0 : this.possessionGlide > 0 || this.cameraOrbitT < 1 ? 3.4 : 5.4));
+          this.camera.position.lerp(this.target, camLerp);
+        }
+        this.currentLook.lerp(this.look, 1 - Math.exp(-dt * (rk > 0.01 && rk < 0.99 ? 12.0 : 5.4)));
+        if (this.trailerCameraOverride) {
+          const ov = this.trailerCameraOverride;
+          this.camera.position.set(ov.pos[0], ov.pos[1], ov.pos[2]);
+          this.currentLook.set(ov.look[0], ov.look[1], ov.look[2]);
+          if (ov.fov && Math.abs(this.camera.fov - ov.fov) > 0.05) {
+            this.camera.fov = ov.fov;
+            this.camera.updateProjectionMatrix();
+          }
+        }
         this.camera.lookAt(this.currentLook);
       }
+      const cameraSeconds = Math.min(.05, rawDt);
+      if (!online && !this.embedded && !this.trailerCameraOverride) {
+        this.defenseBroadcast.update(m, this.camera, this.currentLook, this.cameraAzimuth, framing, cameraSeconds);
+        this.camera.lookAt(this.currentLook);
+      } else this.defenseBroadcast.reset();
+      this.updateInterceptionWave(m, cameraSeconds, defending && !this.trailerPurify && this.actors.length === 10);
       // Sync field yardage numbers, endzone text & center logo 180° upright with camera azimuth!
       this.street.setFlipped(Math.cos(this.cameraAzimuth) < 0);
-      if (this.ready && this.actors.length === 10) this.drawMarkers();
+      if (this.trailerPurify) {
+        this.interceptionQte.hide(true);
+        this.ctx.clearRect(0, 0, viewportWidth(), viewportHeight());
+      } else if (this.ready && this.actors.length === 10) {
+        if (!online && !this.embedded && !this.hud.paused && !this.portrait && !document.hidden) this.showInterception(m);
+        else this.interceptionQte.hide(true);
+        this.drawMarkers();
+      }
       this.uiTime += dt;
       if (this.uiTime > 0.12) {
         this.uiTime = 0;
@@ -1646,6 +2981,19 @@ export class MatchGame {
           geometries: this.renderer.info.memory.geometries,
           textures: this.renderer.info.memory.textures,
         });
+        if (!import.meta.env.PROD) {
+          this.hud.canvas.dataset.round2 = JSON.stringify({
+            assetStats: characterAssetManager.getStats(),
+            recorderFrames: this.highlightRecorder.frameCount,
+            recordedSeconds: Number(this.highlightRecorder.recordedSeconds.toFixed(2)),
+            swapperActive: this.highlightSwapper.active,
+            swapperIds: this.highlightSwapper.activeActorIds,
+            impactState: this.impactDirector.state,
+            impactMode: this.impactDirector.currentMode,
+            impactType: this.impactDirector.currentInfo?.type ?? null,
+            impactUsedHq: this.impactDirector.currentInfo?.usedHq ?? false,
+          });
+        }
       }
     }
     this.renderer.info.reset();
@@ -1670,6 +3018,43 @@ export class MatchGame {
       info.modelSha256 = this.asset?.database.index.sourceSha256;
       const result = this.capture.sample(rawDt * 1000, performance.now() - cpuStart, info);
       if (result) this.hud.showCapture(result);
+    }
+  }
+
+  private handlePassMistakeForCoach(): void {
+    const m = this.match;
+    if (!m || m.possession !== 'home') return;
+    if (this.embedded || this.online.team || m.autoPlay) return;
+    if (this.lastMistakeHandledSerial === m.playSerial) return;
+    this.lastMistakeHandledSerial = m.playSerial;
+    this.beginnerCoach.setHasReplayAvailable(this.openReplay.hasLastSnapshot);
+    this.beginnerCoach.triggerTopicOnce('first_pass_mistake', true);
+    if (this.openReplay.hasLastSnapshot && this.beginnerCoach.consumeAutoOpenReplay()) {
+      this.pendingAutoOpenReplay = true;
+    }
+  }
+
+  private stepContextualBeginnerCoach(m: MatchSimulation): void {
+    if (m.possession === 'home') {
+      if (m.phase === 'ready') {
+        this.beginnerCoach.triggerTopicOnce('offense_presnap');
+      } else if (m.phase === 'live') {
+        if (m.owner === m.quarterback && !m.passed && m.snapElapsed >= m.snapReceiveSeconds) {
+          this.beginnerCoach.triggerTopicOnce('offense_passing');
+        } else if (m.passed && m.owner !== null) {
+          this.beginnerCoach.triggerTopicOnce('offense_yac');
+        }
+      } else if (
+        m.phase === 'dead' &&
+        (m.lastResult === '破坏传球' || m.lastResult === '传球未完成') &&
+        this.lastPassCaptureSerial === m.playSerial
+      ) {
+        this.handlePassMistakeForCoach();
+      }
+    } else if (m.possession === 'away') {
+      if (m.phase === 'ready' || m.phase === 'live') {
+        this.beginnerCoach.triggerTopicOnce('defense_start');
+      }
     }
   }
 
@@ -1805,9 +3190,10 @@ export class MatchGame {
   /** Public stadium switcher (hot-swaps 3-layer Gamified PBR city stadiums + disposes old GPU resources cleanly!). */
   applyStadium(id: StadiumId): void {
     this.stadiumId = id;
+    this.match?.setVenueHasFoamPit(id === 'xmas');
     saveSelectedStadium(id);
     const meta = getStadiumMeta(id);
-    const desiredKind = id === 'shenzhen' || isCityStadium(id) ? id : 'classic';
+    const desiredKind = id === 'shenzhen' || id === 'montreal' || isCityStadium(id) ? id : 'classic';
     const effectiveOutline: OutlineMode = this.outlineMode;
 
     if (desiredKind !== this.streetKind) {
@@ -1818,21 +3204,25 @@ export class MatchGame {
       }
       if (id === 'shenzhen') {
         this.street = new ShenzhenBay(this.scene, this.renderer, this.hud.canvas.parentElement!, mobileDevice(),
-          new URLSearchParams(location.search).get('skyDebug') === '1');
+          !import.meta.env.PROD && new URLSearchParams(location.search).get('skyDebug') === '1');
+      } else if (id === 'montreal') {
+        this.street = new MontrealSnowPark(this.scene, this.renderer, this.hud.canvas.parentElement!, mobileDevice());
       } else {
         this.street = isCityStadium(id) ? buildCityStadium(id, effectiveOutline, this.perfPolicy) : buildStreet();
         this.street.root.scale.set(FIELD.halfWidth / 10, 1, FIELD.halfLength / 16.5);
       }
       this.streetKind = desiredKind;
       this.cameraInitialized = false;
+      this.defenseBroadcast.reset();
+      this.interceptionWaveId = undefined;
       this.updateCameraFov();
       this.street.applyPerformancePolicy(this.perfPolicy);
       this.scene.add(this.street.root);
     }
 
-    const isShenzhen = this.street instanceof ShenzhenBay;
-    this.pylons.root.visible = this.endzoneFX.root.visible = this.foamSplash.root.visible = !isShenzhen;
-    if (!isShenzhen) this.ibl ??= createLightweightIBL(this.renderer);
+    const isDomeVenue = this.street instanceof ShenzhenBay || this.street instanceof MontrealSnowPark;
+    this.pylons.root.visible = this.endzoneFX.root.visible = !isDomeVenue;
+    if (!isDomeVenue) this.ibl ??= createLightweightIBL(this.renderer);
     if (this.street instanceof ShenzhenBay) {
       if (!this.shenzhenSuspended) this.street.resume();
       this.hemiLight.color.set('#7DC6F8');
@@ -1844,6 +3234,17 @@ export class MatchGame {
       this.sunLight.position.set(-14, 42, 12);
       this.baseExposure = 1;
       this.renderer.toneMappingExposure = this.brightness;
+    } else if (this.street instanceof MontrealSnowPark) {
+      if (!this.shenzhenSuspended) this.street.resume();
+      this.hemiLight.color.set('#d4e6f8');
+      this.hemiLight.groundColor.set('#8ea4b8');
+      this.hemiLight.intensity = 0.92;
+      this.ambientLight.intensity = 0;
+      this.sunLight.color.set('#f2f7ff');
+      this.sunLight.intensity = 1.85;
+      this.sunLight.position.set(-16, 38, 14);
+      this.baseExposure = MONTREAL_SKY_CONFIG.exposure;
+      this.renderer.toneMappingExposure = this.baseExposure * this.brightness;
     } else if (isCityStadium(id)) {
       const lp = CITY_LIGHTING[id];
       this.scene.background = new Color(lp.skyHex);
@@ -1950,17 +3351,30 @@ export class MatchGame {
     this.sfx.dispose();
     this.recordedAudio.dispose();
     this.disposeFullscreen?.();
-    this.droppedFlagsFX.dispose();
+    this.flagRibbons.dispose();
+    this.turfDust.dispose();
+    this.interceptionQte.dispose();
+    if (!this.interceptionWave.parent) {
+      this.interceptionWave.geometry.dispose();
+      this.interceptionWave.material.dispose();
+    }
     this.input.dispose();
     this.worldMap.dispose();
     this.onboarding.dispose();
     this.miniGames.dispose();
+    this.impactDirector.dispose();
+    this.openReplay.dispose();
+    this.beginnerCoach.dispose();
+    this.animeOverlay.dispose();
+    this.highlightSwapper.dispose();
+    this.highlightRecorder.reset();
     this.locker.dispose();
     this.hud.dispose();
     for (const a of this.actors) a.dispose();
+    this.actors = [];
     if (this.asset) {
-      disposeTree(this.asset.model);
-      if (this.asset.femaleModel) disposeTree(this.asset.femaleModel);
+      characterAssetManager.disposeAll();
+      this.asset = undefined;
     }
     this.street.dispose?.();
     this.ibl?.dispose();

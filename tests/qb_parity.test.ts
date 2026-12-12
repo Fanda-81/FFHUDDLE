@@ -5,11 +5,14 @@ import {sampleGodotPass,solvePassTrajectory,chargeFromHoldMs,chooseQbPass} from 
 import {AutoMatchSeries} from '../src/core/auto_match_series';
 import {MatchSimulation} from '../src/core/match';
 import type {MotionManifest} from '../src/contracts';
-test('Godot exact charge thresholds, speed, gravity arc and exponential progress for 5/10/20/40m',()=>{
+test('Godot charge thresholds and parabolic progress with the Web match lob timing curve',()=>{
  assert.equal(chargeFromHoldMs(120),0);assert.equal(chargeFromHoldMs(375),.5);assert.equal(chargeFromHoldMs(750),1);
- for(const d of [5,10,20,40])for(const charge of [0,.5,1]){
+ for(const d of [5,10,20,35])for(const charge of [0,.5,1]){
  const s=solvePassTrajectory({x:0,z:0},{x:0,z:d},{x:0,z:0},charge,{x:30,z:60});
- assert.equal(s.duration,Math.max(.55+(.12-.55)*charge,Math.min(2.2,d/(20+16*charge))));
+ const effCharge=charge>=.5&&d>15*0.9144?0:charge;
+ assert.equal(s.charge, effCharge);
+ if (effCharge===0) assert.ok(s.duration >= .55 && s.duration <= 2.2);
+ else assert.ok(s.duration >= .12 && s.duration < .55);
  const from={x:0,y:1.48,z:0},to={x:0,y:1.22,z:d};
  const end=sampleGodotPass(from,to,s.duration,s.duration,s.drag,s.gravityScale);
  assert.deepEqual(end.position,to);

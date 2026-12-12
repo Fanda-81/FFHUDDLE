@@ -20,6 +20,17 @@ export const PASS_CHARGE = {
   leadScale: 1.0,
 } as const;
 
+/** Standard yard-to-meter conversion constant matching FIELD.yard (0.9144m). */
+export const YARDS_TO_WORLD = 0.9144;
+
+/** Hard physical QB pass range limits (in yards). */
+export const PASS_RANGE_LIMITS = {
+  /** Flat bullet passes beyond 15 yards are automatically converted to a standard Lob. */
+  bulletMaxYards: 15,
+  /** Maximum horizontal flight distance for any pass (including Lob); longer targets underthrow to 40 yards. */
+  lobMaxYards: 40,
+} as const;
+
 export interface PassTrajectorySolution {
   target: Vec2;
   duration: number;
@@ -28,6 +39,12 @@ export interface PassTrajectorySolution {
   charge: number;
   drag:number;
   gravityScale:number;
+  /** True when a Bullet pass (>15 yards) was forcibly converted into a Lob. */
+  forcedLob: boolean;
+  /** True when the predicted target exceeded 40 yards and was clipped along the throw vector (underthrow). */
+  underthrown: boolean;
+  /** Horizontal throw distance in yards after range clamping. */
+  throwDistYards: number;
 }
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -40,14 +57,16 @@ export function chargeFromHoldMs(holdMs: number): number {
 
 export function passFlightTime(distance: number, charge: number): number {
   const c = clamp01(charge);
-  const speed = lerp(PASS_CHARGE.lobSpeed, PASS_CHARGE.bulletSpeed, c);
-  const minT = lerp(PASS_CHARGE.minFlightLob, PASS_CHARGE.minFlightBullet, c);
-  return Math.max(minT, Math.min(PASS_CHARGE.maxFlight, distance / Math.max(1, speed)));
+  const yards = distance / YARDS_TO_WORLD;
+  const lob = yards <= 15 ? 0.55 + yards / 30 : 1.05 + (yards - 15) * .04 + Math.max(0, yards - 25) ** 2 / 4500;
+  const bullet = Math.max(PASS_CHARGE.minFlightBullet, distance / PASS_CHARGE.bulletSpeed);
+  return Math.min(PASS_CHARGE.maxFlight, c >= .5 ? lerp(bullet * 1.2, bullet, (c - .5) * 2) : lerp(lob, lob * .83, c * 2));
 }
 
 /**
- * Iterative lead-target solver matching FF PassCharge.solve():
- * Converges landing point to receiverPos + receiverVelocity * flightTime(distance, charge).
+ * Iterative lead-target solver matching FF PassCharge.solve() with hard QB range physics:
+ * - Bullet passes (charge >= 0.5) exceeding 15 yards automatically convert to standard Lob (charge = 0).
+ * - Any pass exceeding 40 yards clips its actual landing point along the throw vector at exactly 40 yards (underthrow).
  */
 export function solvePassTrajectory(
   start: Vec2,
@@ -55,29 +74,56 @@ export function solvePassTrajectory(
   receiverVel: Vec2,
   charge: number,
   bounds: { x: number; z: number },
+  yardMeters: number = YARDS_TO_WORLD,
 ): PassTrajectorySolution {
-  const c = clamp01(charge);
   const vx = receiverVel.x * PASS_CHARGE.leadScale;
   const vz = receiverVel.z * PASS_CHARGE.leadScale;
-  let dist = Math.hypot(receiverPos.x - start.x, receiverPos.z - start.z);
-  let duration = passFlightTime(dist, c);
-  let tx = receiverPos.x + vx * duration;
-  let tz = receiverPos.z + vz * duration;
+  const solveForCharge = (c: number) => {
+    let dist = Math.hypot(receiverPos.x - start.x, receiverPos.z - start.z);
+    let duration = passFlightTime(dist, c);
+    let tx = receiverPos.x + vx * duration;
+    let tz = receiverPos.z + vz * duration;
+    for (let i = 0; i < PASS_CHARGE.leadIterations; i++) {
+      dist = Math.hypot(tx - start.x, tz - start.z);
+      duration = passFlightTime(dist, c);
+      tx = receiverPos.x + vx * duration;
+      tz = receiverPos.z + vz * duration;
+    }
+    tx = Math.max(-bounds.x, Math.min(bounds.x, tx));
+    tz = Math.max(-bounds.z, Math.min(bounds.z, tz));
+    return { tx, tz, dist: Math.hypot(tx - start.x, tz - start.z) };
+  };
 
-  for (let i = 0; i < PASS_CHARGE.leadIterations; i++) {
-    dist = Math.hypot(tx - start.x, tz - start.z);
-    duration = passFlightTime(dist, c);
-    tx = receiverPos.x + vx * duration;
-    tz = receiverPos.z + vz * duration;
+  let effectiveCharge = clamp01(charge);
+  let forcedLob = false;
+  let solved = solveForCharge(effectiveCharge);
+
+  // Rule 1: Bullet pass (> 15 yards) forcibly converts into a standard Lob!
+  const bulletLimitMeters = PASS_RANGE_LIMITS.bulletMaxYards * yardMeters;
+  if (effectiveCharge >= 0.5 && solved.dist > bulletLimitMeters + 1e-6) {
+    forcedLob = true;
+    effectiveCharge = 0;
+    solved = solveForCharge(effectiveCharge);
   }
 
-  tx = Math.max(-bounds.x, Math.min(bounds.x, tx));
-  tz = Math.max(-bounds.z, Math.min(bounds.z, tz));
-  const finalDist = Math.hypot(tx - start.x, tz - start.z);
-  duration = passFlightTime(finalDist, c);
+  // Rule 2: Hard 40-yard max horizontal flight distance (clip landing spot along throw vector -> underthrow)
+  let { tx, tz } = solved;
+  let finalDist = solved.dist;
+  let underthrown = false;
+  const maxLobMeters = PASS_RANGE_LIMITS.lobMaxYards * yardMeters;
+  if (finalDist > maxLobMeters + 1e-6) {
+    underthrown = true;
+    const scale = maxLobMeters / finalDist;
+    tx = start.x + (tx - start.x) * scale;
+    tz = start.z + (tz - start.z) * scale;
+    tx = Math.max(-bounds.x, Math.min(bounds.x, tx));
+    tz = Math.max(-bounds.z, Math.min(bounds.z, tz));
+    finalDist = Math.hypot(tx - start.x, tz - start.z);
+  }
 
-  const high = c < 0.5;
-  const arcScale = lerp(PASS_CHARGE.lobArc, PASS_CHARGE.bulletArc, c);
+  const duration = passFlightTime(finalDist, effectiveCharge);
+  const high = effectiveCharge < 0.5;
+  const arcScale = Math.min(lerp(PASS_CHARGE.lobArc, PASS_CHARGE.bulletArc, effectiveCharge), 64 / (9.8 * duration * duration));
   const arcHeight = 9.8 * arcScale * duration * duration / 8;
 
   return {
@@ -85,9 +131,12 @@ export function solvePassTrajectory(
     duration,
     high,
     arcHeight,
-    charge: c,
-    drag:lerp(.22,4.5,c),
-    gravityScale:arcScale,
+    charge: effectiveCharge,
+    drag: lerp(.22, 4.5, effectiveCharge),
+    gravityScale: arcScale,
+    forcedLob,
+    underthrown,
+    throwDistYards: finalDist / Math.max(0.1, yardMeters),
   };
 }
 

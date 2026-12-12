@@ -1,0 +1,18 @@
+{
+  "generatedAt": "2026-12-11T12:19:23.638Z",
+  "source": {
+    "file": "assets-src/hdri/snowy_park_01_4k.exr",
+    "width": 4096,
+    "height": 2048,
+    "bytes": 16418481
+  },
+  "output": {
+    "file": "public/hdri/montreal-snowy-park.hdr",
+    "format": "Radiance 32-bit RLE RGBE (.hdr)",
+    "width": 2048,
+    "height": 1024,
+    "bytes": 4071577,
+    "quantizeBits": 1,
+    "sha256": "addd7d8efe84387e24af8d68df40854edeb743e5ca25bb7d1ae55f06c96c8826"
+  }
+}

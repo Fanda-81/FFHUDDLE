@@ -188,7 +188,7 @@ export interface OutfitPreset {
   /** 'original_flames' and 'original_lug' preserve the two model original uniform artworks; 'team_kit_a/b' reserve two new team uniform texture kits! */
   kind: 'original_flames' | 'original_lug' | 'team_kit_a' | 'team_kit_b' | 'nova' | 'ref_green' | 'ref_wolves' | 'community' | 'custom';
 
-  textureId?:'shanghai_need'|'xuzhou_lightning'|'mania_yellow';
+  textureId?:'shanghai_need'|'xuzhou_lightning'|'mania_yellow'|'lions_blue';
   jerseyBg: string;
   jerseyStripe: string;
   numFill: string;
@@ -241,9 +241,10 @@ export const OUTFIT_PRESETS: readonly OutfitPreset[] = [
   },
   {id:'green_zebra',name:'绿黑斑纹',kind:'ref_green',jerseyBg:'#080b08',jerseyStripe:'#a2ff00',numFill:'#080b08',numStroke:'#a2ff00',pants:'#080b08',sleeves:'#9be900',socks:'#101510',accent:'#a2ff00'},
   {id:'vienna_wolves',name:'VIENNA WOLVES',kind:'ref_wolves',jerseyBg:'#131013',jerseyStripe:'#e72b24',numFill:'#ffffff',numStroke:'#111111',pants:'#151013',sleeves:'#161216',socks:'#131013',accent:'#e82626'},
-  {id:'shanghai_need',name:'上海NEED！',kind:'community',textureId:'shanghai_need',jerseyBg:'#017000',jerseyStripe:'#ed80b8',numFill:'#ffffff',numStroke:'#e781b0',pants:'#017000',sleeves:'#017000',socks:'#ffffff',accent:'#017000'},
+  {id:'shanghai_need',name:'上海NEED！',kind:'community',textureId:'shanghai_need',jerseyBg:'#017000',jerseyStripe:'#ed80b8',numFill:'#ffffff',numStroke:'#e781b0',pants:'#14161e',sleeves:'#017000',socks:'#ffffff',accent:'#017000'},
   {id:'xuzhou_lightning',name:'徐州闪电',kind:'community',textureId:'xuzhou_lightning',jerseyBg:'#03adcb',jerseyStripe:'#f4e5bc',numFill:'#fffdf3',numStroke:'#e0c879',pants:'#ffffff',sleeves:'#03adcb',socks:'#ffffff',accent:'#03adcb'},
   {id:'mania_yellow',name:'广东MANIA',kind:'community',textureId:'mania_yellow',jerseyBg:'#ffaa08',jerseyStripe:'#11131c',numFill:'#10111a',numStroke:'#ffffff',pants:'#13141c',sleeves:'#11131c',socks:'#13141c',accent:'#ffac0a'},
+  {id:'lions_blue',name:'雄狮',kind:'community',textureId:'lions_blue',jerseyBg:'#0076e2',jerseyStripe:'#cbd5e1',numFill:'#ffffff',numStroke:'#94a3b8',pants:'#b8c2cc',sleeves:'#0076e2',socks:'#0076e2',accent:'#0076e2'},
 
 ];
 
@@ -504,11 +505,18 @@ function loadImgUncached(url: string): Promise<HTMLImageElement | undefined> {
   });
 }
 
-export async function loadOriginalUniformImages(looks?:readonly PlayerLook[]): Promise<OriginalUniformImages> {
+export async function loadOriginalUniformImages(looks?:readonly PlayerLook[], tier: 'field' | 'hq' = 'hq'): Promise<OriginalUniformImages> {
   const selectedFaces=looks?.map(l=>rosterFacesForGender(l.gender)[l.face]?.id);
   const faceEntries = [...MALE_ROSTER_FACES, ...FEMALE_ROSTER_FACES].filter((f) => f.textureUrl&&(!selectedFaces||selectedFaces.includes(f.id)));
   const kinds=looks?.map(l=>OUTFIT_PRESETS[l.outfit]?.kind);
-  const image=(kind:string,url:string)=>!kinds||kinds.includes(kind as typeof OUTFIT_PRESETS[number]['kind'])?loadImg(url):Promise.resolve(undefined);
+  const texture = async (url: string) => {
+    if (tier === 'field') {
+      const variant = url.replace('/assets/', '/models/characters/field-textures/').replace(/\.(png|jpg)$/, '.webp');
+      return await loadImg(variant) ?? loadImg(url);
+    }
+    return loadImg(url);
+  };
+  const image=(kind:string,url:string)=>!kinds||kinds.includes(kind as typeof OUTFIT_PRESETS[number]['kind'])?texture(url):Promise.resolve(undefined);
   const [flamesFront, flamesBack, lugFront, lugBack, teamAFront, teamABack, teamBFront, teamBBack, novaSheet, equipmentShoes, equipmentGloves, referenceUniforms, ...loadedFaces] = await Promise.all([
     image('original_flames','/assets/uniforms/flames_front.png'),
     image('original_flames','/assets/uniforms/flames_back.png'),
@@ -519,12 +527,12 @@ export async function loadOriginalUniformImages(looks?:readonly PlayerLook[]): P
     image('team_kit_b','/assets/uniforms/team_b_front.png'),
     image('team_kit_b','/assets/uniforms/team_b_back.png'),
     image('nova','/assets/uniforms/nova/clean-sheet.png'),
-    loadImg('/assets/equipment/shoes.png'),loadImg('/assets/equipment/gloves.png'),(!kinds||kinds.some(k=>k==='ref_green'||k==='ref_wolves')?loadImg('/assets/equipment/uniforms.png'):Promise.resolve(undefined)),
-    ...faceEntries.map((f) => loadImg(f.textureUrl!)),
+    texture('/assets/equipment/shoes.png'),texture('/assets/equipment/gloves.png'),(!kinds||kinds.some(k=>k==='ref_green'||k==='ref_wolves')?texture('/assets/equipment/uniforms.png'):Promise.resolve(undefined)),
+    ...faceEntries.map((f) => texture(f.textureUrl!)),
   ]);
   const communitySheets:OriginalUniformImages['communitySheets']={};
   const wanted=OUTFIT_PRESETS.filter(p=>p.textureId&&(!looks||looks.some(l=>OUTFIT_PRESETS[l.outfit]?.id===p.id)));
-  await Promise.all(wanted.map(async p=>{const sheet=await loadImg('/assets/uniforms/community-20261208/'+p.textureId+'.webp');if(sheet)communitySheets[p.textureId!]=sheet;}));
+  await Promise.all(wanted.map(async p=>{const sheet=await texture('/assets/uniforms/community-20261208/'+p.textureId+'.webp');if(sheet)communitySheets[p.textureId!]=sheet;}));
   const rosterFaces: Record<string, HTMLImageElement> = {};
   faceEntries.forEach((f, idx) => {
     const img = loadedFaces[idx];
@@ -1007,8 +1015,8 @@ export function preloadSoftHeadgearAssets(): Promise<void> {
   if (headgearPreloadPromise) return headgearPreloadPromise;
   const loader = createGLTFLoader();
   const entries: readonly [PlayerGender, string][] = [
-    ['male', '/assets/accessories/soft_headgear_male.glb'],
-    ['female', '/assets/accessories/soft_headgear_female.glb'],
+    ['male', '/models/characters/soft_headgear_male.glb'],
+    ['female', '/models/characters/soft_headgear_female.glb'],
   ];
   headgearPreloadPromise = Promise.all(
     entries.map(async ([gender, url]) => {
@@ -1115,8 +1123,9 @@ function paintNovaJersey(ctx:CanvasRenderingContext2D,sheet:HTMLImageElement,num
  const artworkWidth=gender==='female'&&back?.48:layout.width;
  const w=512*artworkWidth,left=(512-w)/2;
  ctx.fillStyle='#f8f8f8';ctx.fillRect(0,0,512,512);
- // Sheet is 2172×724; source shirt body spans 340..790 / 1380..1830, not the sleeve silhouette.
- ctx.drawImage(sheet,back?1380:340,14,450,696,left,0,w,512);
+ // Keep the same body crop when the Field variant is resized.
+ const sx=(sheet.width||2172)/2172,sy=(sheet.height||724)/724;
+ ctx.drawImage(sheet,(back?1380:340)*sx,14*sy,450*sx,696*sy,left,0,w,512);
  const draw=(x:number,y:number,size:number,angle=0)=>{
  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(layout.width,1);
  ctx.font='900 '+size+'px Impact, "Arial Black", sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';

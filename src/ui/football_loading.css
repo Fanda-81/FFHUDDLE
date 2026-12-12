@@ -1,0 +1,14 @@
+.football-loading{position:absolute;inset:0;z-index:55;display:grid;place-items:center;margin:0;border:0;background:#101820;color:#fafbfc;isolation:isolate;overflow:hidden;clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}
+.football-loading[hidden]{display:none}
+.football-load-inner{display:grid;justify-items:center;gap:8px;padding:12px;text-align:center}
+.football-load-ball{width:clamp(104px,24vh,225px);height:auto;transform:rotate(-23deg);overflow:visible}
+.football-liquid{transform:translateY(var(--liquid-y));transition:transform .12s linear}
+.football-wave{animation:football-surface 1.3s linear infinite}
+.football-load-percent{font:900 clamp(26px,8vh,65px)/1 ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+.football-load-inner [data-load-detail]{margin:0;color:#c0cbd6;font-size:12px}
+.football-wipe{animation:football-reveal .45s cubic-bezier(.55,0,.3,1) both;pointer-events:none}
+.football-wipe::after{position:absolute;inset:0;content:'';background:#ff5e1a;clip-path:polygon(85% 0,100% 0,100% 100%,65% 100%);animation:football-stripe .45s ease both}
+@keyframes football-surface{to{transform:translateX(100px)}}
+@keyframes football-reveal{to{clip-path:polygon(0 0,0 0,-30% 100%,-30% 100%)}}
+@keyframes football-stripe{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.football-wave,.football-wipe,.football-wipe::after{animation:none}.football-liquid{transition:none}}

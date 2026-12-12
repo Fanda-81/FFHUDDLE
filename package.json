@@ -13,6 +13,8 @@
     "prebuild": "npm run assets:prepare",
     "predev": "npm run assets:prepare",
     "assets:compress-mobile": "tsx tools/compress_mobile.ts && tsx tools/prepare_mobile.ts",
+    "assets:optimize-players": "node scripts/build-character-assets.mjs",
+    "assets:optimize-hdri": "node scripts/build-hdri-assets.mjs",
     "server:dev": "tsx server/index.ts",
     "server:build": "esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=server/index.mjs",
     "server:start": "node server/index.mjs"

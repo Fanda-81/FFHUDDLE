@@ -90,6 +90,25 @@ export class FieldAudioBackend {
     this.router.effect(effect, { gender }, SFX_DURATIONS[effect]);
   }
 
+  interceptionAirCue(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain || this.sfxVol <= 0) return;
+    const now = ctx.currentTime;
+    const oscillator = ctx.createOscillator();
+    const gain = ctx.createGain();
+    oscillator.type = 'triangle';
+    oscillator.frequency.setValueAtTime(102, now);
+    oscillator.frequency.exponentialRampToValueAtTime(37, now + .33);
+    gain.gain.setValueAtTime(.001, now);
+    gain.gain.linearRampToValueAtTime(.23, now + .08);
+    gain.gain.exponentialRampToValueAtTime(.001, now + .38);
+    oscillator.connect(gain);
+    gain.connect(this.sfxGain);
+    oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+    oscillator.start(now);
+    oscillator.stop(now + .4);
+  }
+
   setSfxVolume(v: number): void {
     this.sfxVol = Math.max(0, Math.min(1, v));
     this.router.setVolume('sfx', this.sfxVol);
@@ -217,6 +236,150 @@ export class FieldAudioBackend {
         }
       },
     });
+  }
+
+  /** Deep downward pitch-sweep whoosh when entering anime slow-mo replay. */
+  playReplayWhoosh(): void {
+    if (this.sfxVol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(62, now + 0.34);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1400, now);
+    filter.frequency.exponentialRampToValueAtTime(180, now + 0.34);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.32, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.38);
+  }
+
+  /** Punchy sub-bass boom + crisp comic snap right on Hit-Stop climax frame. */
+  playReplayImpact(): void {
+    if (this.sfxVol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+
+    // 1. Sub-bass impact boom
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(155, now);
+    sub.frequency.exponentialRampToValueAtTime(38, now + 0.28);
+    subGain.gain.setValueAtTime(0.55, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(now);
+    sub.stop(now + 0.32);
+
+    // 2. Crisp transient snap (velcro/catch sting)
+    const snap = ctx.createOscillator();
+    const snapGain = ctx.createGain();
+    snap.type = 'triangle';
+    snap.frequency.setValueAtTime(1120, now);
+    snap.frequency.exponentialRampToValueAtTime(240, now + 0.07);
+    snapGain.gain.setValueAtTime(0.28, now);
+    snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    snap.connect(snapGain);
+    snapGain.connect(this.sfxGain);
+    snap.start(now);
+    snap.stop(now + 0.09);
+  }
+
+  /** 3-tier rising-pitch crisp turf-scrape + air whoosh for Hip Swivel (1), Side Hop (2), Double Cut (3). */
+  playEvasionSwish(tier: 1 | 2 | 3): void {
+    if (this.sfxVol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const dur = tier === 1 ? 0.095 : tier === 2 ? 0.13 : 0.17;
+    const fStart = tier === 1 ? 620 : tier === 2 ? 860 : 1140;
+    const fEnd = tier === 1 ? 980 : tier === 2 ? 1420 : 1960;
+    const peakGain = tier === 1 ? 0.10 : tier === 2 ? 0.13 : 0.16;
+
+    const frames = Math.max(128, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, frames, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < frames; i++) {
+      const env = Math.sin((i / frames) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = tier === 3 ? 2.4 : 1.9;
+    bp.frequency.setValueAtTime(fStart, now);
+    bp.frequency.exponentialRampToValueAtTime(fEnd, now + dur);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(peakGain, now + dur * 0.25);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxGain);
+    noise.start(now);
+    noise.stop(now + dur + 0.01);
+  }
+
+  /** Crisp snappy velcro rip + low air punch on high-speed diving flag pull. */
+  playDiveFlagSnap(): void {
+    if (this.sfxVol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+
+    const dur = 0.085;
+    const frames = Math.max(128, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, frames, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < frames; i++) {
+      const env = Math.pow(1 - i / frames, 1.4);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(1650, now);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.20, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(hp);
+    hp.connect(ng);
+    ng.connect(this.sfxGain);
+    noise.start(now);
+    noise.stop(now + dur + 0.01);
+
+    const punch = ctx.createOscillator();
+    const pg = ctx.createGain();
+    punch.type = 'triangle';
+    punch.frequency.setValueAtTime(220, now);
+    punch.frequency.exponentialRampToValueAtTime(72, now + 0.075);
+    pg.gain.setValueAtTime(0.16, now);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    punch.connect(pg);
+    pg.connect(this.sfxGain);
+    punch.start(now);
+    punch.stop(now + 0.085);
   }
 
   stopAll(): void {

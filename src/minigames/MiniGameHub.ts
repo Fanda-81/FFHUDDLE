@@ -85,6 +85,14 @@ export class MiniGameHub {
     this.showHub();
   }
 
+  /** Trailer Studio helper: opens directly into the 3D Footwork Drill stage without stopping at the Hub menu. */
+  openFootworkDrillDirect(): void {
+    this.isOpen = true;
+    this.overlay.hidden = false;
+    this.closeLeaderboard();
+    this.launchFootworkDrill();
+  }
+
   close(): void {
     if (!this.isOpen) return;
     this.destroyActiveGame();

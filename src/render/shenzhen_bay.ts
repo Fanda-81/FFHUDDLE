@@ -108,7 +108,7 @@ export class ShenzhenBay implements StreetScene {
     }, () => {
       this.host.dataset.shenzhenSky = 'error';
     });
-    if (this.debug) this.openPanel();
+    if (!import.meta.env.PROD && this.debug) this.openPanel();
   }
 
   suspend() {

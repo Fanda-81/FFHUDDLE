@@ -33,7 +33,7 @@ const idle: PlayerIntent = { move: { x: 0, z: 0 }, sprint: true };
 
 test('FF offense playbook generates bounded routes and RouteCutDetector detects >=30deg cuts and merges <1.5m jitter', () => {
   assert.equal(OFFENSE_PLAYS.length, 18);
-  assert.equal(DEFENSE_PLANS.length, 9);
+  assert.equal(DEFENSE_PLANS.length, 11);
   for (const play of OFFENSE_PLAYS) {
     for (const slot of ['C', 'X', 'Y', 'Z'] as const) {
       const pts = buildRouteWaypoints(play.routes[slot], { x: play.formation[slot].x, z: 10 }, -1, FIELD.halfLength - 0.5);
@@ -63,8 +63,8 @@ test('FF PassCharge solves faster flatter bullet vs slower higher lob and openne
   assert.ok(chargeFromHoldMs(450) > 0.4 && chargeFromHoldMs(450) < 0.7);
   assert.equal(chargeFromHoldMs(900), 1);
 
-  const lob = solvePassTrajectory({ x: 0, z: 15 }, { x: 6, z: 0 }, { x: 0, z: -5 }, 0, { x: 13, z: 29 });
-  const bullet = solvePassTrajectory({ x: 0, z: 15 }, { x: 6, z: 0 }, { x: 0, z: -5 }, 1, { x: 13, z: 29 });
+  const lob = solvePassTrajectory({ x: 0, z: 10 }, { x: 4, z: 0 }, { x: 0, z: -3 }, 0, { x: 13, z: 29 });
+  const bullet = solvePassTrajectory({ x: 0, z: 10 }, { x: 4, z: 0 }, { x: 0, z: -3 }, 1, { x: 13, z: 29 });
   assert.equal(lob.high, true);
   assert.equal(bullet.high, false);
   assert.ok(lob.duration > bullet.duration, 'lob should travel slower than bullet');

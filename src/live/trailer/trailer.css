@@ -1,0 +1,458 @@
+/* FF-HUDDLE Trailer Studio (dev-only live.html?mode=trailer; excluded from production dist/) */
+
+/* Pure Footage Mode: strips all HUD chrome, joysticks, debug boxes & virtual cursor for 100% clean editing footage */
+.studio-frame.trailer-clean-footage .scoreboard,
+.studio-frame.trailer-clean-footage .quick-nav,
+.studio-frame.trailer-clean-footage .right-rail,
+.studio-frame.trailer-clean-footage .match-brand,
+.studio-frame.trailer-clean-footage .match-stick,
+.studio-frame.trailer-clean-footage .studio-banner,
+.studio-frame.trailer-clean-footage #slowmo-hud-pill,
+.studio-frame.trailer-clean-footage #beginner-coach-card,
+.studio-frame.trailer-clean-footage #coach-reopen-hint,
+.studio-frame.trailer-clean-footage #markers,
+.studio-frame.trailer-clean-footage .announce-stack {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+
+/* Even in captioned trailer mode, always hide joysticks, debug overlays, coach cards & top buttons */
+.studio-frame.trailer-mode-active .match-stick,
+.studio-frame.trailer-mode-active .right-rail,
+.studio-frame.trailer-mode-active .quick-nav,
+.studio-frame.trailer-mode-active .match-brand,
+.studio-frame.trailer-mode-active .scoreboard,
+.studio-frame.trailer-mode-active .studio-banner,
+.studio-frame.trailer-mode-active #slowmo-hud-pill,
+.studio-frame.trailer-mode-active #beginner-coach-card,
+.studio-frame.trailer-mode-active #coach-reopen-hint,
+.studio-frame.trailer-mode-active #ff-perf {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+
+/* Hide virtual mouse unless user explicitly enables "虚拟鼠标教学镜头" */
+.studio-frame.trailer-hide-cursor .studio-pointer,
+.studio-frame.trailer-hide-cursor .studio-finger {
+  display: none !important;
+}
+
+/* Act 4A Clean HQ Locker Room Runway (hides all left/right/top/bottom edit chrome & plain gray disc!) */
+.studio-frame.trailer-clean-locker .locker-top,
+.studio-frame.trailer-clean-locker .locker-stage-ui,
+.studio-frame.trailer-clean-locker .locker-side-card,
+.studio-frame.trailer-clean-locker .locker-bottom,
+.studio-frame.trailer-clean-locker .locker-bg-canvas {
+  display: none !important;
+}
+.studio-frame.trailer-clean-locker .locker-root {
+  background: #0c1222 !important;
+}
+.studio-frame.trailer-clean-locker .locker-bg-veil {
+  opacity: 1 !important;
+  z-index: 1 !important;
+  background:
+    radial-gradient(ellipse 68% 58% at 50% 44%, rgba(255, 134, 58, 0.42) 0%, rgba(255, 94, 26, 0.16) 38%, transparent 72%),
+    radial-gradient(ellipse 85% 55% at 50% 92%, rgba(251, 146, 60, 0.30) 0%, rgba(15, 23, 42, 0.0) 64%),
+    linear-gradient(122deg, rgba(14, 165, 233, 0.22) 0%, transparent 32%, rgba(255, 94, 26, 0.24) 50%, transparent 68%, rgba(56, 189, 248, 0.18) 100%),
+    linear-gradient(180deg, #0b1428 0%, #17203a 42%, #291c2b 76%, #12101d 100%) !important;
+  overflow: hidden;
+}
+.studio-frame.trailer-clean-locker .locker-bg-veil::before {
+  content: "FF-HUDDLE // OOTD";
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%) skewX(-10deg);
+  font-size: clamp(48px, 11vw, 172px);
+  font-weight: 1000;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.065);
+  text-shadow: 0 0 42px rgba(255, 116, 42, 0.14);
+  pointer-events: none;
+  user-select: none;
+}
+.studio-frame.trailer-clean-locker .locker-bg-veil::after {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  background:
+    repeating-linear-gradient(
+      108deg,
+      transparent 0px,
+      transparent 84px,
+      rgba(255, 158, 92, 0.055) 84px,
+      rgba(255, 158, 92, 0.055) 118px
+    );
+  filter: blur(18px);
+  pointer-events: none;
+}
+.studio-frame.trailer-clean-locker .locker-canvas {
+  z-index: 2 !important;
+  transform-origin: 50% 54%;
+  transition: transform 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: scale(1);
+}
+.studio-frame.trailer-clean-locker.trailer-ootd-push .locker-canvas {
+  transform: scale(1.11);
+}
+
+/* Act 4B Clean 3D Footwork Drill (hides UI bars, leaves 100% 3D cones + player + dust FX) */
+.studio-frame.trailer-clean-drill .mg-topbar,
+.studio-frame.trailer-clean-drill .mg-drill-hud,
+.studio-frame.trailer-clean-drill .mg-drill-controls,
+.studio-frame.trailer-clean-drill .mg-drill-selector {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* === Act 1 Stage: Football Flame-Orange Loader + White-Ocean / Pastel-Green 3D Globe === */
+.trailer-act1-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 45%, #19122b 0%, #0b0815 100%);
+  overflow: hidden;
+  pointer-events: none;
+}
+.trailer-act1-stage[hidden] {
+  display: none !important;
+}
+.trailer-act1-loader {
+  display: grid;
+  place-items: center;
+  transform: scale(1.25);
+  color: #fff7ed;
+}
+.trailer-act1-loader[hidden] {
+  display: none !important;
+}
+.trailer-act1-globe-wrap {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 45%, #f8fbff 0%, #dbeafe 65%, #bfdbfe 100%);
+  transform-origin: center center;
+  transition: transform 3.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.trailer-act1-globe-wrap.zoom-in {
+  transform: scale(1.14);
+}
+.trailer-act1-globe-wrap[hidden] {
+  display: none !important;
+}
+.trailer-act1-globe-host {
+  position: absolute;
+  inset: 0;
+}
+.trailer-act1-globe-host canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.trailer-act1-city-pill {
+  position: absolute;
+  bottom: 10%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(17, 19, 32, 0.9);
+  border: 2.5px solid #ff6b1a;
+  color: #fde047;
+  font-size: clamp(13px, 1.8vw, 20px);
+  font-weight: 950;
+  letter-spacing: 1px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 3px 3px 0 #090613;
+  white-space: nowrap;
+}
+
+/* === 0.25s Diagonal Flame-Orange / Black Wipe Transition === */
+.trailer-wipe {
+  position: absolute;
+  inset: -20%;
+  z-index: 1500;
+  pointer-events: none;
+  background: linear-gradient(115deg, #0b0815 0%, #0b0815 36%, #ff5e1a 36.2%, #ff8b2e 64%, #0b0815 64.2%, #0b0815 100%);
+  transform: translateX(-115%) skewX(-12deg);
+  opacity: 0;
+}
+.trailer-wipe.active {
+  animation: trailerDiagonalWipe 0.28s cubic-bezier(0.55, 0.04, 0.3, 0.98) forwards;
+}
+@keyframes trailerDiagonalWipe {
+  0% {
+    opacity: 1;
+    transform: translateX(-115%) skewX(-12deg);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(0%) skewX(-12deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(115%) skewX(-12deg);
+  }
+}
+
+/* === Crisp White Impact Flash (OOTD quick-cuts & hard cuts) === */
+.trailer-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 1490;
+  pointer-events: none;
+  background: #ffffff;
+  opacity: 0;
+}
+.trailer-flash.active {
+  animation: trailerFlashPulse 0.18s ease-out forwards;
+}
+@keyframes trailerFlashPulse {
+  0% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+
+/* === Non-Intrusive 3-2-1 Countdown Overlay === */
+.trailer-countdown {
+  position: absolute;
+  inset: 0;
+  z-index: 1600;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: rgba(11, 8, 21, 0.28);
+}
+.trailer-countdown[hidden] {
+  display: none !important;
+}
+.trailer-countdown-num {
+  font-size: clamp(64px, 14vw, 148px);
+  font-weight: 1000;
+  font-style: italic;
+  color: #fde047;
+  text-shadow: 0 0 28px rgba(255, 94, 26, 0.85), 5px 5px 0 #140f24;
+  animation: trailerCountPop 0.85s cubic-bezier(0.18, 0.9, 0.28, 1.15) forwards;
+}
+@keyframes trailerCountPop {
+  0% { opacity: 0; transform: scale(1.65); }
+  25% { opacity: 1; transform: scale(1.0); }
+  85% { opacity: 1; transform: scale(0.96); }
+  100% { opacity: 0; transform: scale(0.8); }
+}
+
+/* === Stylized Street-Sports Diagonal Caption Bar (Captioned Mode Only) === */
+.trailer-caption {
+  position: absolute;
+  left: 5%;
+  bottom: 9%;
+  z-index: 1350;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 86%;
+  animation: trailerCaptionIn 0.32s cubic-bezier(0.2, 0.92, 0.28, 1.08) both;
+}
+.trailer-caption[hidden] {
+  display: none !important;
+}
+.trailer-caption-tag {
+  align-self: flex-start;
+  padding: 4px 12px;
+  background: #ff5e1a;
+  color: #ffffff;
+  border: 2.5px solid #140f24;
+  box-shadow: 3px 3px 0 #140f24;
+  transform: skewX(-10deg);
+  font-size: clamp(11px, 1.3vw, 15px);
+  font-weight: 950;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+.trailer-caption-main {
+  padding: 8px 18px;
+  background: rgba(17, 19, 34, 0.92);
+  color: #ffffff;
+  border: 3px solid #fde047;
+  border-left: 7px solid #ff5e1a;
+  box-shadow: 5px 5px 0 #090613;
+  transform: skewX(-10deg);
+  font-size: clamp(18px, 2.8vw, 34px);
+  font-weight: 1000;
+  letter-spacing: 0.8px;
+  line-height: 1.15;
+}
+@keyframes trailerCaptionIn {
+  from { opacity: 0; transform: translateX(-28px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* === Act 5 Brand End-Card (0:30 - 0:35) === */
+.trailer-endcard {
+  position: absolute;
+  inset: 0;
+  z-index: 1450;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  background: radial-gradient(circle at 50% 42%, rgba(20, 14, 38, 0.78) 0%, rgba(9, 6, 19, 0.94) 100%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: none;
+  animation: trailerEndFade 0.4s ease-out both;
+}
+.trailer-endcard[hidden] {
+  display: none !important;
+}
+@keyframes trailerEndFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.trailer-endcard-logo {
+  width: clamp(86px, 13vw, 136px);
+  height: clamp(86px, 13vw, 136px);
+  border-radius: 26px;
+  border: 4px solid #ff5e1a;
+  box-shadow: 0 14px 40px rgba(255, 94, 26, 0.45), 6px 6px 0 #090613;
+  animation: trailerLogoBounce 0.55s cubic-bezier(0.22, 1.32, 0.36, 1) both;
+}
+@keyframes trailerLogoBounce {
+  0% { opacity: 0; transform: scale(0.45) rotate(-8deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+.trailer-endcard-title {
+  margin: 0;
+  font-size: clamp(22px, 3.6vw, 44px);
+  font-weight: 1000;
+  font-style: italic;
+  color: #ffffff;
+  letter-spacing: 1px;
+  text-shadow: 4px 4px 0 #140f24;
+}
+.trailer-endcard-sub {
+  margin: 0;
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff5e1a, #f59e0b);
+  border: 2.5px solid #140f24;
+  box-shadow: 4px 4px 0 #090613;
+  color: #ffffff;
+  font-size: clamp(13px, 1.8vw, 21px);
+  font-weight: 950;
+  letter-spacing: 0.6px;
+}
+.trailer-endcard-custom {
+  margin-top: 6px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1.5px solid rgba(253, 224, 71, 0.45);
+  color: #fde047;
+  font-size: clamp(12px, 1.4vw, 17px);
+  font-weight: 850;
+  letter-spacing: 0.4px;
+}
+.trailer-endcard-custom:empty {
+  display: none;
+}
+
+/* Portrait 9:16 tuning for captions & end-card */
+.studio-frame[data-format="portrait"] .trailer-caption {
+  left: 6%;
+  right: 6%;
+  bottom: 12%;
+  max-width: 88%;
+}
+.studio-frame[data-format="portrait"] .trailer-caption-main {
+  font-size: clamp(16px, 4.6vw, 24px);
+}
+.studio-frame[data-format="portrait"] .trailer-endcard-title {
+  font-size: clamp(20px, 5.4vw, 30px);
+}
+
+/* === OwnerControlDock Tabs & Trailer Controls === */
+.studio-dock-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+.studio-dock-tab {
+  border: 2px solid #08050f !important;
+  border-radius: 7px !important;
+  padding: 6px 4px !important;
+  text-align: center !important;
+  font-size: 12px !important;
+  font-weight: 900 !important;
+  background: #33254f !important;
+  color: #e9d5ff !important;
+  cursor: pointer;
+}
+.studio-dock-tab.active {
+  background: #ff6b1a !important;
+  color: #ffffff !important;
+}
+.studio-dock-panel {
+  display: grid;
+  gap: 6px;
+}
+.studio-dock-panel[hidden] {
+  display: none !important;
+}
+.studio-dock-section {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde047;
+  margin-top: 3px;
+  letter-spacing: 0.4px;
+}
+.studio-dock-acts {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+}
+.studio-dock-acts button {
+  padding: 5px 8px !important;
+  font-size: 12px !important;
+  background: #f5e6c8 !important;
+}
+.studio-dock-primary {
+  background: #ff6b1a !important;
+  color: #ffffff !important;
+}
+.studio-dock-rec {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+}
+.studio-dock-rec.recording {
+  background: #22c55e !important;
+  color: #052e16 !important;
+}
+.studio-dock input[type="text"] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 2px solid #fcaf71;
+  background: #140e24;
+  color: #fff7e2;
+  font-size: 12px;
+  font-weight: 700;
+}
+.studio-dock-status {
+  font-size: 11px;
+  color: #a5f3fc;
+  background: rgba(10, 8, 22, 0.55);
+  border-radius: 6px;
+  padding: 5px 7px;
+  line-height: 1.35;
+}

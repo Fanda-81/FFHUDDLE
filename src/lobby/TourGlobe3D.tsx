@@ -1,20 +1,23 @@
 import {
-  BufferGeometry, CanvasTexture, Color, Group, Line, LineBasicMaterial, Matrix4, Mesh,
-  MeshBasicMaterial, PerspectiveCamera, Points, PointsMaterial, Float32BufferAttribute,
-  QuadraticBezierCurve3, Quaternion, Raycaster, RepeatWrapping, Scene, SphereGeometry, SRGBColorSpace,
+  BufferGeometry, CanvasTexture, Color, DirectionalLight, Group, HemisphereLight, Line, LineBasicMaterial, Matrix4, Mesh,
+  MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, Points, PointsMaterial, Float32BufferAttribute,
+  QuadraticBezierCurve3, Quaternion, Raycaster, Scene, SphereGeometry, SRGBColorSpace,
   Vector2, Vector3, WebGLRenderer,
 } from 'three';
-import type {StadiumId} from '../ui/stadiums';
+import {getStadiumMeta,type StadiumId} from '../ui/stadiums';
+import {MOBILE_DPR_MAX,mobileDevice} from '../app/mobile_quality';
+import {uprightLongitude} from './globe_orientation';
 import land from './land.json';
 
 export const TOUR_CITIES = [
-  {id:'xmas',lat:30.27,lon:121.45,color:'#ff542e'},
-  {id:'shenzhen',lat:22.54,lon:114.06,color:'#ffad14'},
-  {id:'sydney',lat:-33.87,lon:151.21,color:'#16e4da'},
-  {id:'shanghai',lat:31.23,lon:121.47,color:'#ff6fd2'},
-  {id:'beijing',lat:39.90,lon:116.41,color:'#fcda19'},
-  {id:'hangzhou',lat:30.27,lon:120.16,color:'#a776ff'},
-  {id:'melbourne',lat:-37.81,lon:144.96,color:'#5affac'},
+  {id:'xmas',lat:30.27,lon:121.45},
+  {id:'shenzhen',lat:22.54,lon:114.06},
+  {id:'montreal',lat:45.50,lon:-73.57},
+  {id:'sydney',lat:-33.87,lon:151.21},
+  {id:'shanghai',lat:31.23,lon:121.47},
+  {id:'beijing',lat:39.90,lon:116.41},
+  {id:'hangzhou',lat:30.27,lon:120.16},
+  {id:'melbourne',lat:-37.81,lon:144.96},
 ] as const;
 const radians=Math.PI/180;
 function surface(lat:number,lon:number,radius=1){
@@ -30,40 +33,26 @@ function cityOrientation(lat:number,lon:number){
 function texture(){
   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;
   const ctx=canvas.getContext('2d')!;
-  ctx.fillStyle='#fff8e9';ctx.fillRect(0,0,1024,512);
-  ctx.strokeStyle='#15122528';
+  const ocean=ctx.createLinearGradient(0,0,0,512);
+  ocean.addColorStop(0,'#f2f5f9');ocean.addColorStop(.5,'#ffffff');ocean.addColorStop(1,'#edf2f7');
+  ctx.fillStyle=ocean;ctx.fillRect(0,0,1024,512);
+  ctx.strokeStyle='rgba(30, 45, 65, 0.08)';ctx.lineWidth=1;
   for(let x=0;x<1024;x+=51){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,512);ctx.stroke();}
   for(let y=0;y<512;y+=32){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(1024,y);ctx.stroke();}
+  const continents=new Path2D();
   for(const polygon of land.coordinates){
-    ctx.beginPath();
     for(const ring of polygon){
       for(const [i,[lon,lat]] of ring.entries()){
         const x=(lon+180)/360*1024,y=(90-lat)/180*512;
-        if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+        if(i===0)continents.moveTo(x,y);else continents.lineTo(x,y);
       }
-      ctx.closePath();
-    }
-    ctx.fillStyle='#2563eb';ctx.fill('evenodd');ctx.strokeStyle='#112764';ctx.lineWidth=1.1;ctx.stroke();
-  }
-  ctx.textBaseline='middle';ctx.textAlign='center';ctx.lineJoin='round';
-  for(const x of [150,493,836]){
-    for(const [i,label] of ['WORLD TOUR','FF-HUDDLE','FLAG FOOTBALL'].entries()){
-      ctx.font=i===1?'italic 1000 54px Arial Black, sans-serif':'italic 1000 36px Arial Black, sans-serif';
-      ctx.lineWidth=6;ctx.strokeStyle='#fff8e9';ctx.strokeText(label,x,152+i*74,315);
-      ctx.fillStyle='#14121f';ctx.fillText(label,x,152+i*74,315);
+      continents.closePath();
     }
   }
-  const result=new CanvasTexture(canvas);result.colorSpace=SRGBColorSpace;return result;
-}
-function tapeTexture(label:string,color:string){
-  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=32;
-  const ctx=canvas.getContext('2d')!;
-  ctx.fillStyle='#14121f';ctx.fillRect(0,0,512,32);
-  ctx.fillStyle=color;ctx.font='900 16px monospace';ctx.textBaseline='middle';
-  ctx.fillText(label,18,16,474);
-  const tape=new CanvasTexture(canvas);
-  tape.wrapS=RepeatWrapping;tape.repeat.x=4;tape.colorSpace=SRGBColorSpace;
-  return tape;
+  ctx.fillStyle='#9adca0';ctx.fill(continents,'evenodd');
+  ctx.strokeStyle='#5ca866';ctx.lineWidth=1.0;ctx.stroke(continents);
+  const result=new CanvasTexture(canvas);result.colorSpace=SRGBColorSpace;
+  return {result,ctx,continents};
 }
 export class TourGlobe {
   private readonly renderer:WebGLRenderer;
@@ -72,9 +61,9 @@ export class TourGlobe {
   private readonly camera=new PerspectiveCamera(37,1,.1,40);
   private readonly abort=new AbortController();
   private readonly resize:ResizeObserver;
-  private readonly map=texture();
-  private readonly tapes:CanvasTexture[]=[];
-  private readonly body:Mesh<SphereGeometry,MeshBasicMaterial>;
+  private readonly artwork=texture();
+  private readonly map=this.artwork.result;
+  private readonly body:Mesh<SphereGeometry,MeshStandardMaterial>;
   private readonly anchors:Mesh<SphereGeometry,MeshBasicMaterial>[]=[];
   private readonly curves:QuadraticBezierCurve3[]=[];
   private readonly particles:Float32BufferAttribute;
@@ -91,6 +80,10 @@ export class TourGlobe {
   private vy=0;
   private idleSince=performance.now();
   private focus?:{from:Quaternion;to:Quaternion;at:number};
+  private upright?:{from:Quaternion;to:Quaternion;at:number};
+  private readonly northUp=new Quaternion();
+  private yaw=0;
+  private aligned=false;
   private raf=0;
   private last=0;
   private disposed=false;
@@ -98,41 +91,43 @@ export class TourGlobe {
   constructor(private readonly host:HTMLElement,private readonly select:(id:StadiumId)=>void){
     try{this.renderer=new WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});}
     catch(error){this.map.dispose();throw error;}
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio,(matchMedia('(any-pointer:coarse)').matches||/iPhone|iPad|Android/i.test(navigator.userAgent))?1.35:1.75));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio,mobileDevice()||matchMedia('(any-pointer:coarse)').matches?MOBILE_DPR_MAX:1.75));
     this.renderer.shadowMap.enabled=false;
     this.renderer.domElement.setAttribute('aria-label','可拖拽的 3D 世界巡回地球');
     host.append(this.renderer.domElement);
     this.camera.position.z=4.5;
+    this.scene.add(new HemisphereLight(0xffffff,0xcfdbe8,2.15));
+    const keyLight=new DirectionalLight(0xffffff,0.95);
+    keyLight.position.set(2.8,3.2,4.4);
+    this.scene.add(keyLight);
     this.scene.add(this.group);
-    this.body=new Mesh(new SphereGeometry(1,64,40),new MeshBasicMaterial({map:this.map}));
+    this.body=new Mesh(new SphereGeometry(1,64,40),new MeshStandardMaterial({map:this.map,roughness:0.9,metalness:0.02}));
     this.group.add(this.body);
-    for(const [i,latitude] of [20,-32].entries()){
-      const tape=tapeTexture(i?'● STREET FLAG FOOTBALL  /  WORLD TOUR':'★ XMAS SPECIAL LIVE  /  SHENZHEN ↔ SYDNEY',i?'#ecff73':'white');
-      this.tapes.push(tape);
-      this.group.add(new Mesh(new SphereGeometry(1.004,64,3,0,Math.PI*2,(90-latitude)*radians,6*radians),
-        new MeshBasicMaterial({map:tape,polygonOffset:true,polygonOffsetFactor:-1})));
-    }
+    this.loadWatermark();
     const pointGeometry=new SphereGeometry(1,12,8);
     const positions=TOUR_CITIES.map(city=>surface(city.lat,city.lon));
     for(const [i,city] of TOUR_CITIES.entries()){
-      const pin=new Mesh(pointGeometry,new MeshBasicMaterial({color:city.color}));
-      pin.position.copy(positions[i]).multiplyScalar(city.id==='xmas'?1.106:1.065);
-      pin.scale.setScalar(city.id==='xmas'?.033:.020);
+      const open=!getStadiumMeta(city.id).locked;
+      const color=open?'#ff9818':'#98a2ad';
+      const pin=new Mesh(pointGeometry,new MeshBasicMaterial({color}));
+      pin.position.copy(positions[i]).multiplyScalar(open?1.12:1.018);
+      pin.scale.setScalar(open?.032:.019);
       pin.userData.city=city.id;
       this.anchors.push(pin);this.group.add(pin);
-      const coords=[positions[i].clone().multiplyScalar(1.003),pin.position];
-      this.group.add(new Line(new BufferGeometry().setFromPoints(coords),new LineBasicMaterial({color:city.color})));
+      if(open){
+        const coords=[positions[i].clone().multiplyScalar(1.003),pin.position];
+        this.group.add(new Line(new BufferGeometry().setFromPoints(coords),new LineBasicMaterial({color})));
+      }
     }
-    const colors=['#08e9de','#ff60c5','#ff8233','#f8ed47'];
-    const lines=positions.flatMap((_,i)=>positions.map((_,j)=>[i,j] as const).filter(([a,b])=>a<b&&!(a===0&&(b===3||b===5))));
-    const routes=lines.filter(([a,b])=>a<3||b>=5).slice(0,16);
+    const openPins=TOUR_CITIES.map((city,i)=>getStadiumMeta(city.id).locked?-1:i).filter(i=>i>=0);
+    const routes=openPins.flatMap((a,i)=>openPins.slice(i+1).map(b=>[a,b] as const));
     const sparks=new BufferGeometry();
     const pointColors=new Float32Array(routes.length*3);
     for(const [i,[a,b]] of routes.entries()){
       const start=positions[a].clone().multiplyScalar(1.055),end=positions[b].clone().multiplyScalar(1.055);
-      const mid=start.clone().add(end).normalize().multiplyScalar(1.32+(i%4)*.105);
+      const mid=start.clone().add(end).normalize().multiplyScalar(1.25);
       const curve=new QuadraticBezierCurve3(start,mid,end);this.curves.push(curve);
-      const color=new Color(colors[i%colors.length]);color.toArray(pointColors,i*3);
+      const color=new Color('#ffb34b');color.toArray(pointColors,i*3);
       this.group.add(new Line(new BufferGeometry().setFromPoints(curve.getPoints(28)),
         new LineBasicMaterial({color,transparent:true,opacity:.8,depthWrite:false})));
     }
@@ -142,9 +137,31 @@ export class TourGlobe {
     const points=new Points(sparks,new PointsMaterial({size:.045,vertexColors:true}));points.frustumCulled=false;
     this.group.add(points);
     this.group.quaternion.copy(cityOrientation(0,137));
+    this.yaw=uprightLongitude(this.group.quaternion,0,this.northUp);
+    this.aligned=true;
     this.resize=new ResizeObserver(()=>this.fit());this.resize.observe(host);this.fit();
     this.bind();
     this.raf=requestAnimationFrame(this.render);
+  }
+  private loadWatermark(){
+    const image=new Image();
+    const {signal}=this.abort;
+    image.addEventListener('load',()=>{
+      if(this.disposed)return;
+      const mark=document.createElement('canvas');mark.width=mark.height=96;
+      const ink=mark.getContext('2d')!;
+      ink.drawImage(image,0,0,96,96);
+      ink.globalCompositeOperation='source-in';ink.fillStyle='#142032';ink.fillRect(0,0,96,96);
+      const {ctx,continents}=this.artwork;
+      const ocean=new Path2D();ocean.rect(0,0,1024,512);ocean.addPath(continents);
+      ctx.save();ctx.clip(ocean,'evenodd');ctx.globalAlpha=.09;ctx.fillStyle='#142032';
+      ctx.font='600 12px monospace';ctx.textAlign='center';
+      for(const [x,y] of [[240,238],[460,303],[672,312],[953,247]]){
+        ctx.drawImage(mark,x-38,y-38,76,76);ctx.fillText('FF-HUDDLE',x,y+48);
+      }
+      ctx.restore();this.map.needsUpdate=true;
+    },{signal});
+    image.src=import.meta.env.BASE_URL+'brand/ff-logo.svg';
   }
   private fit(){
     const w=this.host.clientWidth,h=this.host.clientHeight;
@@ -156,7 +173,7 @@ export class TourGlobe {
     const canvas=this.renderer.domElement,signal=this.abort.signal;
     canvas.addEventListener('pointerdown',event=>{
       if(this.drag||event.button!==0)return;
-      this.focus=undefined;this.vx=this.vy=0;
+      this.focus=this.upright=undefined;this.aligned=false;this.vx=this.vy=0;
       this.drag={id:event.pointerId,x:event.clientX,y:event.clientY,distance:0};
       canvas.setPointerCapture(event.pointerId);
     },{signal});
@@ -171,7 +188,8 @@ export class TourGlobe {
       if(this.drag.distance<7)this.pick(event);
       this.drag=undefined;this.idleSince=performance.now();
     },{signal});
-    for(const type of ['pointercancel','lostpointercapture'] as const)canvas.addEventListener(type,()=>{
+    for(const type of ['pointercancel','lostpointercapture'] as const)canvas.addEventListener(type,event=>{
+      if(this.drag?.id!==(event as PointerEvent).pointerId)return;
       this.drag=undefined;this.idleSince=performance.now();
     },{signal});
   }
@@ -186,7 +204,7 @@ export class TourGlobe {
   }
   focusCity(id:StadiumId){
     const city=TOUR_CITIES.find(item=>item.id===id);if(!city)return;
-    this.vx=this.vy=0;this.idleSince=performance.now();
+    this.vx=this.vy=0;this.upright=undefined;this.aligned=false;this.idleSince=performance.now();
     const from=this.group.quaternion.clone();
     const to=cityOrientation(city.lat,city.lon);
     if(this.reduced)this.group.quaternion.copy(to);else this.focus={from,to,at:this.idleSince};
@@ -204,29 +222,39 @@ export class TourGlobe {
       const t=Math.min(1,(now-this.focus.at)/600);
       this.group.quaternion.slerpQuaternions(this.focus.from,this.focus.to,1-(1-t)**3);
       if(t===1)this.focus=undefined;
+    }else if(this.upright){
+      const t=Math.min(1,(now-this.upright.at)/900);
+      this.group.quaternion.slerpQuaternions(this.upright.from,this.upright.to,t*t*(3-2*t));
+      if(t===1){this.upright=undefined;this.aligned=true;}
+    }else if(!this.drag&&now-this.idleSince>=2000&&!this.aligned){
+      this.vx=this.vy=0;this.yaw=uprightLongitude(this.group.quaternion,this.yaw,this.northUp);
+      if(this.reduced){this.group.quaternion.copy(this.northUp);this.aligned=true;}
+      else this.upright={from:this.group.quaternion.clone(),to:this.northUp,at:now};
     }else if(!this.drag&&!this.reduced){
-      this.rotate(this.vx*dt/16+((now-this.idleSince>2000)?dt*.00015:0),this.vy*dt/16);
+      this.rotate(this.vx*dt/16+(this.aligned&&now-this.idleSince>=2000?dt*.00015:0),this.vy*dt/16);
       const friction=Math.exp(-dt/160);this.vx*=friction;this.vy*=friction;
+      this.yaw=uprightLongitude(this.group.quaternion,this.yaw,this.northUp);
     }
     for(const [i,curve] of this.curves.entries()){
       curve.getPoint(this.reduced?.5:(now*.00041+i*.63)%1,this.sample);
       this.particles.setXYZ(i,this.sample.x,this.sample.y,this.sample.z);
     }
     this.particles.needsUpdate=true;
-    if(!this.reduced)for(const [i,tape] of this.tapes.entries())tape.offset.x=(now*.00012*(i?-1:1))%1;
-    for(const [i,pin] of this.anchors.entries())pin.scale.setScalar((i===0?.035:.023)*(this.reduced?1:1+.24*Math.sin(now*.006+i)));
+    if(!this.reduced)for(const [i,pin] of this.anchors.entries()){
+      if(!getStadiumMeta(TOUR_CITIES[i].id).locked)pin.scale.setScalar(.032*(1+.24*Math.sin(now*.006+i)));
+    }
     this.renderer.render(this.scene,this.camera);
   };
   dispose(){
     if(this.disposed)return;
     this.disposed=true;cancelAnimationFrame(this.raf);this.resize.disconnect();this.abort.abort();
-    const geometries=new Set<BufferGeometry>(),materials=new Set<MeshBasicMaterial|LineBasicMaterial|PointsMaterial>();
+    const geometries=new Set<BufferGeometry>(),materials=new Set<MeshBasicMaterial|MeshStandardMaterial|LineBasicMaterial|PointsMaterial>();
     this.scene.traverse(object=>{
       if(object instanceof Mesh||object instanceof Line||object instanceof Points){
         geometries.add(object.geometry);materials.add(object.material);
       }
     });
-    geometries.forEach(item=>item.dispose());materials.forEach(item=>item.dispose());this.map.dispose();this.tapes.forEach(tape=>tape.dispose());
+    geometries.forEach(item=>item.dispose());materials.forEach(item=>item.dispose());this.map.dispose();
     this.scene.clear();this.renderer.dispose();this.renderer.forceContextLoss();this.renderer.domElement.remove();
   }
 }

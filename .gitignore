@@ -2,6 +2,8 @@
 node_modules/
 dist/
 release/
+*.zip
+assets-src/
 
 # Environment variables & local secrets
 .env

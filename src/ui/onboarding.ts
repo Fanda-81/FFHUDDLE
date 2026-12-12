@@ -9,10 +9,21 @@ export interface OnboardingStep {
 
 const STORAGE_KEY = 'ff_huddle_tutorial_done_v1';
 
-const STEPS: readonly OnboardingStep[] = [
+const isTouchDevice = () =>
+  typeof window !== 'undefined' &&
+  (window.matchMedia?.('(pointer: coarse)').matches || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0));
+
+const MOBILE_STEPS: readonly OnboardingStep[] = [
  {speaker:'李燕',role:'移动与开球',title:'左杆移动，右杆点按开球',body:'推动左摇杆移动；点按右摇杆开球。准备好即可跳过全部，直接开始。',portrait:'/assets/tutorial/guide_1.png'},
- {speaker:'郭铁军',role:'传球与防守',title:'点头顶传球，滑右杆拔旗',body:'持球时点击队友头顶标识传球；防守时朝持球人方向滑动右摇杆拔旗。',portrait:'/assets/tutorial/guide_2.png'},
+ {speaker:'郭铁军',role:'传球与防守',title:'点头顶传球，贴身自动拔旗',body:'持球时点击队友头顶标识传球；防守贴近持球人会自动拔旗。绿点外环收拢时点按可争球。',portrait:'/assets/tutorial/guide_2.png'},
 ];
+
+const PC_STEPS: readonly OnboardingStep[] = [
+ {speaker:'李燕',role:'移动与开球',title:'方向键移动，空格开球',body:'默认用方向键移动，按 1 闪避、按住 2 冲刺、按 3 打开战术簿、按 4 换镜头。按键可在设置里更改。',portrait:'/assets/tutorial/guide_1.png'},
+ {speaker:'郭铁军',role:'传球与防守',title:'Q/W/E/R 传球或切防守人',body:'默认轻按 Q/W/E/R 吊高球，按住至少 0.25 秒传平快球。防守时用这四键切人，F 切冲传手，空格点绿点抄截，贴身自动拔旗。',portrait:'/assets/tutorial/guide_2.png'},
+];
+
+const getSteps = (): readonly OnboardingStep[] => (isTouchDevice() ? MOBILE_STEPS : PC_STEPS);
 
 export class OnboardingOverlay {
   private root: HTMLElement;
@@ -97,14 +108,16 @@ export class OnboardingOverlay {
   }
 
   open(startIndex = 0): void {
-    this.index = Math.max(0, Math.min(STEPS.length - 1, startIndex));
+    const steps = getSteps();
+    this.index = Math.max(0, Math.min(steps.length - 1, startIndex));
     this.visible = true;
     this.root.hidden = false;
     this.render();
   }
 
   private render(): void {
-    const step = STEPS[this.index];
+    const steps = getSteps();
+    const step = steps[this.index];
     this.portraitEl.src = step.portrait;
     this.portraitEl.alt = `${step.speaker} · FF-HUDDLE 引导立绘`;
     this.portraitEl.classList.remove('pop');
@@ -112,16 +125,17 @@ export class OnboardingOverlay {
     this.portraitEl.classList.add('pop');
     this.speakerEl.textContent = step.speaker;
     this.roleEl.textContent = step.role;
-    this.counterEl.textContent = `${this.index + 1} / ${STEPS.length}`;
+    this.counterEl.textContent = `${this.index + 1} / ${steps.length}`;
     this.titleEl.textContent = step.title;
     this.bodyEl.textContent = step.body;
-    const isLast = this.index >= STEPS.length - 1;
+    const isLast = this.index >= steps.length - 1;
     this.nextBtn.textContent = isLast ? '开始比赛 ✓' : '下一步 →';
     this.skipStepBtn.hidden = isLast;
   }
 
   private advance(): void {
-    if (this.index + 1 < STEPS.length) {
+    const steps = getSteps();
+    if (this.index + 1 < steps.length) {
       this.index++;
       this.render();
     } else {

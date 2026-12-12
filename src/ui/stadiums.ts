@@ -1,4 +1,4 @@
-export type StadiumId = 'beijing' | 'shanghai' | 'shenzhen' | 'hangzhou' | 'sydney' | 'melbourne' | 'xmas';
+export type StadiumId = 'beijing' | 'shanghai' | 'shenzhen' | 'montreal' | 'hangzhou' | 'sydney' | 'melbourne' | 'xmas';
 export type UiLang = 'zh' | 'en';
 
 export interface StadiumMeta {
@@ -100,6 +100,22 @@ export const WORLD_STADIUMS: readonly StadiumMeta[] = [
     southEndHex: '#4a93d8',
     accentHex: '#94a3b8',
     buildingHex: '#64748b',
+  },
+  {
+    id: 'montreal',
+    locked: false,
+    name: { zh: '蒙特利尔', en: 'MONTREAL' },
+    court: { zh: '雪山公园球场', en: 'SNOWY PARK' },
+    tag: { zh: '当前开放', en: 'OPEN NOW' },
+    mapX: 256,
+    mapY: 168,
+    skyHex: '#c9d9e8',
+    horizonHex: '#e4eef7',
+    turfHex: '#6b7e57',
+    northEndHex: '#1e3a62',
+    southEndHex: '#1e3a62',
+    accentHex: '#ff6b2b',
+    buildingHex: '#94a8bd',
   },
   {
     id: 'melbourne',

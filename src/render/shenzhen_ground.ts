@@ -17,7 +17,7 @@ export function makeShenzhenPaint(flipped: boolean): CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   const yard = height * FIELD.yard / (2 * FIELD.halfLength);
   const end = Math.round((FIELD.halfLength - FIELD.goal) / FIELD.yard) * yard;
-  ctx.fillStyle = 'rgba(52, 135, 198, .74)';
+  ctx.fillStyle = 'rgba(60, 134, 188, .70)';
   ctx.fillRect(0, 0, width, end);
   ctx.fillRect(0, height - end, width, end);
 
@@ -101,6 +101,8 @@ export function buildShenzhenGround(paint: Texture, fade: number, brightness: nu
         float paintGrain = clamp(0.42 + 0.57 * blade, 0.43, 1.23);
         grass = mix(grass * 1.04, paint.rgb * paintGrain, paint.a);
       }
+      float turfLuma = dot(grass, vec3(0.299, 0.587, 0.114));
+      grass = mix(vec3(turfLuma), grass, 0.88);
       diffuseColor = vec4(grass, coverage);
     `);
   };

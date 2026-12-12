@@ -17,18 +17,31 @@ body.studio-page {
   aspect-ratio:9/16;
 }
 .studio-frame #world,.studio-frame #markers {width:100%;height:100%;}
-.studio-frame .net-entry,.studio-frame .net-status {display:none;}
+/* Task 2: 100% pure PC player visual mode in live.html — remove green 自动中/自动比赛 button, static joysticks, coach cards & debug bars */
+.studio-frame .net-entry,
+.studio-frame .net-status,
+.studio-frame #auto-match-btn,
+.studio-frame .match-stick,
+.studio-frame .studio-finger,
+.studio-frame #ff-perf,
+.studio-frame #beginner-coach-card,
+.studio-frame #coach-reopen-hint,
+.studio-frame #slowmo-hud-pill {
+  display:none !important;
+}
 .studio-frame .match-brand {max-width:40%;}
 .studio-frame #match-dialog {position:absolute;inset:0;margin:auto;}
 .studio-frame #match-dialog[open] {box-shadow:0 0 0 150vmax #17102088,5px 7px #1b1230;}
 .studio-frame .locker-overlay {position:absolute;}
+.studio-frame .pd-backdrop {position:absolute;}
+.studio-frame .pd-sheet {height:calc(100% - 16px);max-height:calc(100% - 16px);}
 .studio-frame[data-format="portrait"] .match-stick {--pad-size:clamp(52px,19vw,90px);}
 .studio-frame[data-format="portrait"] .match-stick > span {width:48%;height:48%;}
 .studio-frame[data-format="portrait"] .scoreboard {top:82px;}
 .studio-frame[data-format="portrait"] .quick-nav {top:130px;}
 .studio-preview {outline:4px solid #ff783a;outline-offset:-4px;}
 .studio-pointer {
-  position:absolute;top:0;left:0;z-index:1000;width:0;height:0;
+  position:absolute;top:0;left:0;z-index:1150;width:0;height:0;
   pointer-events:none;
 }
 .studio-arrow {position:absolute;left:-7px;top:-6px;width:35px;height:41px;filter:drop-shadow(3px 4px 0 #1b123066);}
@@ -61,7 +74,44 @@ body.studio-page {
   box-shadow:4px 6px #090613;
 }
 .studio-dock[hidden] {display:none;}
-.studio-dock h2 {font-size:16px;margin:0 0 3px;}
+.studio-dock h2 {font-size:15px;margin:0;}
+.studio-dock-header {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px;}
+.studio-dock-hide-btn {
+  padding:4px 8px !important;
+  font-size:11px !important;
+  background:#3b2c5c !important;
+  color:#fde047 !important;
+  border-color:#fcaf71 !important;
+  white-space:nowrap;
+  cursor:pointer;
+}
+.studio-dock-hint {
+  font-size:11px;
+  color:#cbd5e1;
+  text-align:center;
+  opacity:.82;
+  padding-top:2px;
+}
+.human-cursor {
+  transition:opacity .12s linear;
+}
+.human-arrow {
+  position:absolute;
+  left:-3px;
+  top:-2px;
+  filter:drop-shadow(1px 2px 2px rgba(0,0,0,.45));
+}
+.human-ripple {
+  position:absolute;
+  left:-16px;
+  top:-16px;
+  width:32px;
+  height:32px;
+  border-radius:50%;
+  border:2.5px solid rgba(255,255,255,.85);
+  opacity:0;
+  pointer-events:none;
+}
 .studio-dock button {border:2px solid #08050f;border-radius:6px;background:#ffe4aa;text-align:left;color:#1b1230;font-size:13px;font-weight:850;padding:7px;}
 .studio-dock label {display:flex;align-items:center;gap:6px;font-size:12px;}
 
@@ -75,13 +125,7 @@ body.studio-page {
   background:conic-gradient(#ff783a var(--charge,0turn),#ff783a60 0);
   box-shadow:0 0 0 3px #221635,0 0 12px #ffa45c;
 }
-.studio-frame #promo-ad {
-  right:0;transform:translateX(calc(100% - 13px));opacity:.8;
-  transition:transform 180ms ease,opacity 180ms ease;
-}
-.studio-frame #promo-ad:hover,.studio-frame #promo-ad:focus-visible {
-  transform:translateX(0);opacity:1;
-}
+
 .studio-frame[data-format="portrait"] .scoreboard {
   scale:.7;transform-origin:top center;
 }
@@ -98,3 +142,52 @@ body.studio-page {
   zoom:.7;
 }
 .studio-frame .mg-overlay {position:absolute;}
+
+/* Live Studio New-Feature Broadcast Spotlight Callout */
+.studio-feature-card {
+  position:absolute;
+  top:14px;
+  left:14px;
+  z-index:1120;
+  max-width:min(380px,calc(100% - 28px));
+  padding:9px 14px;
+  border-radius:12px;
+  background:rgba(14,17,30,.92);
+  border:2.5px solid #ff5e1a;
+  box-shadow:4px 5px 0 #090613,0 12px 28px rgba(0,0,0,.4);
+  color:#ffffff;
+  pointer-events:none;
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+.studio-feature-card[hidden] {display:none;}
+.studio-feature-tag {
+  align-self:flex-start;
+  padding:2px 7px;
+  border-radius:5px;
+  background:#ff5e1a;
+  color:#fff;
+  font-size:10px;
+  font-weight:950;
+  letter-spacing:.8px;
+}
+.studio-feature-title {
+  font-size:clamp(13px,1.55vw,18px);
+  font-weight:950;
+  color:#fde047;
+  line-height:1.2;
+}
+.studio-feature-desc {
+  font-size:clamp(11px,1.15vw,13px);
+  color:#e2e8f0;
+  line-height:1.35;
+}
+.studio-frame[data-format="portrait"] .studio-feature-card {
+  top:10px;
+  left:10px;
+  right:10px;
+  max-width:none;
+  padding:7px 11px;
+}

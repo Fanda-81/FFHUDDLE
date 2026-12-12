@@ -40,5 +40,10 @@ export async function registerGameServiceWorker(baseUrl: string, navigatorPort: 
   if (base.protocol !== 'https:' && base.hostname !== 'localhost' && base.hostname !== '127.0.0.1') return undefined;
   // Explicit absolute deployment base ending in "/" supports subdirectory hosting.
   if (!base.pathname.endsWith('/')) throw new Error('PWA baseUrl must end in /');
-  return navigatorPort.serviceWorker.register(new URL('sw.js',base).href,{scope:base.href});
+  const reg = await navigatorPort.serviceWorker.register(new URL('sw.js', base).href, {
+    scope: base.href,
+    updateViaCache: 'none',
+  });
+  void reg.update?.().catch(() => {});
+  return reg;
 }

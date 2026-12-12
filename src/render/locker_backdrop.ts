@@ -148,6 +148,21 @@ export function buildLockerBackdropScene(stadiumId: StadiumId): Scene {
       strip.position.set(x, h / 2, -24);
       root.add(m, strip);
     }
+  } else if (stadiumId === 'montreal') {
+    // Montreal snowy park pines & crisp frost-covered hills
+    const snowHill = new Mesh(new PlaneGeometry(48, 18), new MeshStandardMaterial({ color: 0xdbe6f0, roughness: 0.92 }));
+    snowHill.rotation.x = -Math.PI / 2;
+    snowHill.position.set(0, -0.01, -24);
+    root.add(snowHill);
+    const pineMat = new MeshStandardMaterial({ color: 0x2a4a3f, roughness: 0.88 });
+    const frostMat = new MeshStandardMaterial({ color: 0xeef5fc, roughness: 0.92 });
+    for (const [tx, h] of [[-9.2, 6.2], [-4.4, 5.2], [4.6, 5.8], [9.4, 6.6]] as const) {
+      const tree = new Mesh(new ConeGeometry(2.1, h, 8), pineMat);
+      tree.position.set(tx, h * 0.5, -22);
+      const cap = new Mesh(new ConeGeometry(1.35, h * 0.45, 8), frostMat);
+      cap.position.set(tx, h * 0.78, -22);
+      root.add(tree, cap);
+    }
   } else if (stadiumId === 'melbourne') {
     // Sunlit coastal mural blocks + warm golden sun disc
     const sunDisc = new Mesh(new SphereGeometry(3.2, 14, 10), new MeshBasicMaterial({ color: 0xffe48f }));

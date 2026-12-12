@@ -1,5 +1,5 @@
 import type { DefensePlan, OffensePlaySpec } from '../playbook';
-import { DEFENSE_PLANS, DEFENSE_WEIGHTS, OFFENSE_PLAYS } from '../playbook';
+import { DEFENSE_PLANS, DEFENSE_WEIGHTS, isRedZone, OFFENSE_PLAYS, pickRedZoneDefense } from '../playbook';
 export interface PlayHistory {
     yards: number;
     depth: number;
@@ -25,8 +25,8 @@ export interface CoachContext {
 export class AICoach {
 
 
-    defense(c: CoachContext, rand: () => number): DefensePlan { if (c.goalDistance <= 7)
-        return DEFENSE_PLANS[8]; const weights = Array.from(DEFENSE_WEIGHTS, Number); if (c.distance >= 12 || c.history.longRate > .4) {
+    defense(c: CoachContext, rand: () => number): DefensePlan { if (isRedZone(c.goalDistance))
+        return pickRedZoneDefense(rand); const weights = Array.from(DEFENSE_WEIGHTS, Number); if (c.distance >= 12 || c.history.longRate > .4) {
         weights[4] *= 1.6;
         weights[5] *= 2;
     } if (c.distance <= 3) {

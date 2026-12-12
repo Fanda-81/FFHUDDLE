@@ -11,12 +11,20 @@ const pwa = {
   name:'ffhuddle-pwa',
   transformIndexHtml: {
     order:'post',
-    handler: (_html, context) => context.path.endsWith("live.html") ? [] : [
-      {tag:'link',attrs:{rel:'manifest',href:'./manifest.json'},injectTo:'head'},
-      {tag:'link',attrs:{rel:'apple-touch-icon',href:'./pwa-icon-180.png'},injectTo:'head'},
-      {tag:'meta',attrs:{name:'apple-mobile-web-app-capable',content:'yes'},injectTo:'head'},
-      {tag:'meta',attrs:{name:'apple-mobile-web-app-status-bar-style',content:'black-translucent'},injectTo:'head'},
-    ],
+    handler: (html, context) => {
+      if (context.path.endsWith("live.html")) return [];
+      const rewritten = html
+        .replaceAll('href="/manifest.json"', 'href="./manifest.json"')
+        .replaceAll('href="/pwa-icon-180.png"', 'href="./pwa-icon-180.png"')
+        .replaceAll('href="/pwa-icon-192.png"', 'href="./pwa-icon-192.png"');
+      const tags = [];
+      if (!rewritten.includes('rel="icon"')) tags.push({tag:'link',attrs:{rel:'icon',type:'image/png',sizes:'192x192',href:'./pwa-icon-192.png'},injectTo:'head'});
+      if (!rewritten.includes('rel="manifest"')) tags.push({tag:'link',attrs:{rel:'manifest',href:'./manifest.json'},injectTo:'head'});
+      if (!rewritten.includes('rel="apple-touch-icon"')) tags.push({tag:'link',attrs:{rel:'apple-touch-icon',href:'./pwa-icon-180.png'},injectTo:'head'});
+      if (!rewritten.includes('apple-mobile-web-app-capable')) tags.push({tag:'meta',attrs:{name:'apple-mobile-web-app-capable',content:'yes'},injectTo:'head'});
+      if (!rewritten.includes('apple-mobile-web-app-status-bar-style')) tags.push({tag:'meta',attrs:{name:'apple-mobile-web-app-status-bar-style',content:'black-translucent'},injectTo:'head'});
+      return { html: rewritten, tags };
+    },
   },
   generateBundle(_options,bundle) {
     const index = Object.values(bundle).find(item=>item.type==='chunk'&&item.isEntry&&item.facadeModuleId?.replaceAll('\\','/').endsWith('/index.html'));

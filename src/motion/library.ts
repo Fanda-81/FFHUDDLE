@@ -1,6 +1,6 @@
 import { AnimationClip } from 'three';
 import type { MotionKind } from '../contracts';
-import { GODOT_RECEPTION_MOTIONS } from '../contracts/godot_motion';
+import { GODOT_EXTRA_GAMEPLAY_MOTIONS, GODOT_RECEPTION_MOTIONS } from '../contracts/godot_motion';
 
 /**
  * Formal Animation Library Registry aligned with conversation 44047200-bedc-4d6a-b2b2-644d4d5fb499
@@ -35,6 +35,10 @@ export const MOTION_LIBRARY: Readonly<Partial<Record<MotionKind, MotionSlotSpec>
     return [clip, { clip, slotId: clip, tier: 4, layer: upper ? 'L1_UPPER_MASK' : 'L0_BASE',
       driveMode: upper ? 'MSK' : 'PHY', fadeIn: .09, upperMaskAllowed: upper }];
   })),
+  ...Object.fromEntries(GODOT_EXTRA_GAMEPLAY_MOTIONS.map((clip): [MotionKind, MotionSlotSpec] => [
+    clip,
+    { clip, slotId: clip, tier: 3, layer: 'L0_BASE', driveMode: 'CRV', fadeIn: 0.08 },
+  ])),
   rusher_ready: {clip:'rusher_ready',slotId:'MC_RUSHER_READY',tier:3,layer:'L0_BASE',driveMode:'CRV',fadeIn:.08},
   rusher_ready_mirror: {clip:'rusher_ready_mirror',slotId:'MC_RUSHER_READY_MIRROR',tier:3,layer:'L0_BASE',driveMode:'CRV',fadeIn:.08},
   rusher_accel: {clip:'rusher_accel',slotId:'MC_RUSHER_ACCEL',tier:3,layer:'L0_BASE',driveMode:'CRV',fadeIn:.08},
@@ -72,7 +76,7 @@ export const MOTION_LIBRARY: Readonly<Partial<Record<MotionKind, MotionSlotSpec>
     tier: 1,
     layer: 'L0_BASE',
     driveMode: 'PHY',
-    fadeIn: 0.16,
+    fadeIn: 0.09,
   },
   jog: {
     clip: 'jog',
@@ -80,7 +84,7 @@ export const MOTION_LIBRARY: Readonly<Partial<Record<MotionKind, MotionSlotSpec>
     tier: 1,
     layer: 'L0_BASE',
     driveMode: 'PHY',
-    fadeIn: 0.14,
+    fadeIn: 0.09,
     refSpeed: 2.8,
     phaseSyncGroup: 'gait',
   },
@@ -90,7 +94,7 @@ export const MOTION_LIBRARY: Readonly<Partial<Record<MotionKind, MotionSlotSpec>
     tier: 1,
     layer: 'L0_BASE',
     driveMode: 'PHY',
-    fadeIn: 0.12,
+    fadeIn: 0.08,
     refSpeed: 5.4,
     phaseSyncGroup: 'gait',
   },
@@ -100,7 +104,7 @@ export const MOTION_LIBRARY: Readonly<Partial<Record<MotionKind, MotionSlotSpec>
     tier: 1,
     layer: 'L0_BASE',
     driveMode: 'PHY',
-    fadeIn: 0.12,
+    fadeIn: 0.09,
     refSpeed: 2.6,
   },
   cut_left: {

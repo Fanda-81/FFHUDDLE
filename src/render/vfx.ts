@@ -20,6 +20,7 @@ import {
 } from 'three';
 import type { PlayerState } from '../core/simulation';
 import { FIELD } from '../core/match';
+import { CHRISTMAS_FOAM_CUBE_SPEC } from './street';
 
 interface PylonState {
   pivot: Group;
@@ -527,170 +528,229 @@ interface FoamCubeBody {
 }
 
 /**
- * Reserved Foam-Pit Dive Celebration VFX (`triggerFoamPitDive`):
- * Launches 48 tumbling colorful 3D foam cubes when a player dives into the North or South foam pit!
+ * Full-size Christmas Foam Pit splash cubes matching the pit's original cubes 1:1 in geometry & palette.
+ * Pre-allocated zero-GC 3-slot InstancedMesh pool (3 divers × 8 full-size cubes = 24, matching 6~10 per diver)
+ * that arcs up with natural tumbling spin and falls back into the foam pit under gravity.
  */
 export class FoamPitSplash {
   readonly root = new Group();
-  private readonly count = 48;
+  private readonly slots = 3;
+  readonly perSlot = 8; // 6 ~ 10 full-size cubes ejected per diver landing
+  private readonly count = 24;
   private mesh: InstancedMesh;
   private bodies: FoamCubeBody[] = [];
+  private slotLife = [0, 0, 0];
+  private nextSlot = 0;
   private dummy = new Object3D();
-  private life = 0;
-  private readonly maxLife = 2.6;
+  private readonly maxLife = 1.45;
+  private seed = 1;
+
+  readonly cubeWorldSize = CHRISTMAS_FOAM_CUBE_SPEC.worldSize;
 
   constructor() {
-    const geo = new BoxGeometry(0.46, 0.46, 0.46);
-    const mat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.02 });
+    const [wx, wy, wz] = CHRISTMAS_FOAM_CUBE_SPEC.worldSize;
+    const geo = new BoxGeometry(wx, wy, wz);
+    const mat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0.02 });
     this.mesh = new InstancedMesh(geo, mat, this.count);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
 
-    const palette = [0x52e5ff, 0xffe66d, 0xff6b81, 0xc084fc, 0x4ade80, 0xf8fafc];
+    const palette = CHRISTMAS_FOAM_CUBE_SPEC.paletteHex;
     const tmpCol = new Color();
+    const hsl = { h: 0, s: 0, l: 0 };
     for (let i = 0; i < this.count; i++) {
-      tmpCol.setHex(palette[i % palette.length]);
+      const hex = palette[i % palette.length];
+      tmpCol.setHex(hex);
+      if (hex !== 0xf4f6f8) {
+        tmpCol.getHSL(hsl);
+        tmpCol.setHSL(hsl.h, Math.max(0, hsl.s * (1 - CHRISTMAS_FOAM_CUBE_SPEC.desaturateAmount)), hsl.l);
+      }
       this.mesh.setColorAt(i, tmpCol);
-      this.bodies.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, vrx: 0, vry: 0, scale: 1 });
+      this.bodies.push({ x: 0, y: -99, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, vrx: 0, vry: 0, scale: 0 });
     }
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     this.root.add(this.mesh);
   }
 
-  /** Reserved public trigger: fire when a touchdown scorer dives into the endzone exterior foam pit! */
   triggerFoamPitDive(side: EndzoneSide, x = 0): void {
-    this.life = this.maxLife;
-    const pitZ = side === 'north' ? -(FIELD.halfLength + 2.2) : FIELD.halfLength + 2.2;
-    const clampedX = Math.max(-5.2, Math.min(5.2, x));
-    let seed = ((Math.abs(Math.floor(clampedX * 100)) + (side === 'north' ? 401 : 809)) ^ 0x9e3779b9) >>> 0;
-    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const pitZ = side === 'north' ? -CHRISTMAS_FOAM_CUBE_SPEC.pitCenterZ : CHRISTMAS_FOAM_CUBE_SPEC.pitCenterZ;
+    this.land(Math.max(-CHRISTMAS_FOAM_CUBE_SPEC.pitHalfWidth, Math.min(CHRISTMAS_FOAM_CUBE_SPEC.pitHalfWidth, x)), pitZ);
+  }
 
-    for (let i = 0; i < this.count; i++) {
-      const b = this.bodies[i];
-      const angle = rnd() * Math.PI * 2;
-      const spd = 1.6 + rnd() * 4.4;
-      b.x = clampedX + (rnd() - 0.5) * 2.2;
-      b.y = 0.45 + rnd() * 0.4;
-      b.z = pitZ + (rnd() - 0.5) * 1.4;
+  private random(): number {
+    this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
+    return this.seed / 4294967296;
+  }
+
+  land(x: number, z: number): void {
+    const slot = this.nextSlot;
+    this.nextSlot = (this.nextSlot + 1) % this.slots;
+    this.slotLife[slot] = this.maxLife;
+    this.seed = ((Math.floor(x * 100) ^ Math.floor(z * 100) ^ (slot * 0x517cc1b7)) ^ 0x9e3779b9) >>> 0;
+
+    const start = slot * this.perSlot;
+    const scaleSpan = CHRISTMAS_FOAM_CUBE_SPEC.scaleMax - CHRISTMAS_FOAM_CUBE_SPEC.scaleMin;
+    for (let k = 0; k < this.perSlot; k++) {
+      const b = this.bodies[start + k];
+      const angle = this.random() * Math.PI * 2;
+      const spd = 1.1 + this.random() * 2.8;
+      b.x = x + (this.random() - 0.5) * 1.15;
+      b.y = 0.34 + this.random() * 0.24;
+      b.z = z + (this.random() - 0.5) * 0.95;
       b.vx = Math.cos(angle) * spd;
-      b.vy = 4.5 + rnd() * 5.2;
-      b.vz = Math.sin(angle) * spd * 0.85;
-      b.rx = rnd() * Math.PI;
-      b.ry = rnd() * Math.PI;
-      b.rz = rnd() * Math.PI;
-      b.vrx = (rnd() - 0.5) * 10;
-      b.vry = (rnd() - 0.5) * 10;
-      b.scale = 0.72 + rnd() * 0.52;
+      b.vy = 2.6 + this.random() * 2.9;
+      b.vz = Math.sin(angle) * spd * 0.72;
+      b.rx = (this.random() - 0.5) * 0.85;
+      b.ry = this.random() * Math.PI;
+      b.rz = (this.random() - 0.5) * 0.85;
+      b.vrx = (this.random() - 0.5) * 7.5;
+      b.vry = (this.random() - 0.5) * 7.5;
+      b.scale = CHRISTMAS_FOAM_CUBE_SPEC.scaleMin + this.random() * scaleSpan;
     }
     this.mesh.visible = true;
   }
 
   clear(): void {
-    this.life = 0;
+    for (let s = 0; s < this.slots; s++) this.slotLife[s] = 0;
+    this.nextSlot = 0;
     this.mesh.visible = false;
   }
 
   update(dt: number): void {
-    if (this.life <= 0) return;
-    this.life = Math.max(0, this.life - dt);
-    if (this.life <= 0) {
+    let anyActive = false;
+    for (let s = 0; s < this.slots; s++) {
+      if (this.slotLife[s] > 0) {
+        this.slotLife[s] = Math.max(0, this.slotLife[s] - dt);
+        if (this.slotLife[s] > 0) anyActive = true;
+      }
+    }
+    if (!anyActive) {
       this.mesh.visible = false;
       return;
     }
-    const fadeScale = Math.min(1, this.life / 0.55);
-    const drag = Math.exp(-dt * 1.3);
-    for (let i = 0; i < this.count; i++) {
-      const b = this.bodies[i];
-      b.vx *= drag;
-      b.vz *= drag;
-      b.vy -= 13.5 * dt;
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      b.z += b.vz * dt;
-      if (b.y < 0.32) {
-        b.y = 0.32;
-        b.vy = Math.abs(b.vy) > 1.2 ? -b.vy * 0.38 : 0;
-        b.vx *= 0.65;
-        b.vz *= 0.65;
+
+    const drag = Math.exp(-dt * 1.15);
+    const pitFloorY = 0.28;
+    for (let s = 0; s < this.slots; s++) {
+      const life = this.slotLife[s];
+      const start = s * this.perSlot;
+      const fadeScale = life <= 0 ? 0 : Math.min(1, life / 0.35);
+      for (let k = 0; k < this.perSlot; k++) {
+        const idx = start + k;
+        const b = this.bodies[idx];
+        if (life > 0) {
+          b.vx *= drag;
+          b.vz *= drag;
+          b.vy -= 12.2 * dt;
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          b.z += b.vz * dt;
+          if (b.y < pitFloorY) {
+            b.y = pitFloorY;
+            b.vy = Math.abs(b.vy) > 1.1 ? -b.vy * 0.32 : 0;
+            b.vx *= 0.62;
+            b.vz *= 0.62;
+            b.vrx *= 0.65;
+            b.vry *= 0.65;
+          }
+          b.rx += b.vrx * dt;
+          b.ry += b.vry * dt;
+          this.dummy.position.set(b.x, b.y, b.z);
+          this.dummy.rotation.set(b.rx, b.ry, b.rz);
+          this.dummy.scale.setScalar(b.scale * fadeScale);
+        } else {
+          this.dummy.position.set(0, -99, 0);
+          this.dummy.scale.setScalar(0);
+        }
+        this.dummy.updateMatrix();
+        this.mesh.setMatrixAt(idx, this.dummy.matrix);
       }
-      b.rx += b.vrx * dt;
-      b.ry += b.vry * dt;
-      this.dummy.position.set(b.x, b.y, b.z);
-      this.dummy.rotation.set(b.rx, b.ry, b.rz);
-      this.dummy.scale.setScalar(b.scale * fadeScale);
-      this.dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, this.dummy.matrix);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
   }
-}
 
-interface DroppedFlagBody {
-  mesh: Mesh;
-  vx: number;
-  vy: number;
-  vz: number;
-  vrx: number;
-  vrz: number;
-  settled: boolean;
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    (this.mesh.material as MeshStandardMaterial).dispose();
+  }
 }
 
 /**
- * Physical 3D dropped flag entities rendered on the turf at the exact `dropPosition`
- * emitted by Codex's `pullFlag()` rule engine! Cleared cleanly on every new down.
+ * Lightweight pre-allocated grass/turf dust particle puffs for loose-ball bounces & hard cuts.
+ * Zero per-frame allocations!
  */
-export class DroppedFlagsFX {
-  readonly root = new Group();
-  private items: DroppedFlagBody[] = [];
-  private geo = new BoxGeometry(0.08, 0.34, 0.015);
+export class TurfDustFX {
+  readonly root: Points;
+  private readonly max = 48;
+  private positions: Float32Array;
+  private velocities: Float32Array;
+  private life: Float32Array;
+  private cursor = 0;
+  private mat: PointsMaterial;
 
-  spawn(x: number, y: number, z: number, colorHex = 0xffcc46): void {
-    const mat = new MeshStandardMaterial({ color: colorHex, roughness: 0.72, side: DoubleSide });
-    const mesh = new Mesh(this.geo, mat);
-    mesh.position.set(x, Math.max(0.25, y), z);
-    mesh.rotation.set(0.3, Math.random() * Math.PI * 2, 0.2);
-    mesh.castShadow = true;
-    this.root.add(mesh);
-    const angle = Math.random() * Math.PI * 2;
-    this.items.push({
-      mesh,
-      vx: Math.cos(angle) * 1.15,
-      vy: 1.85,
-      vz: Math.sin(angle) * 1.15,
-      vrx: (Math.random() - 0.5) * 9,
-      vrz: (Math.random() - 0.5) * 9,
-      settled: false,
+  constructor() {
+    this.positions = new Float32Array(this.max * 3);
+    this.velocities = new Float32Array(this.max * 3);
+    this.life = new Float32Array(this.max);
+    for (let i = 0; i < this.max; i++) this.positions[i * 3 + 1] = -99;
+    const geo = new BufferGeometry();
+    const attr = new BufferAttribute(this.positions, 3);
+    attr.setUsage(DynamicDrawUsage);
+    geo.setAttribute('position', attr);
+    this.mat = new PointsMaterial({
+      color: 0xdbe6b8,
+      size: 0.24,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
     });
+    this.root = new Points(geo, this.mat);
+    this.root.frustumCulled = false;
+  }
+
+  burst(x: number, z: number, strength = 0.8): void {
+    const count = Math.max(6, Math.round(12 * strength));
+    for (let k = 0; k < count; k++) {
+      const i = this.cursor++ % this.max;
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (0.7 + Math.random() * 1.9) * strength;
+      this.positions[i * 3] = x + Math.cos(ang) * 0.14;
+      this.positions[i * 3 + 1] = 0.12;
+      this.positions[i * 3 + 2] = z + Math.sin(ang) * 0.14;
+      this.velocities[i * 3] = Math.cos(ang) * spd;
+      this.velocities[i * 3 + 1] = (1.2 + Math.random() * 1.8) * strength;
+      this.velocities[i * 3 + 2] = Math.sin(ang) * spd;
+      this.life[i] = 0.42 + Math.random() * 0.28;
+    }
+    (this.root.geometry.getAttribute('position') as BufferAttribute).needsUpdate = true;
   }
 
   clear(): void {
-    for (const item of this.items) {
-      item.mesh.removeFromParent();
-      (item.mesh.material as MeshStandardMaterial).dispose();
-    }
-    this.items = [];
+    this.life.fill(0);
+    for (let i = 0; i < this.max; i++) this.positions[i * 3 + 1] = -99;
+    (this.root.geometry.getAttribute('position') as BufferAttribute).needsUpdate = true;
   }
 
   update(dt: number): void {
-    for (const item of this.items) {
-      if (item.settled) continue;
-      item.vy -= 9.8 * dt;
-      item.mesh.position.x += item.vx * dt;
-      item.mesh.position.y += item.vy * dt;
-      item.mesh.position.z += item.vz * dt;
-      item.mesh.rotation.x += item.vrx * dt;
-      item.mesh.rotation.z += item.vrz * dt;
-      if (item.mesh.position.y <= 0.068) {
-        item.mesh.position.y = 0.068;
-        item.mesh.rotation.x = Math.PI / 2;
-        item.mesh.rotation.z = 0;
-        item.settled = true;
+    let dirty = false;
+    for (let i = 0; i < this.max; i++) {
+      if (this.life[i] <= 0) continue;
+      dirty = true;
+      this.life[i] -= dt;
+      if (this.life[i] <= 0) {
+        this.positions[i * 3 + 1] = -99;
+        continue;
       }
+      this.velocities[i * 3 + 1] -= 5.8 * dt;
+      this.positions[i * 3] += this.velocities[i * 3] * dt;
+      this.positions[i * 3 + 1] = Math.max(0.06, this.positions[i * 3 + 1] + this.velocities[i * 3 + 1] * dt);
+      this.positions[i * 3 + 2] += this.velocities[i * 3 + 2] * dt;
     }
+    if (dirty) (this.root.geometry.getAttribute('position') as BufferAttribute).needsUpdate = true;
   }
 
   dispose(): void {
-    this.clear();
-    this.geo.dispose();
+    this.root.geometry.dispose();
+    this.mat.dispose();
   }
 }

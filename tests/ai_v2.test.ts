@@ -4,7 +4,7 @@ import { DefensiveCoordinator, FieldCoordinates, RuleValidator, type Observation
 import { DEFENSE_PLANS, OFFENSE_PLAYS, buildRouteWaypoints } from '../src/core/playbook';
 const player = (id: string, slot: number, x: number, z: number) => ({ id, slot, position: { x, z }, velocity: { x: 0, z: 2 }, maxSpeed: 5.4, recovery: 0 });
 function observation(): Observation { return { now: 1, los: 0, direction: 1, yard: 1, halfWidth: 12.5, halfLength: 35, goal: 25, phase: 'live', plan: DEFENSE_PLANS[3], receivers: [player('C', 1, 0, 3), player('X', 2, -8, 12), player('Y', 3, 3, 4), player('Z', 4, 8, 15)], defenders: [player('R', 0, 0, 8), player('L', 1, -8, 5), player('R2', 2, 8, 5), player('SS', 3, 6, 12), player('FS', 4, -6, 12)], qb: player('QB', 0, 0, -2), passed: false, exchanged: false, ball: { x: 0, z: -2 } }; }
-test('18 canonical plays load and routes remain bounded under direction mirrors and end-zone truncation', () => { assert.equal(OFFENSE_PLAYS.length, 18); assert.equal(DEFENSE_PLANS.length, 9); for (const play of OFFENSE_PLAYS)
+test('18 canonical plays load and routes remain bounded under direction mirrors and end-zone truncation', () => { assert.equal(OFFENSE_PLAYS.length, 18); assert.equal(DEFENSE_PLANS.length, 11); for (const play of OFFENSE_PLAYS)
     for (const d of [-1, 1])
         for (const z of [-28, 0, 28])
             for (const route of Object.values(play.routes))
@@ -39,3 +39,37 @@ test('defense decisions mirror in field coordinates without screen-space assumpt
 } });
 test('interception prediction uses observable flight and rejects unreachable contests', () => { const p = new InterceptionPredictor(), result = p.predict({ position: { x: 0, y: 2, z: 0 }, velocity: { x: 4, y: 0, z: 8 }, acceleration: { x: 0, y: -10, z: 0 } }); assert.ok(result.seconds > .3 && result.seconds < .5); assert.equal(p.reachable({ x: 20, z: 20 }, result.point, result.seconds, 5, .2), false); });
 test('pursuit leads motion and adapts to physical speed without teleporting', () => { const p = new PursuitController(), holder = { position: { x: 3, z: 3 }, velocity: { x: 0, z: 4 } }; const slow = p.target({ x: 0, z: 0 }, holder, 3), fast = p.target({ x: 0, z: 0 }, holder, 8); assert.ok(slow.z >= fast.z && fast.z > 3); });
+import { readFileSync } from 'node:fs';
+import { MatchSimulation } from '../src/core/match';
+import type { MotionManifest } from '../src/contracts';
+test('zone defenders match lineup side on real snaps and never cross inward abandoning outside X/Z', () => {
+  const manifest: MotionManifest = JSON.parse(readFileSync(new URL('../public/assets/motion.json', import.meta.url), 'utf8'));
+  const specs = new Map(manifest.clips.map(c => [c.name, c]));
+  for (const planId of ['D01', 'D04'] as const) {
+    const m = new MatchSimulation(specs, 20261209);
+    m.setOffensePlay('O07');
+    m.setDefensePlan(planId);
+    m.activeDefensePlan = DEFENSE_PLANS.find(p => p.id === planId)!;
+    // Home offense (d = -1): X is on left (x < -8), Z is on right (x > +8)
+    m.restart('home');
+    m.activeDefensePlan = DEFENSE_PLANS.find(p => p.id === planId)!;
+    (m as unknown as { networkPlayCalls?: { offense?: string; defense?: string } }).networkPlayCalls = { offense: 'O07', defense: planId };
+    m.restart('home');
+    m.snap();
+    for (let i = 0; i < 45; i++) m.step(1 / 60, { move: { x: 0, z: 0 }, sprint: true });
+    // Defense slots: defenseBase = 5 -> [LB=5, CB1=6, CB2=7, SS=8, FS=9]
+    const cb1 = m.players[6], cb2 = m.players[7], ss = m.players[8], fs = m.players[9];
+    assert.ok(cb1.position.x < -4.0, `${planId} CB1 must stay left covering X, got x=${cb1.position.x}`);
+    assert.ok(cb2.position.x > 4.0, `${planId} CB2 must stay right covering Z, got x=${cb2.position.x}`);
+    assert.ok(fs.position.x < -1.0, `${planId} FS must stay deep-left, got x=${fs.position.x}`);
+    assert.ok(ss.position.x > 1.0, `${planId} SS must stay deep-right, got x=${ss.position.x}`);
+    // Also verify Away offense (d = +1) mirrored sides never cross!
+    m.restart('away');
+    m.snap();
+    for (let i = 0; i < 45; i++) m.step(1 / 60, { move: { x: 0, z: 0 }, sprint: true });
+    // Away offense -> Home defense slots: defenseBase = 0 -> [LB=0, CB1=1, CB2=2, SS=3, FS=4]
+    // Under d = +1, lateralSign = -1 so CB1 is on +X, CB2 is on -X, FS is on +X, SS is on -X
+    assert.ok(m.players[1].position.x > 4.0, `${planId} away-off CB1 must stay on +X side`);
+    assert.ok(m.players[2].position.x < -4.0, `${planId} away-off CB2 must stay on -X side`);
+  }
+});

@@ -6,6 +6,7 @@ import { AnimationMixer, Bone, Box3, Mesh, SkinnedMesh, Vector3 } from 'three';
 import { loadNumericAsset } from '../tools/numeric_asset.ts';
 import { createDatabase, type MotionIndex } from '../src/motion/database.ts';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { isBannedMotionClip } from '../src/logic/receiving.ts';
 import { ActorView } from '../src/render/actors.ts';
 import { DEFAULT_ROSTER_LOOKS, hairStylesForGender } from '../src/render/wardrobe';
 import { createPlayer } from '../src/core/simulation.ts';
@@ -45,7 +46,7 @@ test('real exported rig: every clip moves, clone bones are independent, source s
     if(frame%8!==0)continue;
     for(const shoe of actorShoes){shoe.skeleton.update();for(let i=0;i<shoe.geometry.getAttribute('position').count;i++){const v=shoe.getVertexPosition(i,new Vector3());shoe.localToWorld(v);correctedMin=Math.min(correctedMin,v.y);}}
    }
-   assert.equal(actor.clip,spec.name as MotionKind);assert.ok(correctedMin>=(isReveal?-0.005:.043),`${spec.name} sole penetrates field: ${correctedMin}`);actor.dispose();
+   assert.equal(actor.clip,isBannedMotionClip(spec.name)?'idle':spec.name as MotionKind);assert.ok(correctedMin>=(isReveal?-0.005:.043),`${spec.name} sole penetrates field: ${correctedMin}`);actor.dispose();
   }
  const actor = new ActorView({model:gltf.scene,clips:gltf.animations,manifest,database}, 0xffaa55);
  const documentBefore = Object.getOwnPropertyDescriptor(globalThis,'document');

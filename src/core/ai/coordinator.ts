@@ -1,7 +1,7 @@
 import { PursuitController } from './pursuit';
 import { InterceptionPredictor, type BallObservation } from './interception_predictor';
 import type { Vec2 } from '../../contracts';
-import type { DefensePlan, DefenseSlot, OffenseSlot } from '../playbook';
+import { isRedZone, redZoneMaxDepthYards, RED_ZONE_GOAL_LINE_YARDS, type DefensePlan, type DefenseSlot, type OffenseSlot } from '../playbook';
 export type Difficulty = 'Rookie' | 'Pro' | 'All-Pro' | 'Elite';
 export const AI_CONFIG = { decisionSeconds: .12, predictionSeconds: .35, cushionYards: 2.8, deepBaseYards: 12, handoffSeconds: .45, lockSeconds: .5, weights: { deep: .30, open: .25, touchdown: .20, qb: .15, uncovered: .10 } } as const;
 export const DIFFICULTIES: Record<Difficulty, {
@@ -35,6 +35,8 @@ export interface Observation {
     now: number;
     los: number;
     direction: number;
+    /** Sign mapping field-local +X (playbook right) to world +X; defaults to `direction` for unit-test parity. */
+    lateralSign?: number;
     yard: number;
     halfWidth: number;
     halfLength: number;
@@ -47,6 +49,8 @@ export interface Observation {
     holder?: ObservablePlayer;
     passed: boolean;
     exchanged: boolean;
+    /** False during initial 0.38s run-play recognition delay so non-rush coverage tracks decoy clear-out routes! */
+    runRecognized?: boolean;
     ball: Vec2;
     flight?: BallObservation;
 }
@@ -54,11 +58,17 @@ const slots: DefenseSlot[] = ['LB', 'CB1', 'CB2', 'SS', 'FS'];
 const offense: OffenseSlot[] = ['QB', 'C', 'X', 'Y', 'Z'];
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const distance = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);
-/** Field-local units: yards, with +d always toward the opponent goal. */
+/** Field-local units: yards, with +d always toward the opponent goal and +x aligned with playbook right. */
 export class FieldCoordinates {
-    constructor(readonly los: number, readonly direction: number, readonly yard: number, readonly lateralScale = yard) { }
-    local(p: Vec2) { return { x: p.x * this.direction / this.lateralScale, d: (p.z - this.los) * this.direction / this.yard }; }
-    world(x: number, d: number): Vec2 { return { x: x * this.direction * this.lateralScale, z: this.los + d * this.direction * this.yard }; }
+    constructor(
+        readonly los: number,
+        readonly direction: number,
+        readonly yard: number,
+        readonly lateralScale = yard,
+        readonly lateralSign = direction,
+    ) { }
+    local(p: Vec2) { return { x: p.x * this.lateralSign / this.lateralScale, d: (p.z - this.los) * this.direction / this.yard }; }
+    world(x: number, d: number): Vec2 { return { x: x * this.lateralSign * this.lateralScale, z: this.los + d * this.direction * this.yard }; }
 }
 /** Snap-time eligibility is independent of the declared blitzer signal. */
 export class RuleValidator {
@@ -110,15 +120,44 @@ export class DefensiveCoordinator {
     private next = 0;
     private localSwitchUntil=0;
     private switchTargets=new Map<string,string>();
+    private zoneJitter = new Map<string, { x: number; d: number; phase: number }>();
     private play = '';
     private evaluator = new ReceiverThreatEvaluator();
     private predictor = new InterceptionPredictor();
     private pursuit = new PursuitController();
-    snap(o: Observation) { this.rules.snap(o.defenders, o.los, o.direction, o.yard); this.handoffs.reset(); this.decisions.clear(); this.next = 0; this.play = o.plan.id; }
+    snap(o: Observation) {
+        this.rules.snap(o.defenders, o.los, o.direction, o.yard);
+        this.handoffs.reset();
+        this.decisions.clear();
+        this.zoneJitter.clear();
+        let jitterSeed = ((this.randomState ^ 0x9e3779b9) >>> 0) || 1;
+        const nextJitter = () => {
+            jitterSeed ^= jitterSeed << 13;
+            jitterSeed ^= jitterSeed >>> 17;
+            jitterSeed ^= jitterSeed << 5;
+            return (jitterSeed >>> 0) / 4294967296;
+        };
+        for (const p of o.defenders) {
+            this.zoneJitter.set(p.id, {
+                x: (nextJitter() - 0.5) * 2.2,
+                d: (nextJitter() - 0.5) * 1.4,
+                phase: nextJitter() * Math.PI * 2,
+            });
+        }
+        this.next = 0;
+        this.play = o.plan.id;
+    }
     update(o: Observation, force = false) {
+        const goalDistYards = ((o.direction * o.goal - o.los) * o.direction) / o.yard;
+        const endzoneDepthYards = (o.halfLength - o.goal) / o.yard;
+        const inRedZone = isRedZone(goalDistYards);
+        const isGoalLineTight = inRedZone && goalDistYards <= RED_ZONE_GOAL_LINE_YARDS;
+        const maxRedZoneDepth = inRedZone ? redZoneMaxDepthYards(goalDistYards, endzoneDepthYards) : 44;
+        const baseInterval = Math.max(AI_CONFIG.decisionSeconds, DIFFICULTIES[this.difficulty].reaction);
         if (!force && o.now < this.next)
             return;
-        this.next = o.now + Math.max(AI_CONFIG.decisionSeconds, DIFFICULTIES[this.difficulty].reaction);
+        // Sharper break reaction on short Red Zone routes (30% tighter decision interval)
+        this.next = o.now + (inRedZone ? Math.max(0.08, baseInterval * 0.7) : baseInterval);
         if (this.play !== o.plan.id) {
             this.handoffs.reset();
             this.play = o.plan.id;
@@ -131,7 +170,14 @@ export class DefensiveCoordinator {
         const chosen = new Map<string, number>();
         const difficulty = DIFFICULTIES[this.difficulty];
         const cfg = { ...difficulty, prediction: this.random() < difficulty.error ? 0 : difficulty.prediction };
-        const field = new FieldCoordinates(o.los, o.direction, o.yard, o.halfWidth / 12.5);
+        const lateralSign = o.lateralSign ?? o.direction;
+        const field = new FieldCoordinates(o.los, o.direction, o.yard, o.halfWidth / 12.5, lateralSign);
+        // Precompute defender proximity ranking to active ball carrier for staggered pursuit vs predictive cutoff
+        const pursuitRank = new Map<string, number>();
+        if (o.holder && (o.exchanged || o.passed)) {
+            const byDist = [...o.defenders].sort((a, b) => distance(a.position, o.holder!.position) - distance(b.position, o.holder!.position));
+            byDist.forEach((d, idx) => pursuitRank.set(d.id, idx));
+        }
         // Deep responsibilities are allocated first; position/role never overrides the selected assignment.
         const ordered = o.defenders.map((p, i) => ({ p, slot: slots[i] })).sort((a, b) => Number(!!o.plan.assignments[b.slot]?.deep) - Number(!!o.plan.assignments[a.slot]?.deep));
         for (const { p, slot } of ordered) {
@@ -141,13 +187,36 @@ export class DefensiveCoordinator {
             let state: DefensiveState = 'READ_RELEASE';
             let handoff: Decision['handoff'] = 'none';
             const legalRush = this.rules.legalRush(p.id, o.passed, o.exchanged);
+            const runCommit = o.passed || (o.exchanged && (o.runRecognized !== false || rush));
             if (o.phase === 'dead' || o.phase === 'over')
                 state = 'DEAD_BALL';
             else if (o.phase === 'ready')
                 state = 'PRE_SNAP';
-            else if (o.holder && (o.exchanged || o.passed)) {
-                state = 'PURSUE_BALL_CARRIER';
-                target = this.pursuit.target(p.position, o.holder, p.maxSpeed ?? 5.4);
+            else if (o.holder && runCommit) {
+                const rank = pursuitRank.get(p.id) ?? 4;
+                const distToCarrier = distance(p.position, o.holder.position);
+                const maxSpd = p.maxSpeed ?? 5.4;
+                const closeAttacker = rank === 0 || (rank === 1 && distToCarrier <= 6.8 * o.yard) || (rush && distToCarrier <= 8.2 * o.yard);
+                if (closeAttacker) {
+                    // Nearest defenders immediately close to pull the flag
+                    state = 'PURSUE_BALL_CARRIER';
+                    target = this.pursuit.target(p.position, o.holder, maxSpd);
+                } else {
+                    // Farther defenders read carrier's running trajectory and take predictive cutoff / containment angles
+                    state = 'CONTAIN_RUN';
+                    const cLocal = field.local(o.holder.position);
+                    const pLocal = field.local(p.position);
+                    const vxLocal = (o.holder.velocity.x * lateralSign) / field.lateralScale;
+                    const vdLocal = (o.holder.velocity.z * o.direction) / o.yard;
+                    const leadSec = clamp(distToCarrier / Math.max(2.5, maxSpd), 0.75, 1.75);
+                    const predX = clamp(cLocal.x + vxLocal * leadSec, -11.5, 11.5);
+                    const advD = Math.max(vdLocal, 2.2) * leadSec;
+                    // Fan out laterally based on which side of the carrier this defender holds so teammates never clump
+                    const sideSign = pLocal.x >= cLocal.x ? 1 : -1;
+                    const containOffsetX = rank >= 3 ? sideSign * 2.2 : sideSign * 1.4;
+                    const cutoffD = cLocal.d + advD + (rank >= 3 ? 2.8 : 1.2);
+                    target = field.world(clamp(predX + containOffsetX, -11.5, 11.5), cutoffD);
+                }
             }
             else if (rush && legalRush && !o.passed && !o.exchanged) {
                 state = 'RUSH_QB';
@@ -158,13 +227,20 @@ export class DefensiveCoordinator {
                     primary = o.receivers.find(r => r.id===this.switchTargets.get(p.id))??o.receivers.find(r => offense[r.slot] === a.target);
                 else {
                     let best = -Infinity;
+                    const minX = zone ? Math.min(zone.a[0], zone.b[0]) : -12.5;
+                    const maxX = zone ? Math.max(zone.a[0], zone.b[0]) : 12.5;
+                    const minD = zone ? Math.min(zone.a[1], zone.b[1]) : 2;
+                    const maxD = zone ? Math.max(zone.a[1], zone.b[1]) : 38;
+                    const zoneCenterX = (minX + maxX) * 0.5;
                     for (const r of o.receivers) {
                         const local = field.local(r.position);
-                        const minX = zone ? Math.min(zone.a[0], zone.b[0]) : -12.5, maxX = zone ? Math.max(zone.a[0], zone.b[0]) : 12.5;
-                        const outside = Math.max(minX - local.x, 0, local.x - maxX);
-                        if (outside > 2)
+                        const outsideX = Math.max(minX - local.x, 0, local.x - maxX);
+                        const outsideD = deep ? Math.max(minD - 3.5 - local.d, 0) : Math.max(minD - 4.0 - local.d, 0, local.d - (maxD + 2.5));
+                        // Strictly honor zone horizontal & depth boundaries so zone defenders cover their own side (e.g. X/Z) without crossing!
+                        if (outsideX > 0.75 || outsideD > 0)
                             continue;
-                        const score = (this.threats.get(r.id) ?? 0) - outside * .1 - (chosen.get(r.id) ?? 0) * (deep ? 1.1 : .7);
+                        const latPenalty = Math.abs(local.x - zoneCenterX) * 0.035;
+                        const score = (this.threats.get(r.id) ?? 0) - outsideX * .35 - latPenalty - (chosen.get(r.id) ?? 0) * (deep ? 1.15 : .95);
                         if (score > best) {
                             best = score;
                             primary = r;
@@ -172,7 +248,15 @@ export class DefensiveCoordinator {
                     }
                     const result = this.handoffs.assign(p.id, primary?.id, o.now, chosen, deep);
                     handoff = result.status;
-                    primary = o.receivers.find(r => r.id === result.receiver);
+                    // Release stale handoff if the receiver clearly exited this defender's horizontal zone
+                    const cand = o.receivers.find(r => r.id === result.receiver);
+                    if (cand && zone) {
+                        const cl = field.local(cand.position);
+                        if (cl.x < minX - 1.2 || cl.x > maxX + 1.2) primary = undefined;
+                        else primary = cand;
+                    } else {
+                        primary = cand;
+                    }
                 }
                 if (primary) {
                     chosen.set(primary.id, (chosen.get(primary.id) ?? 0) + 1);
@@ -180,23 +264,60 @@ export class DefensiveCoordinator {
                     target = pred;
                     if (deep) {
                         state = 'DEEP_PROTECTION';
-                        let depth = Math.max(AI_CONFIG.deepBaseYards, field.local(pred).d + AI_CONFIG.cushionYards);
+                        const deepBase = inRedZone
+                            ? Math.min(maxRedZoneDepth, Math.max(goalDistYards + 1.8, isGoalLineTight ? 4.8 : 6.2))
+                            : AI_CONFIG.deepBaseYards;
+                        const deepCushion = inRedZone ? (isGoalLineTight ? 1.5 : 2.1) : AI_CONFIG.cushionYards;
+                        let depth = Math.max(deepBase, field.local(pred).d + deepCushion);
+                        if (inRedZone) depth = Math.min(depth, maxRedZoneDepth);
                         target = field.world(field.local(pred).x, depth);
                     }
                     else {
                         state = a?.mode === 'man' ? 'MAN_TRACK' : 'ZONE_MATCH';
-                        target.z += o.direction * (a?.cushion??1.8) * o.yard;
+                        const rawCushion = a?.cushion ?? 1.8;
+                        const effectiveCushion = inRedZone
+                            ? Math.min(rawCushion, isGoalLineTight ? 1.35 : 1.85)
+                            : rawCushion;
+                        target.z += o.direction * effectiveCushion * o.yard;
                         if(a?.leverage)target.x+=(a.leverage==='inside'?-1:1)*Math.sign(primary.position.x||1)*.5*o.yard;
                     }
                 }
                 else {
                     state = deep ? 'DEEP_PROTECTION' : 'ZONE_DROP';
-                    if (zone)
-                        target = field.world((zone.a[0] + zone.b[0]) / 2, (zone.a[1] + zone.b[1]) / 2);
+                    if (zone) {
+                        // Organic, non-crossing zone dispersion with deterministic field-local patrol weave
+                        const jit = this.zoneJitter.get(p.id) ?? { x: 0, d: 0, phase: 0 };
+                        const weaveX = Math.sin(o.now * 1.35 + jit.phase) * (inRedZone ? 0.45 : 0.7);
+                        const weaveD = deep ? 0 : Math.cos(o.now * 1.05 + jit.phase) * (inRedZone ? 0.35 : 0.55);
+                        const cx = (zone.a[0] + zone.b[0]) * 0.5 + jit.x * (inRedZone ? 0.55 : 1.0) + weaveX;
+                        const deepFloor = inRedZone
+                            ? Math.min(maxRedZoneDepth - 0.5, Math.max(goalDistYards + 2.0, Math.min(zone.a[1], zone.b[1])))
+                            : Math.max(AI_CONFIG.deepBaseYards, Math.min(zone.a[1], zone.b[1]) + 2.2);
+                        const rawCd = deep
+                            ? deepFloor + Math.max(0, jit.d * (inRedZone ? 0.4 : 1.0))
+                            : (zone.a[1] + zone.b[1]) * 0.5 + jit.d * (inRedZone ? 0.45 : 1.0) + weaveD;
+                        const cd = inRedZone ? Math.min(rawCd, maxRedZoneDepth) : rawCd;
+                        target = field.world(cx, cd);
+                    }
                 }
                 if (zone) {
                     const local = field.local(target);
-                    target = field.world(clamp(local.x, Math.min(zone.a[0], zone.b[0]), Math.max(zone.a[0], zone.b[0])), deep ? local.d : clamp(local.d, Math.min(zone.a[1], zone.b[1]), Math.max(zone.a[1], zone.b[1])));
+                    const padX = primary ? 0 : 0.35;
+                    const minX = Math.min(zone.a[0], zone.b[0]) + padX;
+                    const maxX = Math.max(zone.a[0], zone.b[0]) - padX;
+                    const minD = inRedZone ? Math.min(Math.min(zone.a[1], zone.b[1]), maxRedZoneDepth - 1.5) : Math.min(zone.a[1], zone.b[1]);
+                    const maxD = inRedZone ? Math.min(Math.max(zone.a[1], zone.b[1]), maxRedZoneDepth) : Math.max(zone.a[1], zone.b[1]);
+                    const clampedD = deep
+                        ? (inRedZone ? clamp(local.d, Math.min(minD, maxRedZoneDepth - 1.5), maxRedZoneDepth) : Math.max(AI_CONFIG.deepBaseYards, local.d))
+                        : clamp(local.d, minD, maxD);
+                    target = field.world(clamp(local.x, minX, maxX), clampedD);
+                }
+                // Red Zone hard depth ceiling: NEVER allow any defender to backpedal outside endzoneBack - 1.5 yards!
+                if (inRedZone) {
+                    const local = field.local(target);
+                    if (local.d > maxRedZoneDepth) {
+                        target = field.world(local.x, maxRedZoneDepth);
+                    }
                 }
                 // A pass is public information. Only a reachable nearest defender breaks; deep help remains over the top.
                 if (o.flight && !deep) {

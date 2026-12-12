@@ -1,0 +1,328 @@
+/* FF-HUDDLE Round 3: Zero-GPU-Pass 2D Anime Impact Replay Overlay
+ * Strictly CSS transform/opacity GPU-composited + lightweight inline SVG.
+ */
+
+.anime-replay-root {
+  position: fixed;
+  inset: 0;
+  height: var(--app-height, 100dvh);
+  z-index: 120;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Hide match HUD overlays cleanly during anime close-up replay for 100% unobstructed cinema frame */
+body.ff-impact-replay-active .match-brand,
+body.ff-impact-replay-active .scoreboard,
+body.ff-impact-replay-active .right-rail,
+body.ff-impact-replay-active .match-stick,
+body.ff-impact-replay-active .pc-key-hint,
+body.ff-impact-replay-active .trick-callout,
+body.ff-impact-replay-active .online-entry,
+body.ff-impact-replay-active [data-online-btn] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 0.14s ease;
+}
+
+.anime-replay-root.is-active {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* Cinema Letterbox Bars (9% top & bottom, safe-area aware) */
+.anime-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: max(42px, 9dvh);
+  background: linear-gradient(180deg, #0b0814 0%, #110c1c 100%);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: max(18px, env(safe-area-inset-left, 0px));
+  padding-right: max(18px, env(safe-area-inset-right, 0px));
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.anime-bar-top {
+  top: 0;
+  padding-top: env(safe-area-inset-top, 0px);
+  border-bottom: 2px solid rgba(255, 90, 31, 0.55);
+  transform: translate3d(0, -105%, 0);
+}
+
+.anime-bar-bottom {
+  bottom: 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-top: 2px solid rgba(255, 90, 31, 0.55);
+  transform: translate3d(0, 105%, 0);
+}
+
+.anime-replay-root.is-active .anime-bar-top,
+.anime-replay-root.is-active .anime-bar-bottom {
+  transform: translate3d(0, 0, 0);
+}
+
+.anime-rec-tag {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 900 12px/1 'Impact', 'Arial Black', system-ui, sans-serif;
+  letter-spacing: 0.14em;
+  color: #ffffff;
+  text-transform: uppercase;
+}
+
+.anime-rec-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff2e4c;
+  box-shadow: 0 0 10px #ff2e4c;
+  animation: animeRecBlink 0.72s steps(2, end) infinite;
+}
+
+.anime-hq-chip {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #ffb703;
+  color: #110c1c;
+  font: 900 10px/1 system-ui, sans-serif;
+  letter-spacing: 0.06em;
+}
+
+.anime-skip-btn {
+  margin-left: auto;
+  pointer-events: auto;
+  cursor: pointer;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  background: rgba(255, 90, 31, 0.18);
+  color: #fff7ed;
+  border-radius: 999px;
+  padding: 5px 14px;
+  font: 800 12px/1.1 system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.04em;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.anime-skip-btn:hover,
+.anime-skip-btn:active {
+  background: #ff5a1f;
+  color: #110c1c;
+  transform: scale(1.04);
+}
+
+/* 2-Frame Cel-Animated Manga Speedlines (perimeter only, center completely clear!) */
+.anime-speedlines-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  pointer-events: none;
+}
+
+.anime-replay-root.is-active .anime-speedlines-wrap {
+  opacity: 0.86;
+}
+
+.anime-speedlines-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.anime-speedlines-a {
+  animation: animeCelFrameA 0.16s steps(2, end) infinite;
+}
+
+.anime-speedlines-b {
+  animation: animeCelFrameB 0.16s steps(2, end) infinite;
+}
+
+/* Diagonal Flash Slash Transition (0.12s) */
+.anime-slash {
+  position: absolute;
+  inset: -15%;
+  z-index: 6;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    112deg,
+    transparent 34%,
+    rgba(255, 90, 31, 0.92) 44%,
+    #ffffff 50%,
+    rgba(255, 183, 3, 0.92) 56%,
+    transparent 66%
+  );
+  will-change: transform, opacity;
+}
+
+.anime-slash.run-in {
+  animation: animeSlashIn 0.14s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.anime-slash.run-out {
+  animation: animeSlashOut 0.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* 70ms Climax Impact Frame (High-Contrast Manga Flash + Starburst) */
+.anime-impact-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle at 50% 48%,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(255, 120, 30, 0.58) 38%,
+    rgba(17, 12, 28, 0.72) 78%,
+    rgba(17, 12, 28, 0.9) 100%
+  );
+  mix-blend-mode: screen;
+  will-change: opacity, transform;
+}
+
+.anime-impact-flash.hit {
+  animation: animeImpactFlash 0.085s ease-out forwards;
+}
+
+.anime-starburst {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity, transform;
+}
+
+.anime-starburst.hit {
+  animation: animeStarburstPop 0.24s cubic-bezier(0.12, 0.9, 0.22, 1) forwards;
+}
+
+/* Slanted Street-Comic Impact Stamp + Player Nameplate */
+.anime-stamp-wrap {
+  position: absolute;
+  left: max(22px, env(safe-area-inset-left, 0px));
+  bottom: calc(max(42px, 9dvh) + 18px);
+  z-index: 5;
+  pointer-events: none;
+  transform: translate3d(-120%, 0, 0) skewX(-10deg);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.anime-stamp-wrap.show {
+  animation: animeStampSlam 0.34s cubic-bezier(0.18, 1.35, 0.36, 1) forwards;
+}
+
+.anime-stamp-en {
+  display: inline-block;
+  padding: 6px 18px;
+  background: var(--anime-accent, #ff5a1f);
+  color: #ffffff;
+  border: 3.5px solid #110c1c;
+  box-shadow: 6px 6px 0 #110c1c;
+  font: 900 clamp(22px, 4vw, 38px) / 1 'Impact', 'Arial Black', system-ui, sans-serif;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  text-shadow: 2px 2px 0 #110c1c;
+}
+
+.anime-stamp-meta {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  background: #ffffff;
+  color: #110c1c;
+  border: 3px solid #110c1c;
+  box-shadow: 5px 5px 0 #110c1c;
+  font: 900 clamp(13px, 1.9vw, 17px) / 1.15 system-ui, -apple-system, sans-serif;
+}
+
+.anime-stamp-num {
+  padding: 1px 6px;
+  background: #110c1c;
+  color: #ffb703;
+  border-radius: 3px;
+  font-weight: 900;
+}
+
+.anime-stamp-zh {
+  color: #ff4500;
+  font-weight: 900;
+}
+
+@keyframes animeRecBlink {
+  0% { opacity: 1; }
+  50% { opacity: 0.2; }
+  100% { opacity: 1; }
+}
+
+@keyframes animeCelFrameA {
+  0% { opacity: 1; }
+  50% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes animeCelFrameB {
+  0% { opacity: 0; }
+  50% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes animeSlashIn {
+  0% { opacity: 0.98; transform: translate3d(-70%, 0, 0); }
+  100% { opacity: 0; transform: translate3d(70%, 0, 0); }
+}
+
+@keyframes animeSlashOut {
+  0% { opacity: 0.95; transform: translate3d(70%, 0, 0); }
+  100% { opacity: 0; transform: translate3d(-70%, 0, 0); }
+}
+
+@keyframes animeImpactFlash {
+  0% { opacity: 0.96; transform: scale(1.04); }
+  45% { opacity: 0.85; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.02); }
+}
+
+@keyframes animeStarburstPop {
+  0% { opacity: 0.96; transform: scale(0.55) rotate(-8deg); }
+  40% { opacity: 0.82; transform: scale(1.06) rotate(4deg); }
+  100% { opacity: 0; transform: scale(1.22) rotate(10deg); }
+}
+
+@keyframes animeStampSlam {
+  0% { opacity: 0; transform: translate3d(-115%, 10px, 0) skewX(-14deg) scale(1.12); }
+  65% { opacity: 1; transform: translate3d(10px, -2px, 0) skewX(-10deg) scale(1.02); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) skewX(-10deg) scale(1); }
+}
+
+@media (max-height: 500px) {
+  .anime-bar {
+    height: 36px;
+  }
+  .anime-stamp-wrap {
+    bottom: 46px;
+  }
+  .anime-stamp-en {
+    padding: 4px 12px;
+    font-size: 20px;
+  }
+  .anime-stamp-meta {
+    padding: 3px 10px;
+    font-size: 12px;
+  }
+}

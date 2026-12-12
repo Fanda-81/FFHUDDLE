@@ -113,6 +113,29 @@ test('worker offline navigation returns a response even without cache; manifest 
   let result:Promise<Response> | undefined;
   handlers.get('fetch')!({request:{url:'https://example.com/game/',method:'GET',mode:'navigate'},respondWith:(value:Promise<Response>)=>result=value});
   assert.equal((await result!).status,503);
+  assert.equal((await result!).headers.get('content-disposition'),'inline');
+
+  // Verify empty 0-byte body or attachment header from CDN never triggers a browser .htm download
+  const handlers2=new Map<string,(event:unknown)=>void>();
+  let callCount=0;
+  runInNewContext(readFileSync(new URL('../sw.js',import.meta.url),'utf8'),{
+    self:{registration:{scope:'https://example.com/game/'},addEventListener:(name:string,fn:(event:unknown)=>void)=>handlers2.set(name,fn)},
+    URL,Response,
+    fetch:async()=>{
+      callCount++;
+      if(callCount===1)return new Response('',{status:200,headers:{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="download.htm"'}});
+      return new Response('<!doctype html><html><body>OK</body></html>',{status:200,headers:{'Content-Type':'application/octet-stream','Content-Disposition':'attachment'}});
+    },
+    caches:{open:async()=>({match:async()=>undefined,put:async()=>{}})},
+  });
+  let navRes:Promise<Response> | undefined;
+  handlers2.get('fetch')!({request:{url:'https://example.com/game/',method:'GET',mode:'navigate'},respondWith:(value:Promise<Response>)=>navRes=value});
+  const sanitized=await navRes!;
+  assert.equal(sanitized.status,200);
+  assert.equal(sanitized.headers.get('content-type'),'text/html; charset=utf-8');
+  assert.equal(sanitized.headers.get('content-disposition'),'inline');
+  assert.ok((await sanitized.text()).includes('OK'));
+
   const manifest=JSON.parse(readFileSync(new URL('../manifest.json',import.meta.url),'utf8'));
   for (const icon of manifest.icons) {
     const png=readFileSync(new URL('../'+icon.src,import.meta.url));

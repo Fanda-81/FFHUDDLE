@@ -1,5 +1,6 @@
+import { PLAYER_ATHLETICS } from './player_athletics';
 import type { PlayerIntent } from '../contracts';
-import { angleDelta, clamp, type PlayerState } from './simulation';
+import { angleDelta, clamp, effectiveMaxSpeed, type PlayerState } from './simulation';
 
 export const MOVE = {
   acceleration: 9,
@@ -62,7 +63,8 @@ export function stepMovement(p: PlayerState, intent: PlayerIntent, dt: number): 
   p.overshootCooldown = Math.max(0, p.overshootCooldown - dt);
   p.overshootTimer = Math.max(0, p.overshootTimer - dt);
 
-  const baseMax = p.maxSpeed ?? 5.4;
+  const baseMax = effectiveMaxSpeed(p);
+  const agility = p.athleticGender ? PLAYER_ATHLETICS[p.athleticGender].agility : 1;
   let aim = request;
   let ceiling = intent.sprint ? baseMax : Math.min(2.8, baseMax * 0.55);
 
@@ -97,7 +99,7 @@ export function stepMovement(p: PlayerState, intent: PlayerIntent, dt: number): 
   const face = (rate: number) => {
     if (p.recoveryChase && p.role !== 'rusher' && Math.hypot(p.velocity.x, p.velocity.z) > 0.05)
       aim = Math.atan2(p.velocity.x, p.velocity.z);
-    p.yaw += clamp(angleDelta(p.yaw, aim), -rate * dt, rate * dt);
+    p.yaw += clamp(angleDelta(p.yaw, aim), -rate * dt * agility, rate * dt * agility);
   };
 
   if (intent.brake) p.hardStopping = true;
@@ -110,7 +112,7 @@ export function stepMovement(p: PlayerState, intent: PlayerIntent, dt: number): 
   if (!moving || p.hardStopping || p.overshootTimer > 0) {
     p.reverseBraking = false;
     p.plantRemaining = 0;
-    brake(p, p.hardStopping || p.overshootTimer > 0 ? MOVE.hardDeceleration : MOVE.deceleration, dt);
+    brake(p, p.hardStopping || p.overshootTimer > 0 ? MOVE.hardDeceleration * agility : MOVE.deceleration, dt);
     p.movementPhase = p.speed > 0.05 ? 'braking' : 'idle';
     if (p.speed < 0.05) p.hardStopping = false;
     if (p.role === 'rusher' || p.defenseBackpedal || p.recoveryChase) face(baseTurnRate);
@@ -125,7 +127,7 @@ export function stepMovement(p: PlayerState, intent: PlayerIntent, dt: number): 
   if (!intent.rushThroughLine && ((dot < -0.35 && speed > 0.55) || p.reverseBraking)) {
     p.reverseBraking = true;
     p.movementPhase = 'braking';
-    brake(p, MOVE.reverseDeceleration, dt);
+    brake(p, MOVE.reverseDeceleration * agility, dt);
     if (p.role === 'rusher' || p.defenseBackpedal || p.recoveryChase) face(baseTurnRate);
     if (p.speed <= 0.3) {
       p.velocity.x = 0;

@@ -7,11 +7,60 @@
  */
 import type {ClipSpec,MotionKind,Vec2} from '../contracts';
 import {finite,unitRandom} from './types';
-export const CATCH_HEIGHTS={chest:1.22,low:0.62,high:2.34} as const;
+
+/** Exact 50% probability that a Lob pass triggers a high-point Jump Catch (`JUMP_CATCH`). */
+export const JUMP_CATCH_LOB_PROBABILITY = 0.5;
+/** Elevated intercept height range (meters) for high-point Jump Catch matching outstretched hands apex. */
+export const JUMP_CATCH_HEIGHT_RANGE = { min: 2.10, default: 2.26, max: 2.38 } as const;
+/** Pre-takeoff lead span (seconds before ball arrival) so hands meet the football at the apex. */
+export const JUMP_CATCH_PRE_TAKEOFF_SECONDS = { min: 0.30, default: 0.35, max: 0.40 } as const;
+/** Verified two-handed Jump Catch clip pool (zero banned clips). */
+export const JUMP_CATCH_CLIPS: readonly MotionKind[] = ['jump_catch', 'catch_jump_alt', 'catch_jump_open'];
+
+/**
+ * Hard runtime blacklist for awkward / unwanted clips that must NEVER play anywhere in the game:
+ * - Catch Spin / Turn (`catch_turn`, `catch_spin`, `spin_catch`)
+ * - Tai Chi (`reveal_1` / `godot_reveal_m1` / `taichi` / `tai_chi` / `taiji`)
+ */
+export const BANNED_MOTION_CLIPS: ReadonlySet<string> = new Set([
+  'catch_turn',
+  'catch_spin',
+  'spin_catch',
+  'reveal_1',
+  'godot_reveal_m1',
+  'taichi',
+  'tai_chi',
+  'taiji',
+]);
+
+export function isBannedMotionClip(name: string | undefined | null): boolean {
+  if (!name) return false;
+  const lower = name.toLowerCase();
+  return (
+    BANNED_MOTION_CLIPS.has(name) ||
+    BANNED_MOTION_CLIPS.has(lower) ||
+    lower.includes('taichi') ||
+    lower.includes('tai_chi') ||
+    lower.includes('taiji') ||
+    lower.includes('catch_turn') ||
+    lower.includes('catch_spin') ||
+    lower.includes('spin_catch')
+  );
+}
+
+export function sanitizeMotionClip(name: MotionKind, fallback: MotionKind = 'idle'): MotionKind {
+  if (!isBannedMotionClip(name)) return name;
+  return isBannedMotionClip(fallback) ? 'idle' : fallback;
+}
+
+export const CATCH_HEIGHTS={chest:1.22,low:0.62,high:JUMP_CATCH_HEIGHT_RANGE.default} as const;
 export function rollCatchHeight(high:boolean,rand:()=>number):number {
   const roll=unitRandom(rand);
-  return high ? roll<0.58?CATCH_HEIGHTS.high:roll<0.88?CATCH_HEIGHTS.chest:CATCH_HEIGHTS.low
-    : roll<0.58?CATCH_HEIGHTS.chest:CATCH_HEIGHTS.low;
+  if (high) {
+    // Strictly 50% high-point jump catch (2.10..2.38m) vs 50% standard chest-level lob catch
+    return roll < JUMP_CATCH_LOB_PROBABILITY ? CATCH_HEIGHTS.high : CATCH_HEIGHTS.chest;
+  }
+  return roll<0.58?CATCH_HEIGHTS.chest:CATCH_HEIGHTS.low;
 }
 export interface ReceptionContext {height:number;lateral:number;edgeDistance:number;anatomicalRightSign?:1|-1}
 export interface ReceptionPlan {kind:MotionKind;contactSeconds:number;estimated:boolean;requestedClip?:string}
@@ -44,31 +93,49 @@ export function selectReceptionMotion(
       clip = left ? 'catch_one_left' : 'one_hand';
     } else if (edgeDistance < 1.2 && offset > 0.25) {
       clip = left ? 'catch_sideline_left' : 'catch_sideline_right';
-    } else if (offset < 0.48 && variation > 0.65) {
-      clip = 'catch_jump_open';
-    } else if (variation > 0.35) {
-      clip = 'catch_jump_alt';
+    } else {
+      // Equal 1/3 probability across all 3 verified two-handed jump catch variants (zero banned clips)
+      const pool: MotionKind[] = JUMP_CATCH_CLIPS.filter((k) => specs.has(k) && !isBannedMotionClip(k));
+      if (pool.length) {
+        const idx = Math.min(pool.length - 1, Math.floor(Math.max(0, Math.min(0.9999, variation)) * pool.length));
+        clip = pool[idx];
+      }
     }
   } else if (category === 'low_catch') {
     if (offset >= 0.55 && speed > 1.4) clip = left ? 'catch_dive_left' : 'catch_dive_right';
-    else if (variation > 0.5) clip = 'catch_low_alt';
+    else {
+      // Equal 50/50 probability across both low catch variants
+      const pool: MotionKind[] = (['low_catch', 'catch_low_alt'] as MotionKind[]).filter((k) => specs.has(k));
+      if (pool.length) {
+        const idx = Math.min(pool.length - 1, Math.floor(Math.max(0, Math.min(0.9999, variation)) * pool.length));
+        clip = pool[idx];
+      }
+    }
   } else if (category === 'one_hand' && left) {
     clip = 'catch_one_left';
   } else if (category === 'catch') {
     if (speed > 2.4 && Math.abs(turn) > 0.55 && offset > 0.22) {
       clip = left ? 'catch_cut_left' : 'catch_cut_right';
-    } else if (speed > 1.4 && variation > 0.68) {
-      clip = 'catch_turn';
+    } else {
+      // Equal 50/50 probability across clean forward/chest catch variants (`catch_turn` permanently removed!)
+      const pool: MotionKind[] = (['catch', 'front_catch_mirror'] as MotionKind[]).filter(
+        (k) => specs.has(k) && !isBannedMotionClip(k),
+      );
+      if (pool.length) {
+        const idx = Math.min(pool.length - 1, Math.floor(Math.max(0, Math.min(0.9999, variation)) * pool.length));
+        clip = pool[idx];
+      }
     }
   }
-  return specs.has(clip) ? clip : category;
+  const resolved = specs.has(clip) ? clip : category;
+  return sanitizeMotionClip(resolved, specs.has('front_catch') ? 'front_catch' : 'catch');
 }
 
 export function receptionGrip(kind?: MotionKind): 'left' | 'one' | 'two' | 'normal' {
   if (kind === 'catch_one_left') return 'left';
   if (kind === 'one_hand') return 'one';
   if (kind === 'jump_catch' || kind?.startsWith('catch_jump') || kind?.startsWith('catch_dive')
-    || kind?.startsWith('catch_sideline')) return 'two';
+    || kind?.startsWith('catch_sideline') || kind?.startsWith('foam_pit_dive_')) return 'two';
   return 'normal';
 }
 /** Body-local +X projection, not world X or an assumed anatomical Left/Right sign. */

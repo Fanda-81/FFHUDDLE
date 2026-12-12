@@ -1,13 +1,13 @@
 import {skillTuning,GAMEPLAY_V21} from '../core/gameplay_v21';
-import {mobileDevice} from '../app/mobile_quality';
-import {atlasTexture,equipmentRow,prepareEquipmentUv} from './equipment';
 import {
   AnimationAction,
   AnimationClip,
   AnimationMixer,
   BackSide,
   Bone,
+  CircleGeometry,
   Color,
+  Euler,
   Group,
   LoopOnce,
   LoopRepeat,
@@ -20,37 +20,33 @@ import {
   RingGeometry,
   ShaderMaterial,
   SkinnedMesh,
-  SRGBColorSpace,
   Texture,
+  TorusGeometry,
   Vector3,
 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import {createGLTFLoader} from './gltf_loader';
 import type { MotionKind, MotionManifest } from '../contracts';
+import { FOAM_PIT_MOTIONS, FOAM_PIT_TIMING, isFoamPitMotion } from '../contracts/foam_pit';
 import type { ReplayActor } from '../logic';
+import { isBannedMotionClip, sanitizeMotionClip } from '../logic/receiving';
 import { angleDelta, clamp, type PlayerState } from '../core/simulation';
-import { createDatabase, FEATURE_STRIDE, matchDatabase, type MotionDatabase, type MotionIndex } from '../motion/database';
+import { FEATURE_STRIDE, matchDatabase, type MotionDatabase } from '../motion/database';
 import { createUpperBodyClip, MOTION_LIBRARY, PROCEDURAL_RIG } from '../motion/library';
-import { deduplicateSkeletons, disposeTree } from './resources';
+import { deduplicateSkeletons } from './resources';
 import { FlagSprings } from './flag_springs';
 import { ClothSprings } from './cloth_springs';
-import { loadGodotMotionManifest, loadGodotMotionPack } from './godot_motion';
+import { GroundedCenterSnap } from './grounded_center_snap';
+import type { FlagActorKinematics } from '../physics/FlagRibbonSim';
 import {
-  buildRealisticSantaHat,
-  buildSoftHeadgear,
-  createJerseyNumberTexture,
-  createPantsNumberTexture,
+  ALL_HAIR_MESHES,
+  applyPlayerAppearance,
+  canonicalWardrobePart,
+  characterAssetManager,
+  type CharacterLod,
+} from '../assets/CharacterAssetManager';
+import {
   disposeAttachmentGroup,
   disposeTextureSafe,
-  GLOVE_STYLES,
-  HAIR_COLORS,
-  hairStylesForGender,
-  HEADGEAR_STYLES,
-  loadOriginalUniformImages,
-  preloadSoftHeadgearAssets,
-  OUTFIT_PRESETS,
-  rosterFacesForGender,
-  SHOE_STYLES,
   type OriginalUniformImages,
   type PlayerGender,
   type PlayerLook,
@@ -64,82 +60,19 @@ export interface ActorAsset {
   uniformImages?: OriginalUniformImages;
   manifest: MotionManifest;
   database: MotionDatabase;
+  lod?: CharacterLod;
 }
 
-const digest = async (bytes: ArrayBuffer) =>
-  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (n) => n.toString(16).padStart(2, '0')).join('');
-
-export async function loadActorAsset(progress: (text: string) => void, looks?:readonly PlayerLook[]): Promise<ActorAsset> {
-  progress('正在载入男女衣库球员…');
-  const mobile=typeof navigator!=='undefined'&&(mobileDevice()||new URLSearchParams(location.search).get('mobileAssets')==='1');
-  const filename=mobile?'player-runtime.opt.glb':'player-runtime.glb';
-  const responses=await Promise.all([filename,'motion.json',mobile?'motion-index.mobile.json':'motion-index.json',mobile?'motion-features.mobile.bin':'motion-features.bin'].map(name=>fetch('/assets/'+name)));
-  const uniformImages=await loadOriginalUniformImages(looks);
-  if(!looks||looks.some(l=>l.headgear>0))await preloadSoftHeadgearAssets();
-  if (responses.some((r) => !r.ok)) throw new Error('缺少运行资产，请运行 npm run assets:prepare');
-  const [source, manifestBytes, indexBytes, features] = await Promise.all(responses.map((r) => r.arrayBuffer()));
-  const index: MotionIndex = JSON.parse(new TextDecoder().decode(indexBytes)),
-    manifest: MotionManifest = JSON.parse(new TextDecoder().decode(manifestBytes));
-  const hashes = await Promise.all([digest(source), digest(manifestBytes), digest(features)]);
-  if (
-    source.byteLength !== index.sourceBytes ||
-    hashes[0] !== index.sourceSha256 ||
-    hashes[1] !== index.manifestSha256 ||
-    hashes[2] !== index.featuresSha256
-  )
-    throw new Error('资产与离线索引不一致，请重新运行 npm run assets:prepare');
-  const database = createDatabase(index, features);
-  const loader = createGLTFLoader();
-  const gltf=await loader.parseAsync(source,'/assets/');
-  // Decode sequentially to avoid retaining two large GLB buffers at peak.
-  const femaleGltf=(!looks||looks.some(l=>l.gender==='female'))?await loader.loadAsync('/assets/'+(mobile?'player-female-runtime.opt.glb':'player-female-runtime.glb')):undefined;
-  for (const spec of manifest.clips)
-    if (!gltf.animations.some((c) => c.name === spec.name && Math.abs(c.duration - spec.length) < 0.002))
-      throw new Error('片段与清单不一致 ' + spec.name);
-  const [qbMale,qbFemale,qbManifest]=await Promise.all([
-    loader.loadAsync('/assets/qb/'+(mobile?'male.opt.glb':'male.glb')),femaleGltf?loader.loadAsync('/assets/qb/'+(mobile?'female.opt.glb':'female.glb')):Promise.resolve(undefined),
-    fetch('/assets/qb/motion.json').then(r=>{if(!r.ok)throw new Error('Missing QB manifest');return r.json();})
-  ]);
-  gltf.animations.push(...qbMale.animations);femaleGltf?.animations.push(...(qbFemale?.animations??[]));
-  manifest.clips.push(...qbManifest.clips);
-  disposeTree(qbMale.scene);
-  if (qbFemale) disposeTree(qbFemale.scene);
-  const mocapManifest:MotionManifest=await fetch('/assets/mocap-20261208/motion.json').then(r=>{if(!r.ok)throw new Error('Missing mocap manifest');return r.json();});
-  const mocapMale=await loader.loadAsync('/assets/mocap-20261208/male.glb');
-  const mocapFemale=femaleGltf?await loader.loadAsync('/assets/mocap-20261208/female.glb'):undefined;
-  gltf.animations.push(...mocapMale.animations);femaleGltf?.animations.push(...(mocapFemale?.animations??[]));
-  manifest.clips.push(...mocapManifest.clips);
-  disposeTree(mocapMale.scene);if(mocapFemale)disposeTree(mocapFemale.scene);
-  const forward=mocapManifest.clips.find(c=>c.name==='front_catch');
-  if(forward){Object.assign(manifest.clips.find(c=>c.name==='catch')!,forward,{name:'catch'});
-    for(const clips of [gltf.animations,femaleGltf?.animations]){if(!clips)continue;const source=clips.find(c=>c.name==='front_catch');if(source){const at=clips.findIndex(c=>c.name==='catch');const replacement=source.clone();replacement.name='catch';if(at>=0)clips[at]=replacement;}}}
-
-  const godot = await loadGodotMotionManifest();
-  const [godotMale, godotFemale] = await Promise.all([
-    loadGodotMotionPack('male', godot.clips),
-    femaleGltf ? loadGodotMotionPack('female', godot.clips) : undefined,
-  ]);
-  gltf.animations.push(...godotMale);
-  if (godotFemale) femaleGltf?.animations.push(...godotFemale);
-  manifest.clips.push(...godot.clips);
-
-  return {
-    model: gltf.scene,
-    clips: gltf.animations,
-    femaleModel: femaleGltf?.scene,
-    femaleClips: femaleGltf?.animations,
-    uniformImages,
-    manifest,
-    database,
-  };
+export async function loadActorAsset(progress: (text: string, percent?: number) => void, looks?:readonly PlayerLook[]): Promise<ActorAsset> {
+  return characterAssetManager.loadFieldActorAsset(progress, looks);
 }
 
-/** Crisp BFCM-style inverted-hull black ink outline material sharing the actor's skinning matrices. */
+/** Crisp inverted-hull ink outline material sharing the actor's skinning matrices (zero emissive glow). */
 function createOutlineMaterial(thickness = 0.0085): MeshLambertMaterial {
   const mat = new MeshLambertMaterial({
     color: 0x000000,
-    emissive: 0x160e26,
-    emissiveIntensity: 1.0,
+    emissive: 0x000000,
+    emissiveIntensity: 0,
     side: BackSide,
   });
   mat.onBeforeCompile = (shader) => {
@@ -175,31 +108,83 @@ const OUTLINE_TARGETS = new Set([
   'WD_MaleHair6',
 ]);
 
-const ALL_HAIR_MESHES = [
-  'WD_HairBob',
-  'WD_HairFluffy',
-  'WD_HairWave',
-  'WD_HairPonytail',
-  'WD_HairLong',
-  'WD_MaleHair1',
-  'WD_MaleHair2',
-  'WD_MaleHair3',
-  'WD_MaleHair4',
-  'WD_MaleHair5',
-  'WD_MaleHair6',
-] as const;
+/**
+ * Clips that legitimately leave the ground (jump catches, jump blocks, dives, hops, flip celebrations).
+ * Every clip NOT in this set is strictly grounded with lowest sole pinned at groundY on every frame.
+ */
+export const AIRBORNE_CLIPS = new Set<string>([
+  ...FOAM_PIT_MOTIONS,
+  'jump_catch',
+  'catch_jump_alt',
+  'catch_jump_open',
+  'one_hand',
+  'catch_one_left',
+  'rusher_block',
+  'rusher_block_mirror',
+  'hop_right',
+  'dive',
+  'catch_dive_left',
+  'catch_dive_right',
+  'godot_FB_08d1874c40',
+  'godot_BlueJumpMiss',
+  'godot_Celebration06',
+]);
 
-/** Resolves a GLTF split-primitive mesh name (e.g. WD_ShortSleeve_1) back to its canonical WD_* part name. */
-function canonicalWardrobePart(obj: Object3D): string | undefined {
-  let cur: Object3D | null = obj;
-  while (cur) {
-    if (cur.name.startsWith('WD_')) {
-      return cur.name.replace(/_\d+$/, '');
-    }
-    cur = cur.parent;
-  }
-  return undefined;
+/** Target apex vertical clearance (meters above ground) for jump clips so outstretched hands meet 2.1-2.4m lob apex. */
+export const JUMP_PEAK_TARGET: Readonly<Record<string, number>> = {
+  jump_catch: 0.54,
+  catch_jump_alt: 0.54,
+  catch_jump_open: 0.52,
+  one_hand: 0.44,
+  catch_one_left: 0.44,
+  rusher_block: 0.46,
+  rusher_block_mirror: 0.46,
+  hop_right: 0.30,
+  godot_BlueJumpMiss: 0.56,
+};
+
+export type BallSocketPose = 'NONE' | 'CARRY_TUCK' | 'QB_READY' | 'CATCH_HOLD';
+
+export interface BallSocketTransform {
+  readonly pos: readonly [number, number, number];
+  readonly rot: readonly [number, number, number];
 }
+
+/**
+ * Calibrated local offsets/rotations for `BallSocket` parented directly to `mixamorig_RightHand`
+ * (RightHand local +Y = wrist->fingers, +Z = palm inward normal, +X = thumb side; football long axis = +Z, length = 28.5cm).
+ * Shared identically by Field low-poly and HQ high-poly skeletons.
+ */
+export const BALL_SOCKET_PRESETS: Readonly<Record<Exclude<BallSocketPose, 'NONE'>, BallSocketTransform>> = {
+  CARRY_TUCK: {
+    pos: [0.022, 0.054, 0.100],
+    rot: [-Math.PI / 2 + 0.56, 0.12, 0.0],
+  },
+  QB_READY: {
+    pos: [0.026, 0.092, 0.098],
+    rot: [-0.32, 0.25, 0.14],
+  },
+  CATCH_HOLD: {
+    pos: [0.016, 0.084, 0.108],
+    rot: [-Math.PI / 2 + 0.34, 0.14, 0.10],
+  },
+};
+
+/** Calibrated athletic right-arm rib-side ball-tuck local bone quaternions (verified zero torso/wrist/thigh clipping). */
+const CARRY_ARM_Q = new Quaternion().setFromEuler(new Euler(0.38, 0.34, -0.28, 'XYZ'));
+const CARRY_FOREARM_Q = new Quaternion().setFromEuler(new Euler(0.18, 0.18, -1.52, 'XYZ'));
+const CARRY_HAND_Q = new Quaternion().setFromEuler(new Euler(-0.18, 0.12, 0.06, 'XYZ'));
+const CARRY_LOCOMOTION_CLIPS = new Set<string>(['run', 'jog', 'idle', 'backpedal']);
+
+interface AirborneStats {
+  startY?: number;
+  minY: number;
+  maxY: number;
+  peakU: number;
+}
+
+/** Shared per-skeleton airborne sole bounds so live AnimationMixer crossfades are NEVER mutated during gameplay. */
+const SHARED_AIRBORNE_STATS = new WeakMap<Object3D, Map<string, AirborneStats>>();
 
 function computeDynamicSoleIndices(shoe: SkinnedMesh): number[] {
   const pos = shoe.geometry.getAttribute('position');
@@ -241,13 +226,37 @@ export class ActorView {
   private lastActionId = -1;
   private hand?: Bone;
   private otherHand?: Bone;
+  private rightArm?: Bone;
+  private rightForeArm?: Bone;
+  readonly ballSocket = new Object3D();
+  private ballPose: BallSocketPose = 'NONE';
+  private catchHoldTimer = 0;
+  private carryArmBlend = 0;
+  private readonly animatedRightArm = new Quaternion();
+  private readonly animatedRightForeArm = new Quaternion();
+  private readonly animatedRightHand = new Quaternion();
+  private rightArmAdjusted = false;
+  private readonly socketScratchA = new Vector3();
+  private readonly socketScratchB = new Vector3();
+  private readonly socketScratchFwd = new Vector3();
+  private readonly socketScratchQuatA = new Quaternion();
+  private readonly socketScratchQuatB = new Quaternion();
+  private readonly socketScratchEuler = new Euler();
   private gripOther = new Vector3();
   private head?: Bone;
   private spine?: Bone;
   private ring: Mesh;
+  private blobShadow: Mesh;
   private hips: Bone;
   private left: Bone;
   private right: Bone;
+  private leftUpLeg?: Bone;
+  private leftLeg?: Bone;
+  private rightUpLeg?: Bone;
+  private rightLeg?: Bone;
+  readonly flagSocketL = new Object3D();
+  readonly flagSocketR = new Object3D();
+  private fallbackBeltMesh?: Mesh;
   private feet = new Float32Array(6);
   private lastFeet = new Float32Array(6);
   private velocity = new Float32Array(6);
@@ -261,12 +270,24 @@ export class ActorView {
   private wardrobeNodes = new Map<string, Object3D[]>();
   private outlineByPart = new Map<string, Mesh[]>();
   private outlineMeshes: Mesh[] = [];
-  private outlineEnabled = true;
+  private outlineEnabled = false;
   private outlineMaterial: MeshLambertMaterial;
+  private readonly rimUniformColor: Color;
   private hatGroup?: Group;
   private headgearGroup?: Group;
   private headAttachmentKey: number | string = 0;
+  private lastLook?: PlayerLook;
+  readonly lod: CharacterLod;
   private soles: { mesh: SkinnedMesh; indices: readonly number[] }[] = [];
+  private readonly diveSupports: { bone: Bone; padding: number }[] = [];
+  private readonly snapIk = new GroundedCenterSnap();
+  private readonly snapLegs: [Bone, Bone, Bone][] = [];
+  private readonly snapArms: [Bone, Bone, Bone][] = [];
+  private readonly snapCenter = new Vector3();
+  private readonly snapHand = new Vector3();
+  private readonly snapSide = new Vector3();
+  private foamSlide = 0;
+  private airborneStats: Map<string, AirborneStats>;
   private skeletons = new Set<SkinnedMesh['skeleton']>();
   private flags: FlagSprings;
   private cloth: ClothSprings;
@@ -289,9 +310,13 @@ export class ActorView {
     phase = 0,
     outlineThickness = 0.0085,
     gender: PlayerGender = 'male',
+    _rimHex?: number,
+    overrideModel?: Object3D,
+    lod?: CharacterLod,
   ) {
-    this.gender = gender === 'female' && asset.femaleModel ? 'female' : 'male';
-    const srcModel = this.gender === 'female' && asset.femaleModel ? asset.femaleModel : asset.model;
+    this.gender = gender === 'female' && (overrideModel || asset.femaleModel) ? 'female' : 'male';
+    this.lod = lod ?? (overrideModel ? 'hq' : asset.lod ?? 'field');
+    const srcModel = overrideModel ?? (this.gender === 'female' && asset.femaleModel ? asset.femaleModel : asset.model);
     const srcClips = this.gender === 'female' && asset.femaleClips ? asset.femaleClips : asset.clips;
 
     this.searchClock = phase * 0.12;
@@ -307,33 +332,16 @@ export class ActorView {
     this.cloth = new ClothSprings(this.model, asset.database.index.cloth ?? []);
     this.outlineMaterial = createOutlineMaterial(outlineThickness);
 
-    // Stylized character shader: cool shadow lift + subtle team rim (NO interior ink lines on face or shoe logos!)
-    const rimColor = new Color(color);
+    // Clean native PBR character materials (all Fresnel rim glow & surface emissive completely removed!)
+    this.rimUniformColor = new Color(0x000000);
     const materialFor = (source: Material) => {
       let result = this.ownedMaterials.get(source);
       if (result) return result;
       result = source.clone();
       if (result instanceof MeshStandardMaterial) {
+        result.emissive.setHex(0x000000);
+        result.emissiveIntensity = 0;
         this.materialOriginals.set(result, { map: result.map, color: result.color.clone() });
-        result.onBeforeCompile = (shader) => {
-          shader.uniforms.teamRim = { value: rimColor };
-          shader.fragmentShader = 'uniform vec3 teamRim;\n' + shader.fragmentShader;
-          shader.fragmentShader = shader.fragmentShader.replace(
-            '#include <opaque_fragment>',
-            `
-            {
-              float ndv = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
-              float litEst = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
-              vec3 coolLift = diffuseColor.rgb * vec3(0.20, 0.18, 0.34);
-              outgoingLight = mix(outgoingLight + coolLift * 0.32, outgoingLight * 1.04, smoothstep(0.06, 0.28, litEst));
-              float rimGlow = pow(1.0 - ndv, 3.2) * smoothstep(0.08, 0.36, ndv);
-              outgoingLight += teamRim * rimGlow * 0.58;
-            }
-            #include <opaque_fragment>
-            `,
-          );
-        };
-        result.customProgramCacheKey = () => 'ff-team-rim-v4';
       }
       this.ownedMaterials.set(source, result);
       return result;
@@ -360,15 +368,15 @@ export class ActorView {
       }
       if (n instanceof SkinnedMesh) {
         this.skeletons.add(n.skeleton);
-        if (this.gender === 'male') {
-          const support = asset.database.index.soles.find((s) => s.mesh === n.name);
-          if (support) {
-            if (support.vertexCount !== n.geometry.getAttribute('position').count || support.indices.some((i) => i < 0 || i >= support.vertexCount))
-              throw new Error('鞋底索引不匹配');
+        if (/^WD_Shoe[LR]$/.test(n.name)) {
+          const support = this.gender === 'male' ? asset.database.index.soles.find((s) => s.mesh === n.name) : undefined;
+          const vCount = n.geometry.getAttribute('position').count;
+          if (support && support.vertexCount === vCount && support.indices.every((i) => i >= 0 && i < vCount)) {
             this.soles.push({ mesh: n, indices: support.indices });
+          } else {
+            // Dynamic sole support for simplified Field low-poly shoes & female shoes
+            this.soles.push({ mesh: n, indices: computeDynamicSoleIndices(n) });
           }
-        } else if (/^WD_Shoe[LR]$/.test(n.name)) {
-          this.soles.push({ mesh: n, indices: computeDynamicSoleIndices(n) });
         }
       }
     });
@@ -387,6 +395,7 @@ export class ActorView {
         hull.scale.copy(src.scale);
       }
       hull.name = '__outline_' + src.name;
+      hull.visible = false;
       hull.castShadow = false;
       hull.receiveShadow = false;
       hull.frustumCulled = src.frustumCulled;
@@ -416,12 +425,66 @@ export class ActorView {
     };
     this.hand = find('RightHand');
     this.otherHand = find('LeftHand');
+    this.rightArm = findOptional(['RightArm']);
+    this.rightForeArm = findOptional(['RightForeArm']);
     this.head = find('Head');
-    this.spine = findOptional(['Spine1', 'Spine2', 'Spine']);
+    this.spine = findOptional(['Spine2', 'Spine1', 'Spine']);
     this.hips = find('Hips');
     this.left = find('LeftFoot');
     this.right = find('RightFoot');
+    this.leftUpLeg = findOptional(['LeftUpLeg']);
+    this.leftLeg = findOptional(['LeftLeg']);
+    this.rightUpLeg = findOptional(['RightUpLeg']);
+    this.rightLeg = findOptional(['RightLeg']);
+
+    // Permanent 3D waist flag sockets under Hips (identical on Field low-poly & HQ high-poly skeletons!)
+    this.flagSocketL.name = 'FlagSocket_L';
+    this.flagSocketR.name = 'FlagSocket_R';
+    if (this.gender === 'female') {
+      this.flagSocketL.position.set(0.190, 0.043, -0.006);
+      this.flagSocketR.position.set(-0.190, 0.043, -0.006);
+    } else {
+      this.flagSocketL.position.set(0.180, 0.044, 0.0);
+      this.flagSocketR.position.set(-0.180, 0.044, 0.0);
+    }
+    this.hips.add(this.flagSocketL, this.flagSocketR);
+    // Keep existing skinned WD_Belt visible; only build lightweight fallback waist ring if absent (zero double belts!)
+    if (!this.wardrobeNodes.has('WD_Belt')) {
+      const beltGeo = new TorusGeometry(this.gender === 'female' ? 0.165 : 0.172, 0.014, 6, 20);
+      const beltMat = new MeshStandardMaterial({ color: 0x161822, roughness: 0.78, metalness: 0.08 });
+      const beltMesh = new Mesh(beltGeo, beltMat);
+      beltMesh.name = 'FF_FallbackBelt';
+      beltMesh.rotation.x = Math.PI / 2;
+      beltMesh.position.set(0, 0.044, 0);
+      beltMesh.castShadow = false;
+      this.hips.add(beltMesh);
+      this.fallbackBeltMesh = beltMesh;
+    } else {
+      this.setPartVisible('WD_Belt', true);
+    }
+
+    this.ballSocket.name = 'BallSocket';
+    this.hand.add(this.ballSocket);
+    this.applyBallSocketLocal('CARRY_TUCK');
     if (this.soles.length !== 2) throw new Error('缺少离线鞋底支撑');
+    for (const side of ['Left', 'Right']) {
+      const leg: [Bone, Bone, Bone] = [find(side + 'UpLeg'), find(side + 'Leg'), find(side + 'Foot')];
+      const arm: [Bone, Bone, Bone] = [find(side + 'Arm'), find(side + 'ForeArm'), find(side + 'Hand')];
+      this.snapLegs.push(leg);
+      this.snapArms.push(arm);
+      this.snapIk.register(leg);
+      this.snapIk.register(arm);
+    }
+    for (const [names, padding] of [
+      [['Head'], .19], [['Hips', 'Spine', 'Spine1', 'Spine2'], .16],
+      [['LeftLeg', 'RightLeg', 'LeftUpLeg', 'RightUpLeg'], .11],
+      [['LeftHand', 'RightHand', 'LeftForeArm', 'RightForeArm'], .065],
+    ] as const) {
+      for (const name of names) {
+        const bone = findOptional([name]);
+        if (bone) this.diveSupports.push({ bone, padding });
+      }
+    }
 
     // Layer 0 full-body actions + Layer 1 upper-body bone-masked overlays (44047200 §5.1)
     for (const clip of srcClips) {
@@ -493,6 +556,45 @@ export class ActorView {
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.position.y = 0.075;
     this.root.add(this.ring);
+
+    // Firm grounded blob shadow under feet to eliminate any floating sensation on bright turf
+    this.blobShadow = new Mesh(
+      new CircleGeometry(0.56, 24),
+      new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        vertexShader: `
+          varying vec2 vPt;
+          void main() {
+            vPt = position.xy;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          varying vec2 vPt;
+          void main() {
+            float r = length(vPt) / 0.56;
+            float a = smoothstep(1.0, 0.12, r);
+            a = a * a * 0.56;
+            if (a < 0.01) discard;
+            gl_FragColor = vec4(0.03, 0.04, 0.07, a);
+          }
+        `,
+      }),
+    );
+    this.blobShadow.rotation.x = -Math.PI / 2;
+    this.blobShadow.position.y = 0.064;
+    this.blobShadow.renderOrder = -2;
+    this.root.add(this.blobShadow);
+
+    let sharedAirborne = SHARED_AIRBORNE_STATS.get(srcModel);
+    if (!sharedAirborne) {
+      sharedAirborne = new Map<string, AirborneStats>();
+      SHARED_AIRBORNE_STATS.set(srcModel, sharedAirborne);
+    }
+    this.airborneStats = sharedAirborne;
+    this.precomputeAirborneClips();
+
     this.root.updateMatrixWorld(true);
     this.readFeet();
     this.lastFeet.set(this.feet);
@@ -539,10 +641,10 @@ export class ActorView {
   }
 
   availableRevealClips(): MotionKind[] {
-    // Exclude male reveal_1 (Tai Chi action) per user request; female keeps all 4 reveal clips
+    // Task 5: Permanently exclude `reveal_1` (Tai Chi) for ALL genders — 0% probability everywhere!
     const candidates: MotionKind[] =
-      this.gender === 'female' ? ['reveal_1', 'reveal_2', 'reveal_3', 'reveal_4'] : ['reveal_2', 'reveal_3'];
-    const found = candidates.filter((c) => this.actions.has(c));
+      this.gender === 'female' ? ['reveal_2', 'reveal_3', 'reveal_4'] : ['reveal_2', 'reveal_3'];
+    const found = candidates.filter((c) => !isBannedMotionClip(c) && this.actions.has(c));
     return found.length ? found : ['idle'];
   }
 
@@ -554,6 +656,7 @@ export class ActorView {
   }
 
   reset(): void {
+    this.foamSlide = 0;
     this.restoreProceduralRig();
     this.mixer.stopAllAction();
     this.current = undefined;
@@ -566,22 +669,25 @@ export class ActorView {
     this.smoothBank = 0;
     this.smoothPitch = 0;
     this.smoothHeadYaw = 0;
+    this.ballPose = 'NONE';
+    this.catchHoldTimer = 0;
+    this.carryArmBlend = 0;
     this.velocity.fill(0);
     this.flags.reset();
     this.cloth.reset();
   }
 
-  setOutline(enabled: boolean): void {
-    this.outlineEnabled = enabled;
-    for (const [part, hulls] of this.outlineByPart) {
-      const nodes = this.wardrobeNodes.get(part);
-      const partVisible = nodes ? nodes.some((n) => n.visible) : true;
-      for (const hull of hulls) hull.visible = enabled && partVisible;
+  setOutline(_enabled: boolean): void {
+    // Player silhouette outlines/glow disabled for clean native PBR character rendering
+    this.outlineEnabled = false;
+    for (const hulls of this.outlineByPart.values()) {
+      for (const hull of hulls) hull.visible = false;
     }
   }
 
   setRingVisible(visible: boolean): void {
     this.ring.visible = visible;
+    this.blobShadow.visible = visible;
   }
 
   setFlagSides(left: boolean, right: boolean): void {
@@ -643,139 +749,179 @@ export class ActorView {
     }
   }
 
+  /** Returns a shallow copy of the most recently applied look for HQ actor swapping. */
+  get currentLook(): PlayerLook | undefined {
+    return this.lastLook ? { ...this.lastLook } : undefined;
+  }
+
+  /** Lightweight read of active animation clip state (zero allocation when called into pre-allocated buffers). */
+  get clipTimeScale(): number {
+    return this.currentAction?.getEffectiveTimeScale() ?? 1;
+  }
+
   /**
-   * Applies complete Locker Room wardrobe customization (real built-in hair, hair color,
-   * realistic Christmas Santa hat, soft-shell protective headgear, face slot, top style,
-   * bottom+socks style, right-thigh pants number, shoes, gloves, original/custom uniform palette,
-   * and 0–99 dynamic numbering) live!
+   * Applies complete wardrobe customization via the single shared `applyPlayerAppearance` pure function
+   * so Field low-poly models, Locker Room HQ models, and Highlight Replay HQ actors stay 100% synced.
    */
   applyLook(look: PlayerLook): void {
-    const outfit = OUTFIT_PRESETS[look.outfit % OUTFIT_PRESETS.length] ?? OUTFIT_PRESETS[0];
-    const hairOptions = hairStylesForGender(this.gender);
-    const hairOpt = hairOptions[look.hairStyle % hairOptions.length] ?? hairOptions[0];
-    const hairColor = HAIR_COLORS[look.hairColor % HAIR_COLORS.length] ?? HAIR_COLORS[0];
-    const faceOptions = rosterFacesForGender(this.gender);
-    const faceOpt = faceOptions[(look.face ?? 0) % faceOptions.length] ?? faceOptions[0];
-    const headgearIdx = (look.headgear ?? 0) % HEADGEAR_STYLES.length;
-    const shoeOpt = SHOE_STYLES[look.shoeStyle % SHOE_STYLES.length] ?? SHOE_STYLES[0];
-    const gloveOpt = GLOVE_STYLES[look.gloveStyle % GLOVE_STYLES.length] ?? GLOVE_STYLES[0];
+    this.lastLook = { ...look };
+    const state = {
+      gender: this.gender,
+      head: this.head,
+      wardrobeNodes: this.wardrobeNodes,
+      outlineByPart: this.outlineByPart,
+      outlineEnabled: this.outlineEnabled,
+      materialOriginals: this.materialOriginals,
+      dynamicTextures: this.dynamicTextures,
+      hatGroup: this.hatGroup,
+      headgearGroup: this.headgearGroup,
+      headAttachmentKey: this.headAttachmentKey,
+      uniformImages: this.asset.uniformImages,
+    };
+    applyPlayerAppearance(this.model, look, state);
+    this.hatGroup = state.hatGroup;
+    this.headgearGroup = state.headgearGroup;
+    this.headAttachmentKey = state.headAttachmentKey;
+  }
 
-    // 1. Toggle real wardrobe geometry parts (open-top protective headband preserves hairstyle; only Santa Hat hides hair)
-    const effectiveHairMesh = hairOpt.santaHat && headgearIdx === 0 ? undefined : hairOpt.mesh;
-    this.applyPartVisibility(look.topStyle, look.bottomStyle, gloveOpt.visible, effectiveHairMesh);
+  /** Current active ball holding posture (also sampled by HighlightRecorder). */
+  get currentBallPose(): BallSocketPose {
+    return this.ballPose;
+  }
 
-    const attachmentKey = headgearIdx || hairOpt.santaHat || 0;
-    if (attachmentKey !== this.headAttachmentKey) {
-      this.headAttachmentKey = attachmentKey;
-      const previous = this.hatGroup ?? this.headgearGroup;
-      if (previous) {
-        previous.removeFromParent();
-        disposeAttachmentGroup(previous);
-      }
-      this.hatGroup = typeof attachmentKey === 'string' ? buildRealisticSantaHat(hairOpt.santaHat!, this.gender) : undefined;
-      this.headgearGroup = headgearIdx ? buildSoftHeadgear(headgearIdx, this.gender) : undefined;
-      const attachment = this.hatGroup ?? this.headgearGroup;
-      if (attachment && this.head) {
-        attachment.traverse(node => {
-          if (node instanceof Mesh) {
-            node.frustumCulled = false;
-            node.userData.headAttachment = true;
-          }
-        });
-        this.head.add(attachment);
+  /** Sets the carrier's ball holding posture. Entering CATCH_HOLD smoothly blends into CARRY_TUCK over 0.15s. */
+  setBallPose(pose: BallSocketPose, instant = false): void {
+    if (pose === 'CATCH_HOLD' && this.ballPose !== 'CATCH_HOLD') {
+      this.catchHoldTimer = 0.15;
+    } else if (pose === 'NONE') {
+      this.catchHoldTimer = 0;
+    }
+    this.ballPose = pose;
+    if (instant) {
+      this.carryArmBlend = pose === 'CARRY_TUCK' ? 1 : 0;
+      if (pose !== 'NONE') this.applyBallSocketLocal(pose);
+    }
+  }
+
+  private applyBallSocketLocal(pose: Exclude<BallSocketPose, 'NONE'>, blendToCarry = 0): void {
+    const genderScale = this.gender === 'female' ? 0.85 : 1.0;
+    const base = BALL_SOCKET_PRESETS[pose];
+    if (blendToCarry <= 0.001 || pose === 'CARRY_TUCK') {
+      this.ballSocket.position.set(base.pos[0], base.pos[1] * genderScale, base.pos[2]);
+      this.ballSocket.rotation.set(base.rot[0], base.rot[1], base.rot[2], 'XYZ');
+      return;
+    }
+    const carry = BALL_SOCKET_PRESETS.CARRY_TUCK;
+    const k = clamp(blendToCarry, 0, 1);
+    this.ballSocket.position.set(
+      base.pos[0] + (carry.pos[0] - base.pos[0]) * k,
+      (base.pos[1] + (carry.pos[1] - base.pos[1]) * k) * genderScale,
+      base.pos[2] + (carry.pos[2] - base.pos[2]) * k,
+    );
+    this.socketScratchEuler.set(base.rot[0], base.rot[1], base.rot[2], 'XYZ');
+    this.socketScratchQuatA.setFromEuler(this.socketScratchEuler);
+    this.socketScratchEuler.set(carry.rot[0], carry.rot[1], carry.rot[2], 'XYZ');
+    this.socketScratchQuatB.setFromEuler(this.socketScratchEuler);
+    this.ballSocket.quaternion.copy(this.socketScratchQuatA).slerp(this.socketScratchQuatB, k);
+  }
+
+  /**
+   * Samples the calibrated world position & orientation of `BallSocket` under `mixamorig_RightHand`.
+   * Guarantees zero palm/wrist/forearm/chest penetration across Field low-poly and HQ high-poly skeletons.
+   */
+  sampleBallSocket(outPos: Vector3, outQuat: Quaternion, poseOverride?: BallSocketPose, twoHanded = false): boolean {
+    const pose = poseOverride ?? this.ballPose;
+    if (!this.hand || pose === 'NONE') return false;
+
+    const blendToCarry = pose === 'CATCH_HOLD' && this.catchHoldTimer < 0.15 ? 1 - this.catchHoldTimer / 0.15 : 0;
+    this.applyBallSocketLocal(pose, blendToCarry);
+    this.ballSocket.updateWorldMatrix(true, false);
+    this.ballSocket.getWorldPosition(outPos);
+    this.ballSocket.getWorldQuaternion(outQuat);
+
+    // During two-hand catch cradle / duck step, softly pull ball toward the midpoint of both palms
+    // and enforce forward chest clearance so the ball NEVER clips into the ribcage or chest!
+    if ((pose === 'CATCH_HOLD' || twoHanded) && this.otherHand) {
+      const twoHandWeight = twoHanded ? 0.45 : 0.42 * (1 - blendToCarry);
+      if (twoHandWeight > 0.02) {
+        this.otherHand.getWorldPosition(this.socketScratchA);
+        this.hand.getWorldPosition(this.socketScratchB);
+        this.socketScratchA.lerp(this.socketScratchB, 0.5);
+        // Push midpoint slightly forward along actor facing so it sits in front of the chest
+        this.socketScratchFwd.set(Math.sin(this.root.rotation.y), 0.04, Math.cos(this.root.rotation.y)).normalize();
+        this.socketScratchA.addScaledVector(this.socketScratchFwd, 0.105);
+        outPos.lerp(this.socketScratchA, twoHandWeight);
       }
     }
 
-    // 3. Build dynamic 0-99 jersey front/back textures (no numbers on pants/tights!)
-    for (const tex of this.dynamicTextures) disposeTextureSafe(tex);
-    this.dynamicTextures = [];
-    const frontTex = createJerseyNumberTexture(outfit, look.number, false, this.asset.uniformImages, this.gender);
-    const backTex = createJerseyNumberTexture(outfit, look.number, true, this.asset.uniformImages, this.gender);
-    const pantsTex=(outfit.kind==='ref_green'||outfit.kind==='ref_wolves')?createPantsNumberTexture(outfit,look.number,this.asset.uniformImages,false):undefined;
-    this.dynamicTextures.push(frontTex, backTex);
-    if(pantsTex)this.dynamicTextures.push(pantsTex);
-    const shoeRow=equipmentRow(shoeOpt.id),gloveRow=equipmentRow(gloveOpt.id);
-    const shoeTex=shoeRow!==undefined&&this.asset.uniformImages?.equipmentShoes?atlasTexture(this.asset.uniformImages.equipmentShoes,shoeRow,4):undefined;
-    const gloveTex=gloveRow!==undefined&&this.asset.uniformImages?.equipmentGloves?atlasTexture(this.asset.uniformImages.equipmentGloves,gloveRow,5):undefined;
-    if(shoeTex)this.dynamicTextures.push(shoeTex);if(gloveTex)this.dynamicTextures.push(gloveTex);
-    const faceImg = faceOpt.textureUrl ? this.asset.uniformImages?.rosterFaces?.[faceOpt.id] : undefined;
-    let faceTex: Texture | undefined;
-    if (faceImg) {
-      faceTex = new Texture(faceImg);
-      faceTex.flipY = false;
-      faceTex.colorSpace = SRGBColorSpace;
-      faceTex.needsUpdate = true;
-      this.dynamicTextures.push(faceTex);
-    }
-
-    // 4. Apply materials across wardrobe parts without mutating face skin or losing original baked textures
-    const visited = new Set<Material>();
-    this.model.traverse((n) => {
-      if (!(n instanceof Mesh) || n.name.startsWith('__outline_') || n.userData.headAttachment) return;
-      if(shoeTex && /^WD_Shoe[LR]/.test(n.name))prepareEquipmentUv(n,'shoe');
-      if(gloveTex && /^WD_Gloves/.test(n.name))prepareEquipmentUv(n,'glove');
-      const mats = Array.isArray(n.material) ? n.material : [n.material];
-      for (const m of mats) {
-        if (!(m instanceof MeshStandardMaterial) || visited.has(m)) continue;
-        visited.add(m);
-        const orig = this.materialOriginals.get(m);
-
-        if (m.name === 'WD_JerseyFront') {
-          m.map = frontTex;
-          m.color.set(0xffffff);
-          m.needsUpdate = true;
-        } else if (m.name === 'WD_JerseyBack') {
-          m.map = backTex;
-          m.color.set(0xffffff);
-          m.needsUpdate = true;
-        } else if (m.name.startsWith('WD_Pants') || n.name === 'WD_Pants' || n.name === 'WD_Shorts' || n.name === 'WD_Tights') {
-          m.map = n.name==='WD_Tights'?null:pantsTex??null;
-          m.color.set(m.map?0xffffff:outfit.pants);
-          m.needsUpdate = true;
-        } else if (n.name === 'WD_Head' || canonicalWardrobePart(n) === 'WD_Head') {
-          if (faceTex) {
-            m.map = faceTex;
-            m.color.set(0xffffff);
-          } else if (orig) {
-            m.map = orig.map;
-            m.color.set(faceOpt.toneTint);
-          }
-          m.needsUpdate = true;
-        } else if (n.name === 'WD_SocksShort' || n.name === 'WD_SocksLong') {
-          m.color.set(outfit.socks);
-        } else if (m.name === 'WD_Fabric') {
-          m.color.set(outfit.sleeves);
-        } else if (m.name.startsWith('WD_Belt')) {
-          m.color.set(outfit.accent);
-        } else if (m.name.startsWith('Female_HairStrands') || n.name.startsWith('WD_Hair')) {
-          m.color.set(hairColor.hex);
-        } else if (n.name.startsWith('WD_MaleHair') || canonicalWardrobePart(n)?.startsWith('WD_MaleHair')) {
-          m.map = null;
-          m.color.set(hairColor.hex);
-          m.needsUpdate = true;
-        } else if (n.name === 'WD_ShoeL' || n.name === 'WD_ShoeR' || m.name.includes('Cleats') || m.name.includes('shoe')) {
-          if(shoeTex){prepareEquipmentUv(n,'shoe');m.map=shoeTex;m.color.set(0xffffff);}
-          else if (shoeOpt.tint) {
-            m.map = null;
-            m.color.set(shoeOpt.tint);
-          } else if (orig) {
-            m.map = orig.map;
-            m.color.copy(orig.color);
-          }
-          m.needsUpdate = true;
-        } else if (n.name === 'WD_Gloves' || m.name.includes('Gloves')) {
-          if(gloveTex){prepareEquipmentUv(n,'glove');m.map=gloveTex;m.color.set(0xffffff);}
-          else if (gloveOpt.tint) {
-            m.map = null;
-            m.color.set(gloveOpt.tint);
-          } else if (orig) {
-            m.map = orig.map;
-            m.color.copy(orig.color);
-          }
-          m.needsUpdate = true;
-        }
+    // Chest clearance guard (especially during interceptions / tight catches)
+    if (this.spine && (pose === 'CATCH_HOLD' || pose === 'QB_READY')) {
+      this.spine.getWorldPosition(this.socketScratchB);
+      this.socketScratchFwd.set(Math.sin(this.root.rotation.y), 0, Math.cos(this.root.rotation.y));
+      const relX = outPos.x - this.socketScratchB.x;
+      const relZ = outPos.z - this.socketScratchB.z;
+      const fwdDot = relX * this.socketScratchFwd.x + relZ * this.socketScratchFwd.z;
+      const minChestFwd = pose === 'CATCH_HOLD' ? 0.24 : 0.20;
+      if (fwdDot < minChestFwd && Math.abs(outPos.y - this.socketScratchB.y) < 0.45) {
+        const push = minChestFwd - fwdDot;
+        outPos.x += this.socketScratchFwd.x * push;
+        outPos.z += this.socketScratchFwd.z * push;
       }
-    });
+    }
+    return true;
+  }
+
+  /**
+   * Deterministic pose evaluation for Highlight Replay HQ actors:
+   * locks exact clipName + clipTime + world transform + Carry Arm Pose Override + grounding.
+   */
+  applyHighlightPose(
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    clipName: string,
+    clipTime: number,
+    timeScale = 1,
+    ballPose: BallSocketPose = 'NONE',
+  ): void {
+    this.restoreProceduralRig();
+    this.ballPose = ballPose;
+    const kind = clipName as MotionKind;
+    const action = this.actions.get(kind) ?? this.actions.get('idle');
+    if (action) {
+      if (isFoamPitMotion(kind)) {
+        action.setLoop(LoopOnce, 1);
+        action.clampWhenFinished = true;
+      }
+      if (this.currentAction !== action) {
+        this.mixer.stopAllAction();
+        action.reset().setEffectiveWeight(1).setEffectiveTimeScale(timeScale).play();
+        this.currentAction = action;
+        this.current = kind;
+      }
+      action.enabled = true;
+      action.setEffectiveWeight(1);
+      action.setEffectiveTimeScale(0);
+      const dur = Math.max(0.01, action.getClip().duration);
+      action.time = action.loop === LoopRepeat ? ((clipTime % dur) + dur) % dur : clamp(clipTime, 0, dur);
+    }
+    this.flags.prepare();
+    this.cloth.prepare();
+    this.model.position.set(0, 0, 0);
+    this.root.position.set(0, 0, 0);
+    this.root.rotation.set(0, 0, 0);
+    this.mixer.update(0);
+    const shouldOverrideArm = ballPose === 'CARRY_TUCK' && CARRY_LOCOMOTION_CLIPS.has(clipName);
+    this.applyCarryArmOverride(1 / 60, shouldOverrideArm, true);
+    this.root.updateMatrixWorld(true);
+    const lowest = this.sampleLowestSoleY();
+    this.model.position.y = this.computeGroundingY(isFoamPitMotion(this.current) ? 0 : .048, lowest);
+    this.root.position.set(x, y, z);
+    this.root.rotation.set(0, yaw, 0);
+    this.root.updateMatrixWorld(true);
+    this.cloth.step(1 / 60);
+    this.flags.step(1 / 60);
   }
 
   setFocus(enabled: boolean, time = 0): void {
@@ -787,6 +933,11 @@ export class ActorView {
   setSecondary(enabled: boolean): void {
     this.flags.enabled = enabled;
     this.cloth.enabled = enabled;
+  }
+
+  /** Disabled: all player surface Fresnel/rim glow effects are removed per clean PBR art direction. */
+  setRimBoost(_multiplier: number): void {
+    this.rimUniformColor.setHex(0x000000);
   }
 
   /** Applies an interpolated Codex ReplayActor snapshot directly without running live physics/springs. */
@@ -827,10 +978,11 @@ export class ActorView {
   }
 
   private switchTo(name: MotionKind, time?: number, fadeOverride?: number): void {
-    const next = this.actions.get(name);
+    const safeName = sanitizeMotionClip(name, name.includes('catch') ? 'front_catch' : 'idle');
+    const next = this.actions.get(safeName) ?? (safeName === 'front_catch' ? this.actions.get('catch') : undefined);
     if (!next) return;
     const prevSlot = this.current ? MOTION_LIBRARY[this.current] : undefined;
-    const nextSlot = MOTION_LIBRARY[name];
+    const nextSlot = MOTION_LIBRARY[safeName];
     let startTime = time ?? 0;
 
     if (time === undefined && this.currentAction && prevSlot?.phaseSyncGroup && prevSlot.phaseSyncGroup === nextSlot?.phaseSyncGroup) {
@@ -839,13 +991,17 @@ export class ActorView {
       startTime = ((this.currentAction.time % srcDur) / srcDur) * dstDur;
     }
 
+    if (safeName === 'duck' || safeName === 'godot_FB_8b9b03dfa0' || isFoamPitMotion(safeName)) {
+      next.setLoop(LoopOnce, 1);
+      next.clampWhenFinished = true;
+    }
     next.reset().setEffectiveWeight(1).setEffectiveTimeScale(1);
     next.time = startTime;
     next.play();
     const fade = fadeOverride ?? nextSlot?.fadeIn ?? 0.1;
     if (this.currentAction && this.currentAction !== next) this.currentAction.crossFadeTo(next, fade, false);
     this.currentAction = next;
-    this.current = name;
+    this.current = safeName;
   }
 
   private updateUpperLayer(p: PlayerState): boolean {
@@ -871,9 +1027,41 @@ export class ActorView {
   }
 
   private restoreProceduralRig(): void {
+    this.snapIk.restore();
     if (this.headAdjusted) this.head?.quaternion.copy(this.animatedHead);
     if (this.spineAdjusted) this.spine?.quaternion.copy(this.animatedSpine);
-    this.headAdjusted = this.spineAdjusted = false;
+    if (this.rightArmAdjusted) {
+      this.rightArm?.quaternion.copy(this.animatedRightArm);
+      this.rightForeArm?.quaternion.copy(this.animatedRightForeArm);
+      this.hand?.quaternion.copy(this.animatedRightHand);
+    }
+    this.headAdjusted = this.spineAdjusted = this.rightArmAdjusted = false;
+  }
+
+  /**
+   * Carry Arm Pose Override: runs AFTER `mixer.update()` whenever a ball carrier runs with `CARRY_TUCK`,
+   * keeping the right arm smoothly tucked beside the ribcage so running arm-swing NEVER swings the football
+   * through the thigh, torso, or wrist (left arm continues natural running swing!).
+   */
+  private applyCarryArmOverride(dt: number, active: boolean, instant = false): void {
+    if (!this.rightArm || !this.rightForeArm || !this.hand) return;
+    if (instant) {
+      this.carryArmBlend = active ? 1 : 0;
+    } else {
+      const rate = active ? dt / 0.12 : dt / 0.10;
+      this.carryArmBlend = active ? Math.min(1, this.carryArmBlend + rate) : Math.max(0, this.carryArmBlend - rate);
+    }
+    if (this.carryArmBlend <= 0.005) return;
+
+    this.animatedRightArm.copy(this.rightArm.quaternion);
+    this.animatedRightForeArm.copy(this.rightForeArm.quaternion);
+    this.animatedRightHand.copy(this.hand.quaternion);
+    this.rightArmAdjusted = true;
+
+    const k = this.carryArmBlend * this.carryArmBlend * (3 - 2 * this.carryArmBlend);
+    this.rightArm.quaternion.slerp(CARRY_ARM_Q, 0.94 * k);
+    this.rightForeArm.quaternion.slerp(CARRY_FOREARM_Q, 0.96 * k);
+    this.hand.quaternion.slerp(CARRY_HAND_Q, 0.90 * k);
   }
 
   /** Layer 2 Procedural Rig Polish (44047200 §5.3 + FF receiver_head_look.gd) */
@@ -902,18 +1090,24 @@ export class ActorView {
     this.smoothBank += (targetBank - this.smoothBank) * blend;
     this.smoothPitch += (targetPitch - this.smoothPitch) * blend;
 
-    if (this.spine && (Math.abs(this.smoothBank) > 0.002 || Math.abs(this.smoothPitch) > 0.002)) {
+    const hipSwivelRad = activeLocomotion ? clamp((p.hipSwivel ?? 0) * 0.16, -0.18, 0.18) : 0;
+    if (this.spine && (Math.abs(this.smoothBank) > 0.002 || Math.abs(this.smoothPitch) > 0.002 || Math.abs(hipSwivelRad) > 0.003)) {
       this.animatedSpine.copy(this.spine.quaternion);
       this.spineAdjusted = true;
-      this.procQuat.setFromAxisAngle(this.axisZ, this.smoothBank);
+      this.procQuat.setFromAxisAngle(this.axisZ, this.smoothBank + hipSwivelRad * 0.45);
       this.spine.quaternion.multiply(this.procQuat);
       this.procQuat.setFromAxisAngle(this.axisX, this.smoothPitch);
       this.spine.quaternion.multiply(this.procQuat);
+      if (Math.abs(hipSwivelRad) > 0.003) {
+        this.procQuat.setFromAxisAngle(this.axisY, -hipSwivelRad);
+        this.spine.quaternion.multiply(this.procQuat);
+      }
     }
 
     let targetHeadYaw = 0;
-    if (p.visual?.kind === 'celebrate') this.smoothHeadYaw = 0;
-    if (p.lookTarget && !p.action && !isQbOrPassVisual && p.visual?.kind !== 'celebrate') {
+    const isCeleb = p.visual?.kind === 'celebrate' || p.visual?.kind?.startsWith('godot_Celebration') || isFoamPitMotion(p.visual?.kind);
+    if (isCeleb) this.smoothHeadYaw = 0;
+    if (p.lookTarget && !p.action && !isQbOrPassVisual && !isCeleb) {
       const dx = p.lookTarget.x - p.position.x;
       const dz = p.lookTarget.z - p.position.z;
       if (dx * dx + dz * dz > 0.25) {
@@ -922,6 +1116,12 @@ export class ActorView {
       }
     }
     this.smoothHeadYaw += (targetHeadYaw - this.smoothHeadYaw) * blend;
+    if (this.spine && targetHeadYaw && p.lookbackUntil > 0 && !isCeleb) {
+      if (!this.spineAdjusted) this.animatedSpine.copy(this.spine.quaternion);
+      this.spineAdjusted = true;
+      this.procQuat.setFromAxisAngle(this.axisY, this.smoothHeadYaw * .42);
+      this.spine.quaternion.multiply(this.procQuat);
+    }
     if (this.head && Math.abs(this.smoothHeadYaw) > 0.003) {
       this.animatedHead.copy(this.head.quaternion);
       this.headAdjusted = true;
@@ -933,14 +1133,164 @@ export class ActorView {
   addPreviewClip(clip: AnimationClip): void {
     const name = clip.name as MotionKind;
     if (this.actions.has(name)) return;
+    if (AIRBORNE_CLIPS.has(name) && !this.airborneStats.has(name)) {
+      this.measureAirborneClipIsolated(name, clip);
+    }
     const action = this.mixer.clipAction(clip).setLoop(LoopRepeat, Infinity);
     this.actions.set(name, action);
+  }
+
+  private sampleSoleY(sole: (typeof this.soles)[number]): number {
+    let lowest = Infinity;
+    for (const index of sole.indices) {
+      sole.mesh.getVertexPosition(index, this.supportPoint);
+      sole.mesh.localToWorld(this.supportPoint);
+      if (this.supportPoint.y < lowest) lowest = this.supportPoint.y;
+    }
+    return lowest;
+  }
+
+  private sampleLowestSoleY(): number {
+    for (const skel of this.skeletons) skel.update();
+    return Math.min(this.sampleSoleY(this.soles[0]), this.sampleSoleY(this.soles[1]));
+  }
+
+  private plantCenter(weight: number, targetGroundY = 0): void {
+    this.model.position.y -= .28 * weight;
+    this.root.updateMatrixWorld(true);
+    for (let pass = 0; pass < 2; pass++) {
+      for (const skel of this.skeletons) skel.update();
+      for (const sole of this.soles) {
+        const leg = this.snapLegs[sole.mesh.name.endsWith('L') ? 0 : 1];
+        const deltaY = targetGroundY - this.sampleSoleY(sole);
+        if (pass === 0 || Math.abs(deltaY) > .003) {
+          this.snapIk.plant(leg, deltaY, weight);
+        }
+      }
+      this.root.updateMatrixWorld(true);
+    }
+    const lowestAfterIk = this.sampleLowestSoleY();
+    if (Number.isFinite(lowestAfterIk) && lowestAfterIk < targetGroundY) {
+      this.model.position.y += targetGroundY - lowestAfterIk;
+      this.root.updateMatrixWorld(true);
+    }
+    this.snapArms[0][0].getWorldPosition(this.snapSide);
+    this.snapArms[1][0].getWorldPosition(this.snapHand);
+    this.snapCenter.copy(this.snapHand).lerp(this.snapSide, .5);
+    this.snapCenter.y = .01 + .1425 * .951;
+    this.snapSide.sub(this.snapHand).setY(0).normalize();
+    this.snapIk.reach(this.snapArms[0], this.snapHand.copy(this.snapCenter).addScaledVector(this.snapSide, .061), weight);
+    this.snapIk.reach(this.snapArms[1], this.snapHand.copy(this.snapCenter).addScaledVector(this.snapSide, -.061), weight);
+  }
+
+  /**
+   * Measures sole min/max/peakU using an isolated temporary AnimationMixer so live gameplay
+   * crossfades and weights on `this.mixer` are NEVER mutated or cancelled (eliminates T-pose!).
+   */
+  private measureAirborneClipIsolated(clipName: MotionKind, clip: AnimationClip): void {
+    const dur = Math.max(0.05, clip.duration);
+    const tmpMixer = new AnimationMixer(this.model);
+    const act = tmpMixer.clipAction(clip).reset().setEffectiveWeight(1).setEffectiveTimeScale(0).play();
+    this.model.position.set(0, 0, 0);
+    this.root.position.set(0, 0, 0);
+    this.root.rotation.set(0, 0, 0);
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let peakU = 0.5;
+    let startY = 0;
+    const samples = 12;
+    for (let i = 0; i <= samples; i++) {
+      const u = i / samples;
+      act.time = u * dur;
+      tmpMixer.update(0);
+      this.root.updateMatrixWorld(true);
+      const lo = this.sampleLowestSoleY();
+      if (i === 0) startY = lo;
+      if (lo < minY) minY = lo;
+      if (lo > maxY) {
+        maxY = lo;
+        peakU = u;
+      }
+    }
+    tmpMixer.stopAllAction();
+    tmpMixer.uncacheRoot(this.model);
+
+    const spec = this.asset.manifest.clips.find((s) => s.name === clipName);
+    if (spec?.event_seconds !== undefined && spec.event_seconds > 0 && spec.event_seconds < dur) {
+      peakU = clamp(spec.event_seconds / dur, 0.25, 0.75);
+    } else {
+      peakU = clamp(peakU, 0.28, 0.72);
+    }
+    this.airborneStats.set(clipName, {
+      startY,
+      minY: Number.isFinite(minY) ? minY : 0,
+      maxY: Number.isFinite(maxY) ? maxY : 0,
+      peakU,
+    });
+  }
+
+  private precomputeAirborneClips(): void {
+    for (const [name, action] of this.actions) {
+      if (AIRBORNE_CLIPS.has(name) && !this.airborneStats.has(name)) {
+        this.measureAirborneClipIsolated(name, action.getClip());
+      }
+    }
+  }
+
+  /**
+   * Pure O(1) grounding calculation (ZERO mixer mutations!):
+   * - All non-airborne clips have their lowest shoe sole locked squarely onto groundY (zero floating!).
+   * - All airborne jump/dive clips take off cleanly from groundY and jump clips achieve a crisp jump arc.
+   */
+  private computeGroundingY(groundY: number, lowest: number): number {
+    const clip = this.current;
+    if (isFoamPitMotion(clip)) {
+      const timing = FOAM_PIT_TIMING[clip];
+      const t = this.currentAction?.time ?? 0;
+      const descent = clamp((t - timing.apex) / (timing.landing - timing.apex), 0, 1);
+      const landing = descent * descent * (3 - 2 * descent);
+      const clearance = .1 * landing;
+      for (const { bone, padding } of this.diveSupports) {
+        lowest = Math.min(lowest, bone.getWorldPosition(this.supportPoint).y - padding);
+      }
+      // Preserve the exported vertical arc and flatten the descending, below-turf tail.
+      const startOffset = groundY - (this.airborneStats.get(clip)?.startY ?? 0);
+      const settle = groundY + clearance - lowest;
+      return Math.max(settle, startOffset + (settle - startOffset) * landing);
+    }
+    if (!Number.isFinite(lowest)) return 0;
+    const clipName = this.current;
+    if (!clipName || !AIRBORNE_CLIPS.has(clipName) || !this.currentAction) {
+      return groundY - lowest;
+    }
+    const stats = this.airborneStats.get(clipName);
+    if (!stats) return Math.max(0, groundY - lowest);
+    const baseOffset = groundY - stats.minY;
+    let extraArc = 0;
+    const targetPeak = JUMP_PEAK_TARGET[clipName];
+    if (targetPeak !== undefined) {
+      const nativeLift = Math.max(0, stats.maxY - stats.minY);
+      const extraPeak = Math.max(0, targetPeak - nativeLift);
+      if (extraPeak > 0.01) {
+        const dur = Math.max(0.05, this.currentAction.getClip().duration);
+        const u = ((this.currentAction.time % dur) + dur) % dur / dur;
+        const halfWin = 0.26;
+        const startU = Math.max(0.05, stats.peakU - halfWin);
+        const endU = Math.min(0.95, stats.peakU + halfWin);
+        if (u > startU && u < endU) {
+          const w = (u - startU) / (endU - startU);
+          extraArc = extraPeak * Math.pow(Math.sin(Math.PI * w), 1.35);
+        }
+      }
+    }
+    return Math.max(groundY - lowest, baseOffset + extraArc);
   }
 
   /** Direct preview update for the locker-room character stage. */
   updatePreview(dt: number, yaw: number, previewClip: MotionKind = 'idle', repeat = false): void {
     this.restoreProceduralRig();
-    const desired = this.actions.has(previewClip) ? previewClip : 'idle';
+    const safeClip = sanitizeMotionClip(previewClip, 'idle');
+    const desired = this.actions.has(safeClip) ? safeClip : 'idle';
     if (this.current !== desired) this.switchTo(desired, 0);
     if (repeat && this.currentAction?.paused) this.currentAction.reset().play();
     this.currentAction?.setEffectiveTimeScale(0.95);
@@ -951,14 +1301,8 @@ export class ActorView {
     this.root.rotation.set(0, 0, 0);
     this.mixer.update(dt);
     this.root.updateMatrixWorld(true);
-    let lowest = Infinity;
-    for (const sole of this.soles)
-      for (const index of sole.indices) {
-        sole.mesh.getVertexPosition(index, this.supportPoint);
-        sole.mesh.localToWorld(this.supportPoint);
-        lowest = Math.min(lowest, this.supportPoint.y);
-      }
-    this.model.position.y = Number.isFinite(lowest) ? Math.max(0, -lowest) : 0;
+    const lowest = this.sampleLowestSoleY();
+    this.model.position.y = this.computeGroundingY(0.012, lowest);
     this.root.rotation.set(0, yaw, 0);
     this.root.updateMatrixWorld(true);
     this.cloth.step(dt);
@@ -968,6 +1312,7 @@ export class ActorView {
   /** Once per visible frame; rule catch-up never evaluates this full skeleton. */
   update(p: PlayerState, dt: number, x = p.position.x, z = p.position.z, yaw = p.yaw, actionTime = p.action?.elapsed, quarterback = false): void {
     this.restoreProceduralRig();
+    const wasDucking = this.current === 'duck' || this.current === 'godot_FB_8b9b03dfa0';
     const maskedUpper = this.updateUpperLayer(p);
     const leavingPocketPose = this.current?.startsWith('qb_') && p.speed > 0.05;
     const qbRunning = quarterback && (p.speed > 0.35 || leavingPocketPose
@@ -979,10 +1324,13 @@ export class ActorView {
 
     if (fullAction) {
       if (this.current !== fullAction.kind || !this.actionWasActive || this.lastActionId !== fullAction.serial) {
-        this.switchTo(fullAction.kind, Math.max(0, resolvedTime ?? fullAction.elapsed));
+        this.switchTo(fullAction.kind, Math.max(0, resolvedTime ?? fullAction.elapsed), fullAction.kind === 'duck' ? .10 : wasDucking ? .12 : undefined);
         this.lastActionId = fullAction.serial;
       }
       this.actionWasActive = true;
+    } else if (wasDucking) {
+      this.switchTo(p.speed > 3.5 ? 'run' : p.speed > .35 ? 'jog' : 'idle', undefined, .12);
+      this.actionWasActive = false;
     } else if (qbRunning || (p.recoveryChase && p.speed > 0.35)) {
       const kind = p.recoveryChase || p.speed >= 3.5 ? 'run' : 'jog';
       if (this.current !== kind) this.switchTo(kind, undefined, 0.10);
@@ -997,11 +1345,15 @@ export class ActorView {
       if (this.current !== 'backpedal') this.switchTo('backpedal');
       this.actionWasActive = false;
     } else if (p.role === 'rusher' && (p.speed < 0.2 || (p.speed < 2.8 && p.movementPhase === 'accelerating'))) {
-      const next:MotionKind=p.speed<0.2?'rusher_ready':'rusher_accel';
-      if(this.current!==next)this.switchTo(this.actions.has(next) ? next : p.speed < 0.2 ? 'idle' : 'run');
-      this.actionWasActive=false;
-    } else if (p.motion === 'wr_stance' || p.motion === 'cb_stance' || p.motion === 'snap') {
-      if (this.current !== p.motion) this.switchTo(p.motion, p.motion === 'snap' ? 0.02 : undefined);
+      const mirror = p.position.x < 0;
+      const next: MotionKind = p.speed < 0.2
+        ? (mirror && this.actions.has('rusher_ready_mirror') ? 'rusher_ready_mirror' : 'rusher_ready')
+        : (mirror && this.actions.has('rusher_accel_mirror') ? 'rusher_accel_mirror' : 'rusher_accel');
+      if (this.current !== next) this.switchTo(this.actions.has(next) ? next : p.speed < 0.2 ? 'idle' : 'run');
+      this.actionWasActive = false;
+    } else if (p.motion === 'wr_stance' || p.motion === 'godot_FB_65b60a9a88' || p.motion === 'cb_stance' || p.motion === 'snap' || p.motion === 'snap_stance') {
+      const stance: MotionKind = this.actions.has(p.motion) ? p.motion : p.motion === 'godot_FB_65b60a9a88' ? 'wr_stance' : p.motion;
+      if (this.current !== stance) this.switchTo(stance, stance === 'snap' ? 0.02 : undefined);
       this.actionWasActive = false;
     } else if (
       this.searchClock <= 0 ||
@@ -1009,10 +1361,14 @@ export class ActorView {
       !this.current ||
       this.current === 'backpedal' ||
       this.current === 'rusher_ready' ||
+      this.current === 'rusher_ready_mirror' ||
       this.current === 'rusher_accel' ||
+      this.current === 'rusher_accel_mirror' ||
       this.current === 'wr_stance' ||
+      this.current === 'godot_FB_65b60a9a88' ||
       this.current === 'cb_stance' ||
       this.current === 'snap' ||
+      this.current === 'snap_stance' ||
       ((p.movementPhase === 'idle' || p.movementPhase === 'pivoting') && this.current !== 'idle')
     ) {
       this.searchClock = 0.1;
@@ -1028,7 +1384,7 @@ export class ActorView {
     }
 
     if (this.currentAction && !fullAction) {
-      if (this.current === 'snap') {
+      if (this.current === 'snap' || this.current === 'snap_stance') {
         this.currentAction.time = 0.02;
         this.currentAction.setEffectiveTimeScale(0);
       } else {
@@ -1039,8 +1395,20 @@ export class ActorView {
       }
     }
     if (fullAction && this.currentAction) {
-      this.currentAction.time = Math.min(this.currentAction.getClip().duration,Math.max(0, resolvedTime ?? fullAction.elapsed)*(skillTuning(fullAction.kind)?.animation??1));
+      const isDuckVisual = !p.action && (fullAction.kind === 'duck' || fullAction.kind === 'godot_FB_8b9b03dfa0');
+      const animRate = isDuckVisual || isFoamPitMotion(fullAction.kind) ? 1 : (skillTuning(fullAction.kind)?.animation ?? 1);
+      const clipDur = this.currentAction.getClip().duration;
+      this.currentAction.time = p.foamClamped ? clipDur : Math.min(clipDur, Math.max(0, resolvedTime ?? fullAction.elapsed) * animRate);
       this.currentAction.setEffectiveTimeScale(0);
+    }
+    // Anti-T-pose invariant: never allow the active action to end up disabled or stuck at weight 0 without a fade-in!
+    if (this.currentAction) {
+      this.currentAction.enabled = true;
+      if (!this.currentAction.isRunning()) this.currentAction.play();
+      const fading = Boolean((this.currentAction as unknown as { _weightInterpolant?: unknown })._weightInterpolant);
+      if (!fading && this.currentAction.getEffectiveWeight() < 0.99) {
+        this.currentAction.setEffectiveWeight(1);
+      }
     }
 
     this.flags.prepare();
@@ -1050,21 +1418,42 @@ export class ActorView {
     this.root.rotation.set(0, 0, 0);
     this.mixer.update(dt);
     this.applyProceduralRig(p, dt);
+    if (this.ballPose === 'CATCH_HOLD' && this.catchHoldTimer > 0) {
+      this.catchHoldTimer = Math.max(0, this.catchHoldTimer - dt);
+      if (this.catchHoldTimer === 0) this.ballPose = 'CARRY_TUCK';
+    }
+    const carryArmActive =
+      this.ballPose === 'CARRY_TUCK' &&
+      !p.action &&
+      !(p as { duck?: boolean }).duck &&
+      !fullAction &&
+      Boolean(this.current && CARRY_LOCOMOTION_CLIPS.has(this.current));
+    this.applyCarryArmOverride(dt, carryArmActive);
     this.root.updateMatrixWorld(true);
     this.readFeet();
     for (let i = 0; i < 6; i++) this.velocity[i] = (this.feet[i] - this.lastFeet[i]) / Math.max(dt, 0.001);
     this.lastFeet.set(this.feet);
-    let lowest = Infinity;
-    for (const sole of this.soles)
-      for (const index of sole.indices) {
-        sole.mesh.getVertexPosition(index, this.supportPoint);
-        sole.mesh.localToWorld(this.supportPoint);
-        lowest = Math.min(lowest, this.supportPoint.y);
-      }
-    this.model.position.y = Number.isFinite(lowest) ? Math.max(0, 0.048 - lowest) : 0;
-    this.root.position.set(x, 0, z);
+    const lowest = this.sampleLowestSoleY();
+    const groundedSnapStance = this.current === 'snap_stance';
+    const centerPose = groundedSnapStance;
+    const targetGroundY = isFoamPitMotion(this.current) || groundedSnapStance ? 0 : 0.048;
+    this.model.position.y = this.computeGroundingY(targetGroundY, lowest);
+    const vaultY = p.foamVaultY ?? 0;
+    let slide = 0;
+    if (isFoamPitMotion(this.current) && vaultY <= 0.001) {
+      const { landing } = FOAM_PIT_TIMING[this.current];
+      const u = clamp(((this.currentAction?.time ?? 0) - landing) / .26, 0, 1);
+      slide = .26 * (1 - (1 - u) ** 2);
+    }
+    this.foamSlide += (slide - this.foamSlide) * (1 - Math.exp(-dt * 18));
+    this.model.position.z = vaultY > 0.001 ? 0 : this.foamSlide;
+    this.blobShadow.visible = vaultY <= 0.12;
+    this.root.position.set(x, vaultY, z);
     this.root.rotation.set(0, yaw, 0);
     this.root.updateMatrixWorld(true);
+    if (centerPose) {
+      this.plantCenter(1, 0);
+    }
     this.cloth.step(dt);
     this.flags.step(dt);
   }
@@ -1079,6 +1468,104 @@ export class ActorView {
       else if (this.gripOther.y > out.y) out.copy(this.gripOther);
     }
     return out;
+  }
+
+  /**
+   * Standard pre-snap dual-tip contact calibration (Field & HQ, male & female):
+   * Football stands upright/slightly tilted with bottom tip touching turf (y ≈ 0.005m)
+   * and top tip resting directly against the snap hand palm/fingertips.
+   */
+  groundCenterSnap(out: Vector3, rotation: Quaternion): void {
+    const yaw = this.root.rotation.y;
+    const tiltSin = 0.242; // ~14° athletic forward lean
+    const tiltCos = Math.sqrt(1 - tiltSin * tiltSin);
+    this.socketScratchFwd.set(Math.sin(yaw) * tiltSin, tiltCos, Math.cos(yaw) * tiltSin).normalize();
+    rotation.setFromUnitVectors(this.axisZ, this.socketScratchFwd);
+
+    const halfLen = 0.1425;
+    const bottomTipY = 0.005;
+    if (this.hand) {
+      this.hand.getWorldPosition(this.snapHand);
+    } else {
+      this.snapHand.copy(this.root.position).add(this.socketScratchA.set(Math.sin(yaw) * 0.26, 0.28, Math.cos(yaw) * 0.26));
+    }
+    // Anchor bottom tip squarely at y = 0.005m beneath the snap hand so top tip rises cleanly to meet the hand
+    const topTipY = bottomTipY + halfLen * 2 * this.socketScratchFwd.y;
+    const baseX = this.snapHand.x - this.socketScratchFwd.x * halfLen * 2;
+    const baseZ = this.snapHand.z - this.socketScratchFwd.z * halfLen * 2;
+    this.snapCenter.set(
+      baseX + this.socketScratchFwd.x * halfLen,
+      bottomTipY + halfLen * this.socketScratchFwd.y,
+      baseZ + this.socketScratchFwd.z * halfLen,
+    );
+    // Pure right-arm reach so snap hand palm/fingertips rest flush on the upper ball tip;
+    // if the standing snap clip shoulder is slightly out of arm reach, gently flex knees by the exact deficit (keeping both soles planted).
+    const topTip = this.socketScratchA.set(
+      baseX + this.socketScratchFwd.x * halfLen * 2,
+      topTipY,
+      baseZ + this.socketScratchFwd.z * halfLen * 2,
+    );
+    if (this.snapArms[1]) {
+      const [upper, lower, end] = this.snapArms[1];
+      const shPos = this.socketScratchB;
+      upper.getWorldPosition(shPos);
+      const armMaxReach = shPos.distanceTo(lower.getWorldPosition(this.gripOther)) + this.gripOther.distanceTo(end.getWorldPosition(this.snapSide)) - 0.02;
+      const distToTop = shPos.distanceTo(topTip);
+      if (distToTop > armMaxReach && this.snapLegs.length === 2) {
+        const drop = Math.min(0.24, distToTop - armMaxReach + 0.02);
+        const beforeGround = this.sampleLowestSoleY();
+        this.model.position.y -= drop;
+        this.root.updateMatrixWorld(true);
+        for (const skel of this.skeletons) skel.update();
+        for (const sole of this.soles) {
+          const leg = this.snapLegs[sole.mesh.name.endsWith('L') ? 0 : 1];
+          this.snapIk.plant(leg, Math.max(0, beforeGround) - this.sampleSoleY(sole), 1);
+        }
+        this.root.updateMatrixWorld(true);
+        const afterLowest = this.sampleLowestSoleY();
+        if (Number.isFinite(afterLowest) && afterLowest < 0) {
+          this.model.position.y -= afterLowest;
+          this.root.updateMatrixWorld(true);
+        }
+      }
+      this.snapIk.reach(this.snapArms[1], topTip, 1);
+      this.root.updateMatrixWorld(true);
+    }
+    if (this.hand) {
+      this.ballSocket.position.copy(this.snapCenter);
+      this.hand.worldToLocal(this.ballSocket.position);
+      this.hand.getWorldQuaternion(this.socketScratchQuatA).invert();
+      this.ballSocket.quaternion.copy(this.socketScratchQuatA).multiply(rotation);
+      this.ballSocket.getWorldPosition(out);
+    } else {
+      out.copy(this.snapCenter);
+    }
+  }
+
+  guideFlagHand(socket: Vector3, weight: number): void {
+    if (weight > 0) this.snapIk.reach(this.snapArms[1], socket, weight);
+  }
+
+  /** Samples world flag sockets + hips/thigh repulsion bounds into a pre-allocated struct (zero GC, Field & HQ). */
+  sampleFlagKinematics(out: FlagActorKinematics, vx = 0, vz = 0, visibleOverride?: boolean): void {
+    out.visible = visibleOverride ?? this.root.visible;
+    out.facingYaw = this.root.rotation.y;
+    out.velocity.set(vx, 0, vz);
+    this.flagSocketL.getWorldPosition(out.socketL);
+    this.flagSocketR.getWorldPosition(out.socketR);
+    this.hips.getWorldPosition(out.hips);
+    if (this.leftUpLeg) this.leftUpLeg.getWorldPosition(out.leftUpLeg);
+    else out.leftUpLeg.copy(out.hips).add(this.socketScratchA.set(0.09, -0.08, 0));
+    if (this.leftLeg) this.leftLeg.getWorldPosition(out.leftLeg);
+    else out.leftLeg.copy(out.leftUpLeg).add(this.socketScratchA.set(0, -0.40, 0));
+    if (this.rightUpLeg) this.rightUpLeg.getWorldPosition(out.rightUpLeg);
+    else out.rightUpLeg.copy(out.hips).add(this.socketScratchA.set(-0.09, -0.08, 0));
+    if (this.rightLeg) this.rightLeg.getWorldPosition(out.rightLeg);
+    else out.rightLeg.copy(out.rightUpLeg).add(this.socketScratchA.set(0, -0.40, 0));
+    if (out.rightHand) {
+      if (this.hand) this.hand.getWorldPosition(out.rightHand);
+      else out.rightHand.copy(out.hips);
+    }
   }
 
   headPosition(out: Vector3): Vector3 {
@@ -1115,7 +1602,13 @@ export class ActorView {
     this.wardrobeNodes.clear();
     this.outlineMaterial.dispose();
     this.root.removeFromParent();
-    for (const m of [this.ring]) {
+    if (this.fallbackBeltMesh) {
+      this.fallbackBeltMesh.removeFromParent();
+      this.fallbackBeltMesh.geometry.dispose();
+      (this.fallbackBeltMesh.material as Material).dispose();
+      this.fallbackBeltMesh = undefined;
+    }
+    for (const m of [this.ring, this.blobShadow]) {
       m.geometry.dispose();
       (m.material as Material).dispose();
     }

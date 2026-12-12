@@ -1,6 +1,6 @@
 export type SlotControllerType = 'local_human' | 'remote_human' | 'ai_bot';
 export type PlayerActionType = 'none'|'snap'|'pass_lob'|'pass_bullet'|'flag_pull'|'juke_left'|'juke_right'|'dive';
-export interface InputCommand { moveX:number; moveY:number; sprint:boolean; action:PlayerActionType; targetSlot?:number; chargeRatio?:number }
+export interface InputCommand { moveX:number; moveY:number; sprint:boolean; boost?:boolean; action:PlayerActionType; targetSlot?:number; chargeRatio?:number }
 export const SLOT_ROLES = ['QB','C','X','Y','Z','R/LB','CB1','CB2','SS','FS'] as const;
 export function sanitizeInput(v:InputCommand):InputCommand {
  if(!['none','snap','pass_lob','pass_bullet','flag_pull','juke_left','juke_right','dive'].includes(v.action))throw new RangeError('action');
