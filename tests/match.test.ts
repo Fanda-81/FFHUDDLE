@@ -22,11 +22,19 @@ test('single-shot duck step runs strictly for original clip.duration and exits c
  const m=new MatchSimulation(specs);m.snap();m.players[0].stars=3;m.gesture('duck_start');assert.equal(m.players[0].duck,true);advance(m,.7,{move:{x:1,z:0},sprint:true});assert.ok(m.players[0].speed<=5.75*1.06*1.2+.1);m.gesture('duck_end');assert.equal(m.players[0].duck,true,'releasing key must not prematurely cut fixed-duration duck');advance(m,1.5,{move:{x:-1,z:0},sprint:true});assert.equal(m.players[0].duck,false,'duck must exit cleanly once original clip.duration elapses');assert.ok(m.players[0].speed>3);assert.ok(STARS[2].cooldown<STARS[0].cooldown);
  m.restart();m.snap();m.players[0].stars=1;m.gesture('duck_start');assert.equal(m.players[0].duck,false);m.gesture('up_up');assert.equal(m.players[0].visual,undefined);
 });
-test('rusher stays facing QB and reverse input before crossing causes a slow approach',()=>{
- const m=new MatchSimulation(specs);m.setDefensePlan('D01');m.restart('away');m.snap();const p=m.players[0],qb=m.players[m.quarterback];const start=Math.hypot(p.position.x-qb.position.x,p.position.z-qb.position.z);advance(m,.5,{move:{x:0,z:1},sprint:true});const end=Math.hypot(p.position.x-qb.position.x,p.position.z-qb.position.z);assert.ok(end<start);assert.ok(p.speed<2);assert.ok(Math.abs(angleDelta(p.yaw,Math.atan2(qb.position.x-p.position.x,qb.position.z-p.position.z)))<.1);
+test('manual retreat moves away from QB, releasing restores the rusher assignment',()=>{
+ const m=new MatchSimulation(specs);m.setDefensePlan('D01');m.restart('away');m.snap();
+ const p=m.players[0],start=p.position.z;
+ advance(m,.35,{move:{x:0,z:1},sprint:true});
+ assert.ok(p.position.z>start);
+ m.step(STEP,idle);
+ assert.equal(p.role,'rusher');
+ advance(m,.55);
+ assert.ok(p.velocity.z<0);
+ assert.ok(Math.abs(angleDelta(p.yaw,Math.atan2(m.players[5].position.x-p.position.x,m.players[5].position.z-p.position.z)))<.1);
 });
-test('flag input is directional and human defenders never auto-pull; midfield grants a new series',()=>{
- const m=new MatchSimulation(specs);m.setDefensePlan('D01');m.restart('away');m.snap();for(const p of m.players)if(p.id!=='0')p.recovery=100;const r=m.players[0],qb=m.players[5];r.stars=1;r.position={x:0,z:0};r.yaw=0;qb.position={x:0,z:.8};advance(m,1.1);assert.equal(m.phase,'live');m.gesture('up');advance(m,1.1);assert.equal(m.phase,'dead');assert.equal(m.lastResult,'拔旗');
+test('human defenders automatically pull at close range; midfield grants a new series',()=>{
+ const m=new MatchSimulation(specs);m.setDefensePlan('D01');m.restart('away');m.snap();for(const p of m.players)if(p.id!=='0')p.recovery=100;const r=m.players[0],qb=m.players[5];r.stars=1;r.position={x:0,z:0};r.yaw=0;qb.position={x:0,z:.8};advance(m,1.1);assert.equal(m.phase,'dead');assert.equal(m.lastResult,'拔旗');
  const drive=new MatchSimulation(specs);drive.snap();drive.players[0].position={x:FIELD.halfWidth+.2,z:-.5};drive.step(STEP,idle);assert.equal(drive.phase,'dead');drive.gesture('tap');assert.equal(drive.down,1);assert.equal(drive.firstDown,-FIELD.goal);
 });
 test('standing in own end zone is legal until the play ends; a dead ball there awards safety once',()=>{

@@ -137,8 +137,8 @@ function matchOnDefense() {
   return m;
 }
 
-test('automatic flag pull routes close contact to the authored reach and fast closing to a dive', () => {
-  for (const [gap, speed, expected] of [[1.25, 0, 'flag'], [1.5, 3, 'dive'], [1.5, .3, undefined], [1.76, 3, undefined]] as const) {
+test('auto-pull prioritizes standing reach and never dives on a stationary runner', () => {
+  for (const [gap, speed, expected] of [[1.35, 0, 'flag'], [1.5, 3, undefined], [1.5, .3, undefined], [1.86, 3, undefined]] as const) {
     const m = matchOnDefense();
     const defender = m.players[m.controlled], carrier = m.players[m.owner!];
     defender.stars = 3;
@@ -146,12 +146,11 @@ test('automatic flag pull routes close contact to the authored reach and fast cl
     defender.velocity.x = speed;
     (m as unknown as { autoPullFlag(slot: number): void }).autoPullFlag(m.controlled);
     assert.equal(defender.action?.kind ?? defender.visual?.kind, expected);
-    if (expected === 'dive') assert.equal(defender.attempt?.contact, specs.get('dive')?.event_seconds);
     if (expected === 'flag') assert.equal(defender.attempt?.contact, .2);
   }
 });
 
-test('defender assistance approaches and pulls a permanent flag without input, while intentional retreat opts out', () => {
+test('defender assistance approaches and pulls a permanent flag without input, while intentional retreat preserves manual movement', () => {
   const m = matchOnDefense();
   assert.equal(m.requestSpaceAction(), false);
   m.gesture('up');
@@ -169,7 +168,7 @@ test('defender assistance approaches and pulls a permanent flag without input, w
   retreat.bindController(defenseSlot, 'local_human');
   for (let i = 0; i < 12; i++) retreat.step({ [carrierSlot]: noAction, [defenseSlot]: { ...noAction, moveX: -1 } });
   assert.equal(retreat.controlled, 3);
-  assert.equal(retreat.players[3].attempt, undefined);
+  assert.ok(retreat.flagDebug.requests > 0, "even manual retreat auto-reaches within range");
   assert.ok(retreat.players[3].position.x < -.1);
 });
 

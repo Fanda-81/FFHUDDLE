@@ -10,11 +10,10 @@ export class InterceptionQTE {
   private readonly feedback = document.createElement('div');
   private readonly events = new AbortController();
   private activeId?: number;
-  private soundedId?: number;
   private feedbackId?: number;
   private feedbackTimer?: number;
 
-  constructor(parent: HTMLElement, private readonly respond: (id: number) => void, private readonly cue: () => void) {
+  constructor(parent: HTMLElement, private readonly respond: (id: number) => void) {
     this.root.className = 'int-qte';
     this.dot.className = 'int-qte-dot';
     this.button.className = 'int-qte-hit';
@@ -41,10 +40,6 @@ export class InterceptionQTE {
   }
 
   show(prompt: InterceptionPrompt, elapsed: number, x: number, y: number, key: string): void {
-    if (this.soundedId !== prompt.id) {
-      this.soundedId = prompt.id;
-      this.cue();
-    }
     this.activeId = prompt.id;
     const remaining = prompt.at - elapsed;
     const ratio = Math.max(0, Math.min(1, remaining / prompt.window));

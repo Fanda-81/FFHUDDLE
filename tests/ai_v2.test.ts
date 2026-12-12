@@ -73,3 +73,23 @@ test('zone defenders match lineup side on real snaps and never cross inward aban
     assert.ok(m.players[2].position.x < -4.0, `${planId} away-off CB2 must stay on -X side`);
   }
 });
+
+test('zone shell drops first, protects deepest receiver through a handoff and breaks once the runner crosses LOS', () => {
+    const c = new DefensiveCoordinator(), o = observation();
+    o.holder = o.qb;
+    c.snap(o);
+    c.update(o, true);
+    for (const p of o.defenders.slice(1)) assert.ok(c.decisions.get(p.id)!.target.z > p.position.z, p.id);
+    assert.ok(c.decisions.get('SS')!.target.z >= 15 + 3.5);
+    assert.ok(c.decisions.get('FS')!.target.z >= 12 + 3.5);
+    o.exchanged = true;
+    o.runRecognized = true;
+    o.holder = o.receivers[2];
+    o.holder.position.z = -2;
+    c.update(o, true);
+    for (const p of o.defenders.slice(1)) assert.ok(c.decisions.get(p.id)!.target.z > p.position.z, p.id);
+    o.holder.position.z = 1;
+    c.update(o, true);
+    assert.equal(c.decisions.get('FS')!.state, 'CONTAIN_RUN');
+    assert.ok(c.decisions.get('FS')!.target.z < 12);
+});

@@ -1,7 +1,8 @@
 import type { Vec2 } from '../contracts';
 
 export const DEFENSE_CONTROL = {
-  assistRange: 1.95, pullRange: 1.30, pullContactRange: 1.52, diveRange: 1.75, diveClosingSpeed: 1.40, awayDot: -.42,
+  assistRange: 1.95, pullRange: 1.35, pullContactRange: 1.52, diveRange: 1.85,
+  diveCooldown: 2.5, diveAccuracy: .92, diveMinAlignment: .78, strideSeconds: .28, awayDot: -.42,
   promptMin: .55, promptMax: .70, reachYards: 2.4, perfectTime: .075, goodTime: .2,
   lateTime: .045, bulletTime: .35, restoreTime: .12,
 } as const;

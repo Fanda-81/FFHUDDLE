@@ -68,9 +68,11 @@ export class LockerRoomOverlay {
   private scene?: Scene;
   private camera?: PerspectiveCamera;
   private stageDisc?: Mesh;
+// @studio-start
   private trailerRimLight?: DirectionalLight;
   private trailerFillLight?: DirectionalLight;
   private trailerRunway = false;
+// @studio-end
   private previewActor?: ActorView;
   private previewFlags?: FlagRibbonSystem;
   private readonly previewFlagKin: [FlagActorKinematics] = [
@@ -484,6 +486,7 @@ export class LockerRoomOverlay {
     this.stageDisc = disc;
     this.scene.add(disc);
 
+// @studio-start
     // 3-point studio rim & sky-fill lights (activated for Trailer OOTD Runway showcase)
     const warmRim = new DirectionalLight(0xff7a2f, 0);
     warmRim.position.set(-2.6, 2.8, -2.5);
@@ -492,6 +495,7 @@ export class LockerRoomOverlay {
     this.trailerRimLight = warmRim;
     this.trailerFillLight = coolFill;
     this.scene.add(warmRim, coolFill);
+// @studio-end
     this.resize();
   }
 
@@ -561,7 +565,7 @@ export class LockerRoomOverlay {
     const w = this.root.clientWidth || viewportWidth();
     const h = this.root.clientHeight || viewportHeight();
     this.renderer.setPixelRatio(
-      this.trailerRunway ? 2 : Math.min(devicePixelRatio, mobileDevice() ? MOBILE_DPR_MAX : 1.5),
+      Math.min(devicePixelRatio, mobileDevice() ? MOBILE_DPR_MAX : import.meta.env.DEV && this.trailerRunway ? 2 : 1.5),
     );
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / Math.max(1, h);
@@ -859,6 +863,7 @@ export class LockerRoomOverlay {
     this.onClose();
   }
 
+// @studio-start
   /** Trailer Studio helper: applies a curated OOTD look preset directly onto the HQ Locker Room actor. */
   showcaseLook(patch: Partial<PlayerLook>): void {
     if (!this.visible || !this.looks.length) return;
@@ -872,14 +877,14 @@ export class LockerRoomOverlay {
     this.onChange(this.selectedSlot, { ...look }, true);
   }
 
-  /** Trailer Studio helper: enables 3-point fashion runway lighting, hides gray floor disc, and locks DPR=2. */
+  /** Trailer Studio helper: enables 3-point fashion runway lighting, hides gray floor disc, and permits desktop DPR 2. */
   setTrailerRunwayMode(enabled: boolean): void {
     this.trailerRunway = enabled;
     if (this.stageDisc) this.stageDisc.visible = !enabled;
     if (this.trailerRimLight) this.trailerRimLight.intensity = 0;
     if (this.trailerFillLight) this.trailerFillLight.intensity = enabled ? 0.95 : 0;
     if (this.renderer && this.visible) {
-      this.renderer.setPixelRatio(enabled ? 2 : Math.min(devicePixelRatio, mobileDevice() ? MOBILE_DPR_MAX : 1.5));
+      this.renderer.setPixelRatio(Math.min(devicePixelRatio, mobileDevice() ? MOBILE_DPR_MAX : enabled ? 2 : 1.5));
       this.resize();
     }
   }
@@ -892,6 +897,7 @@ export class LockerRoomOverlay {
     this.camera.updateProjectionMatrix();
   }
 
+// @studio-end
   private tick(now: number): void {
     if (!this.visible) return;
     this.raf = requestAnimationFrame((t) => this.tick(t));

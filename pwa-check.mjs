@@ -1,7 +1,7 @@
 /** Input/output: run this Node self-check AFTER vite build --config pwa.config.mjs.
  * Validates emitted worker precache paths and base-relative install URLs without a browser.
  */
-import {readFileSync, existsSync} from 'node:fs';
+import {readFileSync, existsSync, readdirSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import assert from 'node:assert/strict';
 const worker=readFileSync(new URL('./dist/sw.js',import.meta.url),'utf8');
@@ -29,6 +29,15 @@ assert.ok(cacheAdds.every(url=>!url.endsWith('.glb')));
 const html=readFileSync(new URL('./dist/index.html',import.meta.url),'utf8');
 assert.ok(!existsSync(new URL('./dist/live.html',import.meta.url)), 'Production dist must exclude live.html');
 assert.ok(!existsSync(new URL('./dist/live/index.html',import.meta.url)), 'Production dist must exclude live/index.html');
+const output = new URL('./dist/', import.meta.url);
+for (const file of readdirSync(output,{recursive:true})) {
+  const path=file.replaceAll('\\','/');
+  assert.doesNotMatch(path,/(^|\/)(live|tests?|src)(\/|$)|\.(?:map|tsx?|test\.js)$/i);
+  if (path.endsWith('.js')) {
+    const js=readFileSync(new URL(path,output),'utf8');
+    assert.doesNotMatch(js,/LiveDirector|OwnerControlDock|TrailerDirector|trailerStage|virtualSnap|setDemoDriver|triggerTestReplay|runDevSwapTest|createOscillator|live\.html/,path);
+  }
+}
 assert.ok(!/assets\/live-[\w-]+\.(?:js|css)/.test(html));
 assert.ok(cacheAdds.every(url=>!new URL(url).pathname.includes('/assets/live-')));
 assert.ok(html.includes('rel="manifest"') && html.includes('apple-touch-icon'));

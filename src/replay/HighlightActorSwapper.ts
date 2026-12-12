@@ -235,6 +235,7 @@ export class HighlightActorSwapper {
     characterAssetManager.releaseHighPolyConsumer(HQ_CONSUMER_ID, true);
   }
 
+// @studio-start
   /**
    * Dev-only verification entry (`?testHqSwap=1` or `window.__ffTestHqSwap()`):
    * Swaps 1-2 hero actors to HQ in-place for `durationSeconds` while mirroring live poses,
@@ -270,6 +271,7 @@ export class HighlightActorSwapper {
     this.devBadgeEl.textContent = text;
   }
 
+// @studio-end
   private removeDevBadge(): void {
     this.devBadgeEl?.remove();
     this.devBadgeEl = undefined;

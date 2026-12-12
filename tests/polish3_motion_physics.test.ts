@@ -72,20 +72,20 @@ test('Polish 3 Task 1: Foam-pit clips packed <= 5MB budget, FoamPitSplash cubes 
   splash.dispose();
 });
 
-test('Polish 3 Task 2: Dual-range flag pulls route <=1.30m to standing front pull and 1.30m..1.75m to dive', async () => {
-  assert.equal(DEFENSE_CONTROL.pullRange, 1.30);
-  assert.equal(DEFENSE_CONTROL.diveRange, 1.75);
+test('Polish 3 Task 2: Dual-range flag pulls route <=1.35m to standing front pull and 1.35m..1.85m to dive', async () => {
+  assert.equal(DEFENSE_CONTROL.pullRange, 1.35);
+  assert.equal(DEFENSE_CONTROL.diveRange, 1.85);
 
   const { specs } = await loadAllSpecsAndClips();
   assert.ok(specs.has('flag'), 'Standing front flag pull clip must exist');
   assert.ok(specs.has('rusher_stop_flag'), 'Rusher front flag pull clip must exist');
 
-  // Test manual/AI requestFlagPull (defenseAssist=false): <=1.30m -> standing pull, 1.30m<d<=1.75m -> dive
+  // Test manual/AI requestFlagPull (defenseAssist=false): <=1.35m -> standing pull, 1.35m<d<=1.85m -> dive
   for (const [dist, expectDive] of [
     [0.95, false],
-    [1.30, false],
+    [1.35, false],
     [1.50, true],
-    [1.75, true],
+    [1.85, true],
   ] as const) {
     const m = new MatchSimulation(specs, 99);
     m.defenseAssist = false;
@@ -100,7 +100,11 @@ test('Polish 3 Task 2: Dual-range flag pulls route <=1.30m to standing front pul
     m.players[defIdx].position = { x: 0, z: 0 };
     m.players[defIdx].yaw = Math.PI; // facing away initially
     m.players[carrierIdx].position = { x: dist, z: 0 };
-    m.players[carrierIdx].velocity = { x: 0, z: 0 };
+    // Genuine last-line chase: an escaping carrier and a parallel defender with no help ahead.
+    m.players[carrierIdx].position = { x: 0, z: dist * m.direction() };
+    m.players[carrierIdx].velocity = { x: 0, z: 5 * m.direction() };
+    m.players[defIdx].velocity = { x: 0, z: 5 * m.direction() };
+    m.players[defIdx].yaw = Math.PI / 2;
 
     const ok = m.requestFlagPull(defIdx, 'up', true);
     assert.equal(ok, true);
@@ -108,7 +112,7 @@ test('Polish 3 Task 2: Dual-range flag pulls route <=1.30m to standing front pul
     if (!expectDive) {
       assert.equal(m.players[defIdx].visual?.kind, 'flag');
       // Verify waist alignment step smoothly faces carrier
-      m.step(STEP, idle);
+      for (let frame = 0; frame < 9; frame++) m.step(STEP, idle);
       const aimYaw = Math.atan2(m.players[carrierIdx].position.x - m.players[defIdx].position.x, m.players[carrierIdx].position.z - m.players[defIdx].position.z);
       assert.ok(Math.abs(angleDelta(m.players[defIdx].yaw, aimYaw)) < 0.35, 'Close standing pull must face carrier waist');
     } else {

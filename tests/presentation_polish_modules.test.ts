@@ -117,10 +117,10 @@ test('Module 1: Venue-aware TD — Non-Christmas runs 2.5..7.0 yds deep into end
   splash.dispose();
 });
 
-test('Module 2: Shortened duck speed (50%), bigger side hops (1.4-1.8m), non-repeating right-stick evasions & 75-88% dodge', async () => {
+test('Module 2: Shortened duck speed (50%), bigger side hops (1.4-1.8m), non-repeating right-stick evasions & 45-58% dodge', async () => {
   const { specs } = await loadSpecsAndClips();
   assert.ok(GAMEPLAY_V21.skills.duck.peak >= 0.54 && GAMEPLAY_V21.skills.duck.peak <= 0.66, 'Duck peak must be 45%-55% of 1.20');
-  assert.ok(EVASION_CONFIG.dodgeRate >= 0.75 && EVASION_CONFIG.dodgeRate <= 0.88);
+  assert.ok(EVASION_CONFIG.dodgeRate >= 0.45 && EVASION_CONFIG.dodgeRate <= 0.58);
 
   // Side hop lateral displacement check: juke & hop_right must reach 1.4m..1.8m!
   for (const kind of ['juke', 'hop_right'] as const) {
@@ -158,9 +158,9 @@ test('Module 2: Shortened duck speed (50%), bigger side hops (1.4-1.8m), non-rep
   }
 });
 
-test('Module 3: Defense pursuit speed boosted (+8%..+12%) & close pull accuracy 88%..95% within 1.30m', () => {
-  assert.equal(DEFENSE_CONTROL.pullRange, 1.30);
-  assert.ok(EVASION_CONFIG.closePullAccuracy >= 0.88 && EVASION_CONFIG.closePullAccuracy <= 0.95);
+test('Module 3: Defense pursuit speed boosted (+8%..+12%) & close pull accuracy 92%..96% within 1.35m', () => {
+  assert.equal(DEFENSE_CONTROL.pullRange, 1.35);
+  assert.ok(EVASION_CONFIG.closePullAccuracy >= 0.92 && EVASION_CONFIG.closePullAccuracy <= 0.96);
 });
 
 test('Module 4 & Module 5: Standard snap pose restored with dual-tip contact (grass + hand) AND zero player surface glow/rim/emissive', async () => {

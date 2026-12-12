@@ -110,8 +110,6 @@ function makeMockHarness(opts?: { slowHq?: boolean }) {
     },
   };
 
-  let whooshCount = 0;
-  let impactCount = 0;
   let playSerial = 1;
   let viewOffsetRestored = 0;
 
@@ -120,10 +118,6 @@ function makeMockHarness(opts?: { slowHq?: boolean }) {
     recorder,
     swapper,
     overlay,
-    audio: {
-      playReplayWhoosh: () => whooshCount++,
-      playReplayImpact: () => impactCount++,
-    },
     lights: { hemi, ambient },
     getActors: () => actors,
     getBall: () => ball,
@@ -142,8 +136,6 @@ function makeMockHarness(opts?: { slowHq?: boolean }) {
     rimBoosts,
     events,
     getClimaxCount: () => climaxCount,
-    getWhooshCount: () => whooshCount,
-    getImpactCount: () => impactCount,
     getRestoreCalls: () => restoreCalls,
     getSyncCalls: () => syncCalls,
     getSwappedIds: () => swappedIds,
@@ -322,10 +314,9 @@ test('Round 3 full lifecycle (IDLE->PREPARING->PLAYING->EXITING->IDLE), hero HQ 
   for (let i = 0; i < 18; i++) h.director.update(1 / 60, 'dead');
   assert.equal(h.director.state, 'IDLE');
 
-  // 2. Enters PREPARING (diagonal slash + whoosh + 2-hero HQ swap)
+  // 2. Enters PREPARING (diagonal slash + 2-hero HQ swap)
   for (let i = 0; i < 5; i++) h.director.update(1 / 60, 'dead');
   assert.equal(h.director.state, 'PREPARING');
-  assert.equal(h.getWhooshCount(), 1);
   await Promise.resolve(); // allow async HQ swap microtask to settle
   assert.deepEqual(h.getSwappedIds(), [5, 0], 'Only 2 hero actors should be swapped to HQ');
 
@@ -339,10 +330,9 @@ test('Round 3 full lifecycle (IDLE->PREPARING->PLAYING->EXITING->IDLE), hero HQ 
   assert.equal(h.rimBoosts[0], 2.25);
   assert.equal(h.rimBoosts[3], 1, 'Non-hero background actor rim boost must remain 1.0');
 
-  // 4. Advance past 1.35s -> Hit-Stop fires climax & impact audio exactly ONCE
+  // 4. Advance past 1.35s -> Hit-Stop fires climax exactly ONCE
   for (let i = 0; i < 90; i++) h.director.update(1 / 60, 'dead');
   assert.equal(h.getClimaxCount(), 1);
-  assert.equal(h.getImpactCount(), 1);
   assert.ok(h.getSyncCalls() > 20, 'HQ actors must sync every replay frame');
 
   // 5. Run through EXITING -> IDLE -> 100% restoration

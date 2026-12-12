@@ -388,6 +388,7 @@ export class MatchInput {
     else this.recognizer.move(clientX, clientY, timeStamp);
   }
 
+// @studio-start
   virtualMove(x: number, y: number): { x: number; z: number } {
     const r = this.left.getBoundingClientRect();
     this.applyPad('left', x - r.x - r.width / 2, y - r.y - r.height / 2, x, y, performance.now());
@@ -420,6 +421,7 @@ export class MatchInput {
     else this.onPressCancel();
   }
 
+// @studio-end
   private release(id: number): void {
     const side = this.captures.get(id);
     if (!side) return;

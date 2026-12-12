@@ -147,11 +147,6 @@ export interface ImpactReplayOverlayBridge {
   hideImmediate(): void;
 }
 
-export interface ImpactReplayAudioBridge {
-  playReplayWhoosh(): void;
-  playReplayImpact(): void;
-}
-
 export interface ImpactReplayLights {
   hemi?: Light;
   ambient?: Light;
@@ -163,7 +158,6 @@ export interface ImpactReplayDirectorHost {
   recorder: HighlightRecorder;
   swapper: HighlightActorSwapper;
   overlay: ImpactReplayOverlayBridge;
-  audio?: ImpactReplayAudioBridge;
   lights: ImpactReplayLights;
   getActors: () => readonly ActorView[];
   getBall: () => Group | undefined;
@@ -544,6 +538,7 @@ export class ImpactReplayDirector {
     }
   }
 
+// @studio-start
   /**
    * Dev-only quick preview entry (`?testReplay=1` or `window.__triggerTestReplay('DIVING_FLAG_PULL')`).
    * Works immediately even pre-snap by using recorded frames or synthesizing a short action slice from current actors.
@@ -693,6 +688,7 @@ export class ImpactReplayDirector {
     return true;
   }
 
+// @studio-end
   /** Instant zero-latency skip (click / Space / Escape). Always leaves camera, lights & actors 100% restored. */
   skip(): void {
     this.pending = undefined;
@@ -751,7 +747,6 @@ export class ImpactReplayDirector {
         if (this.activeInfo) {
           this.host.overlay.triggerClimaxHit(this.activeInfo);
         }
-        this.host.audio?.playReplayImpact();
       } else if (this.climaxTriggered) {
         this.hitStopAge += safeDt;
       }
@@ -893,7 +888,6 @@ export class ImpactReplayDirector {
     this._state = 'PREPARING';
     this.host.onReplayStateChange?.(true);
     this.host.overlay.showSlash('in');
-    this.host.audio?.playReplayWhoosh();
 
     // Weak-network zero-stall HQ swap: race HQ prepare against 180ms budget; if slow, keep warming HQ in background
     const token = ++this.runToken;

@@ -74,9 +74,11 @@ export class MiniGameHub {
     this.host.appendChild(this.overlay);
   }
 
+// @studio-start
   setDemoDriver(driver?:Parameters<FootworkDrillGame['setDemoDriver']>[0]){
     if(this.activeGame instanceof FootworkDrillGame)this.activeGame.setDemoDriver(driver);
   }
+// @studio-end
 
   open(): void {
     if (this.isOpen) return;
@@ -85,6 +87,7 @@ export class MiniGameHub {
     this.showHub();
   }
 
+// @studio-start
   /** Trailer Studio helper: opens directly into the 3D Footwork Drill stage without stopping at the Hub menu. */
   openFootworkDrillDirect(): void {
     this.isOpen = true;
@@ -93,6 +96,7 @@ export class MiniGameHub {
     this.launchFootworkDrill();
   }
 
+// @studio-end
   close(): void {
     if (!this.isOpen) return;
     this.destroyActiveGame();

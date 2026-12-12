@@ -74,7 +74,7 @@ export class MatchSimulation extends MatchRules {
    else if(c.action==='juke_left'||c.action==='juke_right'){this.controlled=index;this.gesture(c.action==='juke_left'?'left_right':'right_left');this.controlled=oldControlled;}
    else if(c.action==='dive'){const p=this.players[index];if(index!==this.owner)this.requestFlagPull(index,'up');else if(p.cooldown<=0&&!p.action&&p.recovery<=0)overrides.get(index)!.skill='dive';}
   }
-  // Missing human packets mean neutral input, not a silent AI takeover.
+  // Neutral movement keeps slot ownership and delegates locomotion to the AI.
   for(let slot=0;slot<10;slot++)if(this.controller(slot)!=='ai_bot'&&!overrides.has(this.playerIndex(slot)))overrides.set(this.playerIndex(slot),{move:{x:0,z:0},sprint:false});
   this.slotIntents=overrides;this.externalControllers=true;
   const fallback={move:{x:0,z:0},sprint:false};

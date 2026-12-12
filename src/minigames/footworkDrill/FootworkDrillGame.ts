@@ -61,103 +61,6 @@ interface DustPuff {
   maxLife: number;
 }
 
-class DrillSynthAudio {
-  private ctx: AudioContext | null = null;
-
-  private ensure(): AudioContext | null {
-    if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
-      return this.ctx;
-    }
-    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return null;
-    this.ctx = new Ctor();
-    return this.ctx;
-  }
-
-  whistle(duration = 0.24): void {
-    const ctx = this.ensure();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc1 = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc1.type = 'sine';
-    osc2.type = 'triangle';
-    osc1.frequency.setValueAtTime(2680, now);
-    osc2.frequency.setValueAtTime(2745, now);
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(0.11, now + 0.025);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-    osc1.connect(gain);
-    osc2.connect(gain);
-    gain.connect(ctx.destination);
-    osc1.start(now);
-    osc2.start(now);
-    osc1.stop(now + duration + 0.02);
-    osc2.stop(now + duration + 0.02);
-  }
-
-  cutBoost(perfect: boolean): void {
-    const ctx = this.ensure();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(perfect ? 520 : 340, now);
-    osc.frequency.exponentialRampToValueAtTime(perfect ? 940 : 480, now + 0.12);
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.16);
-  }
-
-  throwWhoosh(): void {
-    const ctx = this.ensure();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(280, now);
-    osc.frequency.exponentialRampToValueAtTime(140, now + 0.22);
-    gain.gain.setValueAtTime(0.1, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.25);
-  }
-
-  catchResult(success: boolean): void {
-    const ctx = this.ensure();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const notes = success ? [523.25, 659.25, 783.99] : [220, 175];
-    notes.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = success ? 'triangle' : 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now + i * 0.07);
-      gain.gain.setValueAtTime(0.09, now + i * 0.07);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.18);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + i * 0.07);
-      osc.stop(now + i * 0.07 + 0.2);
-    });
-  }
-
-  dispose(): void {
-    if (this.ctx) {
-      void this.ctx.close().catch(() => {});
-      this.ctx = null;
-    }
-  }
-}
 
 function makeTurfTexture(): CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -226,7 +129,6 @@ export class FootworkDrillGame {
   private readonly popupLayer: HTMLDivElement;
   private readonly modalLayer: HTMLDivElement;
 
-  private readonly audio = new DrillSynthAudio();
   private readonly abort = new AbortController();
 
   // Three.js scene
@@ -260,6 +162,7 @@ export class FootworkDrillGame {
 
   // Drill state
   private selectedDrill: DrillDefinition = DRILL_DEFINITIONS[0];
+// @studio-start
   private demoDriver?: (x:number,z:number,action:boolean)=>void;
   setDemoDriver(driver?: (x:number,z:number,action:boolean)=>void){
     if(!driver&&this.demoDriver){
@@ -268,6 +171,7 @@ export class FootworkDrillGame {
     }
     this.demoDriver=driver;
   }
+// @studio-end
   private assistedRun=false;
   private phase: DrillPhase = 'select';
   private countdownSec = 0;
@@ -970,7 +874,6 @@ export class FootworkDrillGame {
       if (dist <= cz.radius + 0.65) {
         this.catchPressedAt = this.flightElapsed;
         this.spawnPopup('锁定接球！', 'good');
-        this.audio.cutBoost(false);
       }
     }
   }
@@ -991,7 +894,6 @@ export class FootworkDrillGame {
       elapsed: 0,
       serial: ++this.actionSerial,
     };
-    this.audio.cutBoost(perfect);
     this.spawnDustBurst(this.playerState.position.x, this.playerState.position.z);
   }
 
@@ -1036,10 +938,8 @@ export class FootworkDrillGame {
     this.setActionButtonMode('catch');
 
     if (this.selectedDrill.id === 'backpedal') {
-      this.audio.whistle(0.22);
-      this.spawnPopup('响哨！前冲抄截！', 'perfect');
+      this.spawnPopup('前冲抄截！', 'perfect');
     } else {
-      this.audio.throwWhoosh();
       this.spawnPopup('四分卫出球！冲向接球区！', 'catch');
     }
     this.updateStatusBanner('四分卫已出手！冲入金色光圈按「接球！」');
@@ -1104,20 +1004,16 @@ export class FootworkDrillGame {
       this.catchGrade = '完美接球';
       this.ballCaught = true;
       this.spawnPopup('PERFECT CATCH! +300', 'perfect');
-      this.audio.catchResult(true);
     } else if (inRing) {
       this.catchGrade = '稳健接球';
       this.ballCaught = true;
       this.spawnPopup('SOLID CATCH! +200', 'catch');
-      this.audio.catchResult(true);
     } else {
       this.catchGrade = '脱手';
       this.ballCaught = false;
       this.spawnPopup('脱手！差一步到达光圈', 'miss');
-      this.audio.catchResult(false);
     }
 
-    this.audio.whistle(0.32);
 
     if (this.ballCaught) {
       this.catchAnimTimer = 0.6;
@@ -1284,7 +1180,6 @@ export class FootworkDrillGame {
       this.countdownSec -= dt;
       if (this.countdownSec <= 0) {
         this.phase = 'running';
-        this.audio.whistle(0.2);
         this.setActionButtonMode('cut');
         const firstLabel = drill.cones[0]?.label || '桶 1';
         this.updateStatusBanner(
@@ -1301,6 +1196,7 @@ export class FootworkDrillGame {
       this.elapsedSec += dt;
       if (this.timerEl) this.timerEl.textContent = `${this.elapsedSec.toFixed(2)}s`;
 
+// @studio-start
       if(this.demoDriver){
         this.assistedRun=true;
         const cone=this.phase==='running'?drill.cones[this.nextConeIdx]:undefined;
@@ -1314,6 +1210,7 @@ export class FootworkDrillGame {
         this.demoDriver(this.stickVec.x,this.stickVec.z,action);
         if(action)this.triggerActionKey();
       }
+// @studio-end
       const input = this.readMoveInput();
       const inputMag = Math.hypot(input.x, input.z);
 
@@ -1524,7 +1421,6 @@ export class FootworkDrillGame {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
-    this.audio.dispose();
 
     this.playerActor?.dispose();
     this.qbActor?.dispose();

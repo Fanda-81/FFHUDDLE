@@ -20,6 +20,25 @@ const LEGACY_CHARACTER_GLBS = [
 export default defineConfig({
   plugins: [
     {
+      name: 'exclude-studio-and-test-hooks',
+      apply: 'build',
+      enforce: 'pre',
+      transform(code, id) {
+        if (!id.endsWith('.ts') || !code.includes('// @studio-start')) return;
+        const clean = code.replace(/^[ \t]*\/\/ @studio-start[\s\S]*?^\/\/ @studio-end\r?\n/gm, '');
+        if (clean.includes('// @studio-')) this.error('Unpaired studio-only block: ' + id);
+        return { code: clean, map: null };
+      },
+      generateBundle(_, bundle) {
+        for (const entry of Object.values(bundle)) {
+          if (entry.type !== 'chunk') continue;
+          for (const id of Object.keys(entry.modules)) {
+            if (/\/(?:src\/live|tests)\//.test(id.replaceAll('\\', '/'))) this.error('Non-game module: ' + id);
+          }
+        }
+      },
+    },
+    {
       name: 'live-studio-dev-only',
       // Local dev server only: serves /live and /live.html for OBS Browser Source
       configureServer(server) {

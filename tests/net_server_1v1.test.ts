@@ -49,9 +49,10 @@ async function setup(t:TestContext,options:RoomServerOptions={}){
   return {server,connect,pair};
 }
 type Client=Awaited<ReturnType<Awaited<ReturnType<typeof setup>>['connect']>>;
+// Use a non-blitz zone to exercise the seven-second clock even after movement assistance takes over.
 function select(a:Client,b:Client,possession:string){
-  a.send('play_call',{team:'home',playId:possession==='home'?'O01':'D01',ready:true});
-  b.send('play_call',{team:'away',playId:possession==='away'?'O02':'D01',ready:true});
+  a.send('play_call',{team:'home',playId:possession==='home'?'O01':'D04',ready:true});
+  b.send('play_call',{team:'away',playId:possession==='away'?'O02':'D04',ready:true});
 }
 function submit(client:Client,tick:number,slot:number,input:InputCommand){
   client.send('client_input',{tick,slot,input});

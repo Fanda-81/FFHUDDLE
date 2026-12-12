@@ -88,7 +88,6 @@ import {
 import { OFFENSE_SLOTS } from '../core/playbook';
 import { registerGameServiceWorker } from '../../pwa-client';
 import { captureAndShareScreenshot } from '../ui/screenshot';
-import { FieldAudioBackend } from '../ui/sfx_backend';
 import { EndzoneLightFX, EndzonePylons, FoamPitSplash, PassTrail, TouchdownCelebration, TurfDustFX, type EndzoneSide } from '../render/vfx';
 import { chooseContrastFlagColor, FlagRibbonSystem, type FlagActorKinematics } from '../physics/FlagRibbonSim';
 import {
@@ -299,7 +298,6 @@ export class MatchGame {
   private announcementBus: AnnouncementBus;
   private matchStats: MatchStats;
   private unsubNames?: () => void;
-  private sfx = new FieldAudioBackend();
   private settlementShown = false;
   // Wave 3 Replay Engine (bounded 10s@30Hz recorder + interpolated player + dual broadcast/cinematic cameras)
   private replayRecorder = new ReplayRecorder({ seconds: 10, sampleHz: 30, maxPlayers: 10 });
@@ -527,7 +525,6 @@ export class MatchGame {
       recorder: this.highlightRecorder,
       swapper: this.highlightSwapper,
       overlay: this.animeOverlay,
-      audio: this.sfx,
       lights: {
         get hemi() { return self.hemiLight; },
         get ambient() { return self.ambientLight; },
@@ -667,7 +664,7 @@ export class MatchGame {
     this.interceptionQte = new InterceptionQTE(controls, (id) => {
       if (this.hud.paused || this.portrait || this.online.team || this.embedded) return;
       if (this.match?.respondToInterception(id, this.accumulator)) this.interceptionQte.hide();
-    }, () => this.sfx.interceptionAirCue());
+    });
     // Desktop mouse wheel + mobile 2-finger pinch gentle tactical zoom (clamped so outer ground edges never appear!)
     const zoomEl = this.hud.canvas;
     zoomEl.addEventListener(
@@ -897,7 +894,6 @@ export class MatchGame {
       }
     };
     this.hud.onSfxVolume = (v) => {
-      this.sfx.setSfxVolume(v);
       this.recordedAudio.setVolume(v);
     };
     this.hud.onOutlineMode = (mode) => {
@@ -1351,6 +1347,7 @@ export class MatchGame {
   }
 
   timeScale=1;
+// @studio-start
   get demoMatch(){return this.ready?this.match:undefined;}
   setDemoDriver(enabled:boolean,move?: (intent:PlayerIntent)=>void,pass?: (target:number,charge:number)=>boolean){
     const m=this.demoMatch;
@@ -1469,7 +1466,7 @@ export class MatchGame {
 
   setTrailerQuality(ultra: boolean): void {
     this.dpr = ultra ? 2 : 1.5;
-    this.renderer.setPixelRatio(ultra ? 2 : Math.min(devicePixelRatio, 1.5));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.dpr, mobileDevice() ? MOBILE_DPR_MAX : Infinity));
     this.renderer.shadowMap.enabled = true;
     this.sunLight.castShadow = true;
     for (const a of this.actors) {
@@ -1627,6 +1624,7 @@ export class MatchGame {
   trailerRestoreReplayMode(): void {
     this.impactDirector.setMode('all');
   }
+// @studio-end
   async start(): Promise<void> {
     this.frame = requestAnimationFrame((t) => this.loop(t));
     try {
@@ -1676,21 +1674,13 @@ export class MatchGame {
       this.match.onRecordedCue=(cue,index)=>{
         this.recordedAudio.cue(cue,index===undefined?undefined:this.actors[index]?.gender);
       };
-      this.match.onAudioCue = (effect, playerIndex) => {
-        const gender = this.actors[playerIndex]?.gender ?? 'male';
-        if(effect==='flag')this.recordedAudio.cue('velcro');
-        else if(effect==='touchdown')this.recordedAudio.cue('touchdown');
-        else this.sfx.trigger(effect, gender);
-      };
       this.match.onEvasionJuice = (tier) => {
-        this.sfx.playEvasionSwish(tier);
         if (tier === 3) this.fovBreathTimer = 0.18;
       };
       this.match.onDiveJuice = (kind) => {
         if (kind === 'launch') {
           this.fovBreathTimer = 0.18;
         } else if (kind === 'flag_pull') {
-          this.sfx.playDiveFlagSnap();
           try {
             navigator.vibrate?.(20);
           } catch {
@@ -2002,7 +1992,7 @@ export class MatchGame {
     }
 
     // Module 4.1, 4.2, 4.4: Restrained Diegetic UI x Gameplay Micro-Cues (<=2px, opacity 0.25~0.52, hidden at rest)
-    if (!this.trailerPurify) {
+    if (!(import.meta.env.DEV && this.trailerPurify)) {
       this.drawRestrainedDiegeticCues(ctx, m, origin);
     }
   }
@@ -2499,11 +2489,10 @@ export class MatchGame {
         this.actors[m.owner]?.setFlagSides(m.carrierFlags.leftFlag, m.carrierFlags.rightFlag);
       }
 
-      // Drain Codex AnnouncementBus (extended "#number name" callouts) & step gendered SFX AudioRouter
+      // Drain Codex AnnouncementBus (extended "#number name" callouts)
       for (const notice of this.announcementBus.drain()) {
         this.hud.showAnnouncement(notice);
       }
-      this.sfx.step(dt, false);
 
       // Auto-open post-match settlement panel when match finishes
       if(!online&&m.phase==='over'&&this.series.options.mode==='loop'){this.startSeriesRound();}
@@ -2758,8 +2747,8 @@ export class MatchGame {
       if (this.routeWipeElapsed >= 0 && this.routeWipeElapsed < 0.45) {
         this.routeWipeElapsed = Math.min(0.45, this.routeWipeElapsed + dt);
       }
-      const showPreSnapRoutes = !this.trailerPurify && !online && m.possession === 'home' && m.phase === 'ready';
-      const wipingRoutes = !this.trailerPurify && !online && m.possession === 'home' && m.phase === 'live' && this.routeWipeElapsed >= 0 && this.routeWipeElapsed < 0.45;
+      const showPreSnapRoutes = !(import.meta.env.DEV && this.trailerPurify) && !online && m.possession === 'home' && m.phase === 'ready';
+      const wipingRoutes = !(import.meta.env.DEV && this.trailerPurify) && !online && m.possession === 'home' && m.phase === 'live' && this.routeWipeElapsed >= 0 && this.routeWipeElapsed < 0.45;
       const wipeU = wipingRoutes ? Math.min(1, this.routeWipeElapsed / 0.45) : 0;
       for (const r of this.routes) {
         const visible = r.hasRoute && (showPreSnapRoutes || wipingRoutes);
@@ -2779,11 +2768,11 @@ export class MatchGame {
           }
         }
       }
-      if (this.trailerPurify) {
+      if ((import.meta.env.DEV && this.trailerPurify)) {
         this.interceptionQte.hide(true);
         for (const a of this.actors) a.setRingVisible(false);
       }
-      if (this.trailerHidePlayers) {
+      if ((import.meta.env.DEV && this.trailerHidePlayers)) {
         for (const a of this.actors) a.root.visible = false;
         this.flagRibbons.mesh.visible = false;
         if (this.ball) this.ball.visible = false;
@@ -2808,7 +2797,7 @@ export class MatchGame {
       const offDir = m.direction(m.possession);
       const p = m.players[m.controlled];
       const qb = m.players[m.quarterback];
-      const defending = !online && m.localDefense && !this.embedded && !this.trailerCameraOverride;
+      const defending = !online && m.localDefense && !this.embedded && !(import.meta.env.DEV && this.trailerCameraOverride);
       const controllingRusher = !defending && !online && m.possession !== 'home' && m.controlled === m.defenseBase && (m.phase === 'ready' || m.phase === 'live');
       const blendRate = dt / 0.30;
       this.rusherCamBlend = controllingRusher
@@ -2858,7 +2847,7 @@ export class MatchGame {
       const liveFov = framing.fov + fovBreath + (trackBall ? Math.min(10, m.ball.y * 1.6) * lowWeight : 0);
       const fov = this.embedded && aspect < 1
         ? Math.min(105, 2 * Math.atan(Math.tan(liveFov * Math.PI / 360) / aspect) * 180 / Math.PI) : liveFov;
-      if (!this.trailerCameraOverride && Math.abs(fov - this.camera.fov) > .05) {
+      if (!(import.meta.env.DEV && this.trailerCameraOverride) && Math.abs(fov - this.camera.fov) > .05) {
         this.camera.fov = fov;
         if (this.camera.view?.enabled) this.camera.view.offsetY = this.camera.view.fullHeight * .10 * framing.eased;
         this.camera.updateProjectionMatrix();
@@ -2905,7 +2894,7 @@ export class MatchGame {
         const orbitArc = Math.sin(this.cameraOrbitT * Math.PI);
         // Smoothly damp gentle tactical zoom (0.86..1.34, never revealing outer ground borders)
 
-        const zFactor = (1 - 0.04 * rk * framing.eased) * (this.trailerPortraitTighten ? 0.84 : 1);
+        const zFactor = (1 - 0.04 * rk * framing.eased) * ((import.meta.env.DEV && this.trailerPortraitTighten) ? 0.84 : 1);
         const zoomDist = dist * zFactor;
         const effAzimuth = this.cameraAzimuth;
         const camY = height * (1 + (zFactor - 1) * 0.65) + Math.max(orbitArc * 3.8, glideArc * 1.4) * framing.eased;
@@ -2913,7 +2902,7 @@ export class MatchGame {
         const focusRate = rk > 0.01 && rk < 0.99 ? 11.5 : this.possessionGlide > 0 || this.cameraOrbitT < 1 ? 2.4 : 4.2;
         this.cameraFocus += (focus - this.cameraFocus) * (1 - Math.exp(-dt * focusRate));
         this.cameraFocusX += (focusX - this.cameraFocusX) * (1 - Math.exp(-dt * focusRate));
-        const xmasFoamCam = !online && !this.trailerCameraOverride && m.phase === 'dead' && m.tdCelebrationActive && this.stadiumId === 'xmas' && Boolean(m.tdFoamDivers?.length);
+        const xmasFoamCam = !online && !(import.meta.env.DEV && this.trailerCameraOverride) && m.phase === 'dead' && m.tdCelebrationActive && this.stadiumId === 'xmas' && Boolean(m.tdFoamDivers?.length);
         if (xmasFoamCam && m.tdFoamDivers?.length) {
           // 45° side-front slightly low heroic angle framing the foam pit wall & all 3 vaulting divers!
           const endSign = m.tdFoamDivers[0].endSign;
@@ -2942,8 +2931,8 @@ export class MatchGame {
           this.camera.position.lerp(this.target, camLerp);
         }
         this.currentLook.lerp(this.look, 1 - Math.exp(-dt * (rk > 0.01 && rk < 0.99 ? 12.0 : 5.4)));
-        if (this.trailerCameraOverride) {
-          const ov = this.trailerCameraOverride;
+        if ((import.meta.env.DEV && this.trailerCameraOverride)) {
+          const ov = (import.meta.env.DEV && this.trailerCameraOverride);
           this.camera.position.set(ov.pos[0], ov.pos[1], ov.pos[2]);
           this.currentLook.set(ov.look[0], ov.look[1], ov.look[2]);
           if (ov.fov && Math.abs(this.camera.fov - ov.fov) > 0.05) {
@@ -2954,14 +2943,14 @@ export class MatchGame {
         this.camera.lookAt(this.currentLook);
       }
       const cameraSeconds = Math.min(.05, rawDt);
-      if (!online && !this.embedded && !this.trailerCameraOverride) {
+      if (!online && !this.embedded && !(import.meta.env.DEV && this.trailerCameraOverride)) {
         this.defenseBroadcast.update(m, this.camera, this.currentLook, this.cameraAzimuth, framing, cameraSeconds);
         this.camera.lookAt(this.currentLook);
       } else this.defenseBroadcast.reset();
-      this.updateInterceptionWave(m, cameraSeconds, defending && !this.trailerPurify && this.actors.length === 10);
+      this.updateInterceptionWave(m, cameraSeconds, defending && !(import.meta.env.DEV && this.trailerPurify) && this.actors.length === 10);
       // Sync field yardage numbers, endzone text & center logo 180° upright with camera azimuth!
       this.street.setFlipped(Math.cos(this.cameraAzimuth) < 0);
-      if (this.trailerPurify) {
+      if ((import.meta.env.DEV && this.trailerPurify)) {
         this.interceptionQte.hide(true);
         this.ctx.clearRect(0, 0, viewportWidth(), viewportHeight());
       } else if (this.ready && this.actors.length === 10) {
@@ -3092,7 +3081,6 @@ export class MatchGame {
     this.replayRecorder.clear();
     this.lastHighlight = undefined;
     this.hud.setReplayAvailable(false);
-    this.sfx.stopAll();
   }
 
   private buildReplayCameraInput(frame: ReplaySample): ReplayCameraInput {
@@ -3348,7 +3336,6 @@ export class MatchGame {
     this.abort.abort();
     this.capture.cancel();
     this.unsubNames?.();
-    this.sfx.dispose();
     this.recordedAudio.dispose();
     this.disposeFullscreen?.();
     this.flagRibbons.dispose();

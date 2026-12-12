@@ -14,10 +14,13 @@ export class RecordedMatchAudio{
  onPlayback?:(name:string,channel:'cue'|'ambience',duration:number)=>void;
  get state(){return {unlocked:this.unlocked,paused:this.paused,contextState:this.ctx?.state??'none',voices:this.active.size,cached:this.cache.size};}
  unlock():void{
-  if(this.disposed)return;
+  if(this.disposed||typeof window==="undefined"||this.ctx?.state==="running")return;
   const Ctx=window.AudioContext||(window as unknown as {webkitAudioContext:typeof AudioContext}).webkitAudioContext;
   if(!Ctx)return;
-  if(!this.ctx){this.ctx=new Ctx();this.gain=this.ctx.createGain();this.gain.gain.value=this.volume;this.gain.connect(this.ctx.destination);}
+  if(!this.ctx){
+   try{this.ctx=new Ctx();this.gain=this.ctx.createGain();this.gain.gain.value=this.volume;this.gain.connect(this.ctx.destination);}
+   catch{void this.ctx?.close().catch(()=>{});this.ctx=undefined;return;}
+  }
   this.unlocked=true;void this.ctx.resume().then(()=>this.startBed()).catch(()=>{this.unlocked=false;});
  }
  private load(name:string):Promise<AudioBuffer>{

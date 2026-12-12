@@ -128,9 +128,9 @@ test('Run plays (Inside Draw O11 & Jet Sweep O10): decoy clear-outs, defense rec
     'Coverage CB1 must respect run-play recognition delay before abandoning decoy receiver',
   );
 
-  // Run 5 consecutive auto-play Inside Draw & Outside Sweep snaps and verify burst activates + solid average yardage!
+  // Run 100 seeded auto-play Inside Draw & Outside Sweep snaps and verify burst activates + solid average yardage!
   const gains: number[] = [];
-  for (let rep = 0; rep < 5; rep++) {
+  for (let rep = 0; rep < 100; rep++) {
     const m = new MatchRules(specs, 100 + rep * 17);
     m.setOffensePlay(rep % 2 === 0 ? 'O10' : 'O11');
     m.autoPlay = true;
@@ -144,8 +144,8 @@ test('Run plays (Inside Draw O11 & Jet Sweep O10): decoy clear-outs, defense rec
     gains.push(m.lastPlayYards);
   }
   const avgYards = gains.reduce((a, b) => a + b, 0) / gains.length;
-  console.log(`RUN_5_REPS yards=[${gains.map((g) => g.toFixed(1)).join(', ')}] avg=${avgYards.toFixed(2)} yds`);
-  assert.ok(avgYards >= 4.0, `Expected solid average run yardage (>= 4.0 yds across 5 reps), got ${avgYards.toFixed(2)} (${gains.map((g) => g.toFixed(1)).join(', ')})`);
+  console.log(`RUN_100_REPS avg=${avgYards.toFixed(2)} yds`);
+  assert.ok(avgYards >= 4.0, `Expected solid average run yardage (>= 4.0 yds across 100 reps), got ${avgYards.toFixed(2)} (${gains.map((g) => g.toFixed(1)).join(', ')})`);
 });
 
 test('IFAF_FREEZE_NO_SCREEN: pass completion & run LOS-crossing freeze all 4 non-carrier teammates with zero downfield screening', () => {

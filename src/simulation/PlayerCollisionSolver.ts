@@ -21,7 +21,7 @@ export const COLLISION_CONFIG = {
   /** Shortened auto-pull contact window (<= 0.12s) when carrier is blocked by defenders. */
   blockedPullWindowSec: 0.10,
   /** High flag-pull accuracy (95% ~ 98%) when carrier is blocked in a dead lane. */
-  blockedPullAccuracy: 0.965,
+  blockedPullAccuracy: 0.98,
 } as const;
 
 export interface CollisionActor {

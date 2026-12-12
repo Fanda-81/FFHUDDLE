@@ -80,7 +80,6 @@ import {
   recordExchange,
   SkillCooldowns,
   type EditableTactic,
-  type FieldEffect,
   type FlagSide,
   type FlagState,
   type QbState,
@@ -115,16 +114,18 @@ export const TD_CELEBRATION_CONFIG = {
 export const EVASION_CONFIG = {
   activeWindowStart: 0.08,
   activeWindowEnd: 0.48,
-  dodgeRate: 0.84, // 75%..88% flag dodge probability strictly for non-repeating right-stick evasions
+  dodgeRate: .52, repeatDodgeMultiplier: .55, dodgeDecaySeconds: 1.25,
   duckDodgeRate: 0.0, // Nerfed: duck walk grants ZERO dodge protection (more vulnerable to flag pulls)
   duckFlagRadiusBoost: 0.22, // +22% larger flag-pull hit radius during duck + 0.15s recovery (+18%..+25%)
   duckFlagAccuracyBoost: 0.18, // +18% defense flag-pull success rate boost during duck (+15%..+20%)
   duckPostRecoverySeconds: 0.15, // 0.15s post-duck vulnerability window
   radiusShrinkMeters: 0.28,
-  closePullAccuracy: 0.92, // 88%..95% baseline accuracy at dist <= 1.30m
+  closePullAccuracy: .94,
 } as const;
 export const QB_DROP_SECONDS = 0.55;
-const QB_DROP_CANCEL_INPUT = 0.15;
+export function hasActivePlayerMoveInput(move: Vec2): boolean {
+  return Math.hypot(move.x, move.z) > .12;
+}
 const COVERAGE_CUSHION_YARDS = 3;
 const COVERAGE_TURN_HOLD = 0.24;
 
@@ -291,11 +292,11 @@ export function computeCatchProbability(input: CatchProbabilityInput): number {
   return clamp(1 - Math.min(0.62, dropChance), 0.38, 0.94);
 }
 
-/** Probabilities & flag radii tuned for crisp flag-pull efficiency, active pass breakups & strict non-spam skill cooldowns. */
+/** Skill cooldown and reception odds by tier. Pull distances are shared in DEFENSE_CONTROL. */
 export const STARS = [
-  { cooldown: 2.35, dive: 0, flagRadius: 1.32, oneHand: 0, fancy: 0, intercept: 0.04, breakup: 0.28 },
-  { cooldown: 2.05, dive: 0.35, flagRadius: 1.56, oneHand: 0.14, fancy: 0, intercept: 0.1, breakup: 0.44 },
-  { cooldown: 1.85, dive: 0.72, flagRadius: 1.85, oneHand: 0.36, fancy: 0.16, intercept: 0.18, breakup: 0.58 },
+  { cooldown: 2.35, oneHand: 0, fancy: 0, intercept: 0.04, breakup: 0.28 },
+  { cooldown: 2.05, oneHand: 0.14, fancy: 0, intercept: 0.1, breakup: 0.44 },
+  { cooldown: 1.85, oneHand: 0.36, fancy: 0.16, intercept: 0.18, breakup: 0.58 },
 ] as const;
 
 /** Map defense player slot indices [0..4] to FF roles so index 0 is central LB/rusher (human default on defense). */
@@ -378,6 +379,8 @@ export interface MatchPlayer extends PlayerState {
   stars: 1 | 2 | 3;
   evadeUntil: number;
   evadeStartTime: number;
+  lastDodge?: number;
+  diveReadyAt?: number;
   lastEvasionMoveId?: string;
   skillLockUntil: number;
   duck: boolean;
@@ -639,19 +642,43 @@ export class MatchRules {
     return false;
   }
 
+  private canDive(p: MatchPlayer): boolean {
+    if (p.stars < 2 || !this.specs.has('dive') || this.totalTime < (p.diveReadyAt ?? 0)) return false;
+    for (const other of this.players) {
+      if (other.team === p.team && (other.action?.kind === 'dive' || other.attempt?.dive)) return false;
+    }
+    return true;
+  }
+
+  private lastChanceDive(p: MatchPlayer, carrier: MatchPlayer, x: number, z: number, gap: number): boolean {
+    const d = this.direction(carrier.team);
+    const pace = Math.hypot(p.velocity.x, p.velocity.z);
+    if (carrier.velocity.z * d < 2 || pace < 2 || (p.velocity.x * x + p.velocity.z * z) < DEFENSE_CONTROL.diveMinAlignment * pace * gap) return false;
+    // Keep running if a normal stride closes the gap or another defender has the lane.
+    const closing = ((p.velocity.x - carrier.velocity.x) * x + (p.velocity.z - carrier.velocity.z) * z) / gap;
+    if (gap - closing * DEFENSE_CONTROL.strideSeconds <= DEFENSE_CONTROL.pullRange) return false;
+    const goalGap = FIELD.goal - carrier.position.z * d;
+    for (const help of this.players) {
+      if (help === p || help.team !== p.team || help.recovery > 0 || help.action || help.staggerTimer > 0) continue;
+      const ahead = (help.position.z - carrier.position.z) * d;
+      const lateral = Math.abs(help.position.x - carrier.position.x);
+      if (Math.hypot(ahead, lateral) <= DEFENSE_CONTROL.pullRange) return false;
+      if (ahead > 0 && ahead <= goalGap + .5 && lateral <= Math.min(5, 1.35 + ahead * .7)) return false;
+    }
+    return true;
+  }
+
   private autoPullFlag(id: number): void {
-    if (!this.defenseAssist || this.networkSnap || this.phase !== 'live' || this.owner === null) return;
+    if (this.phase !== 'live' || this.owner === null) return;
     const p = this.players[id], carrier = this.players[this.owner];
     if (p.team === carrier.team || p.cooldown > 0 || p.action || p.recovery > 0 || p.attempt
-      || this.snapElapsed < this.snapReceiveSeconds + .2) return;
+      || this.snapElapsed < this.snapReceiveSeconds) return;
     const x = carrier.position.x - p.position.x, z = carrier.position.z - p.position.z;
     const gap = Math.hypot(x, z);
-    const blockedRange = carrier.isBlockedByDefenders ? DEFENSE_CONTROL.pullRange + 0.35 : DEFENSE_CONTROL.pullRange;
-    if (gap <= blockedRange) {
+    if (gap <= DEFENSE_CONTROL.pullRange) {
       this.attemptFlag(id, 'up', true, true);
-    } else if (gap <= DEFENSE_CONTROL.diveRange && p.stars >= 2 && this.specs.has('dive')) {
-      const closing = ((p.velocity.x - carrier.velocity.x) * x + (p.velocity.z - carrier.velocity.z) * z) / gap;
-      if (closing >= DEFENSE_CONTROL.diveClosingSpeed) this.attemptFlag(id, 'up', true, true, true);
+    } else if (gap <= DEFENSE_CONTROL.diveRange && this.lastChanceDive(p, carrier, x, z, gap)) {
+      this.attemptFlag(id, 'up', true, true, true);
     }
   }
 
@@ -687,7 +714,6 @@ export class MatchRules {
   get snapDepthYards(){return Math.abs(this.players[this.offenseBase+1].position.z-this.players[this.quarterback].position.z)/FIELD.yard;}
 
   onStatEvent?: (event: StatEvent) => void;
-  onAudioCue?: (effect: FieldEffect, playerIndex: number) => void;
   onRecordedCue?: (cue:MatchCue,playerIndex?:number)=>void;
   /** Restrained juice hook: fires on 3-tier evasion swish, high-speed dive launch/pull, or perfect INT. */
   onEvasionJuice?: (tier: 1 | 2 | 3, moveId: string, actorIndex: number) => void;
@@ -703,7 +729,6 @@ export class MatchRules {
   private activePassCatchZ = 0;
   private activePassCompleted = false;
   private flagPullSeq = 0;
-  private lastSprintCue = -1;
 
   readonly aiCoach=new AICoach();
   readonly aiAnalytics=new MatchAnalytics();
@@ -1157,6 +1182,7 @@ export class MatchRules {
       p.visual = undefined;
       p.cooldown = 0;
       p.evadeStartTime = -10;
+      p.lastDodge = p.diveReadyAt = undefined;
       p.lastEvasionMoveId = undefined;
       p.bounds = { x: FIELD.halfWidth + 0.7, z: FIELD.halfLength + 0.7 };
       p.skillLockUntil = 0;
@@ -1933,12 +1959,14 @@ export class MatchRules {
   }
 
   requestFlagPull(id: number, g: StickGesture = 'up', ai = false, dirHint?: { x: number; y: number }): boolean {
-    if (this.defenseAssist && !this.networkSnap && !dirHint) return false;
+    if (!ai && this.defenseAssist && !this.networkSnap && !dirHint) return false;
     const before = this.flagDebug.requests;
-    this.attemptFlag(id, g, ai, false, false, dirHint);
+    if (ai) this.autoPullFlag(id);
+    else this.attemptFlag(id, g, false, false, false, dirHint);
     return this.flagDebug.requests > before;
   }
 
+// @studio-start
   /** Trailer Studio deterministic hook: launches a guaranteed diving flag pull on the active ball carrier. */
   trailerForceDivingFlagPull(defenderIndex: number): boolean {
     if (this.owner === null || this.phase !== 'live') return false;
@@ -1975,6 +2003,7 @@ export class MatchRules {
     return true;
   }
 
+// @studio-end
   private attemptFlag(id: number, g: StickGesture = 'up', ai = false, assisted = false, assistedDive = false, dirHint?: { x: number; y: number }): void {
     const p = this.players[id];
     if(this.owner===null||this.players[this.owner].team===p.team||this.phase!=='live')return;
@@ -1986,13 +2015,8 @@ export class MatchRules {
       ? Math.hypot(carrier.position.x - p.position.x, carrier.position.z - p.position.z)
       : Infinity;
     const carrierBlocked = Boolean(carrier?.isBlockedByDefenders);
-    const dive = assisted
-      ? assistedDive
-      : carrierDist <= DEFENSE_CONTROL.pullRange
-        ? false
-        : (dirHint !== undefined || carrierDist <= DEFENSE_CONTROL.diveRange) && p.stars >= 2 && this.specs.has('dive')
-          ? true
-          : this.random() < tier.dive;
+    const dive = assisted ? assistedDive : carrierDist > DEFENSE_CONTROL.pullRange && p.stars >= 2;
+    if (dive && !this.canDive(p)) return;
     let direction = { x: Math.sin(p.yaw), z: Math.cos(p.yaw) };
     if ((ai || assisted) && carrier && carrier.team !== p.team) {
       const leadX = carrier.position.x + carrier.velocity.x * (assisted ? .07 : .14) - p.position.x;
@@ -2027,6 +2051,7 @@ export class MatchRules {
     if (!assisted || dive) p.yaw = Math.atan2(direction.x, direction.z);
     p.cooldown = tier.cooldown;
     if (dive) {
+      p.diveReadyAt = this.totalTime + DEFENSE_CONTROL.diveCooldown;
       // Zero wind-up pause: immediately inject 1.44x top sprint impulse on frame 0!
       const launchSpeed = Math.max(p.speed, effectiveMaxSpeed(p) * 1.44);
       p.velocity.x = direction.x * launchSpeed;
@@ -2045,9 +2070,8 @@ export class MatchRules {
     }
     const contact = carrierBlocked && !dive
       ? COLLISION_CONFIG.blockedPullWindowSec
-      : dive
-        ? (assisted ? this.specs.get('dive')?.event_seconds ?? .28 : .24)
-        : .2;
+      : dive ? .24 : .2;
+    this.flagDebug.lastRange = carrierDist;
     this.flagDebug.requests++;this.flagDebug.lastRequester=id;this.flagDebug.lastResult='requested';
     p.attempt = { player: id, elapsed: 0, contact, done: false, dive, direction };
     if (assisted) p.attempt.assistedOwner = this.owner ?? undefined;
@@ -2062,7 +2086,6 @@ export class MatchRules {
       carrier = this.players[this.owner];
     if (p.team === carrier.team || (a.assistedOwner !== undefined && a.assistedOwner !== this.owner)) return;
     if (a.assistedOwner !== undefined) {
-      if (a.dive && p.action?.kind === 'dive') p.action.elapsed = a.contact;
       if (!a.dive && p.visual?.kind === 'flag') p.visual.elapsed = this.flagReachContactSeconds;
     }
     const dx = carrier.position.x - p.position.x,
@@ -2074,34 +2097,26 @@ export class MatchRules {
     const evadeElapsed = this.totalTime - carrier.evadeStartTime;
     const inActiveEvasionWindow = !duckVulnerable && evadeElapsed >= EVASION_CONFIG.activeWindowStart && evadeElapsed <= EVASION_CONFIG.activeWindowEnd;
     const evasionShrink = inActiveEvasionWindow ? EVASION_CONFIG.radiusShrinkMeters : 0;
-    const baseRadius = a.assistedOwner !== undefined
-      ? (a.dive ? DEFENSE_CONTROL.diveRange : DEFENSE_CONTROL.pullContactRange)
-      : STARS[p.stars - 1].flagRadius + (a.dive ? 0.75 : 0) - (isAwayRusher ? 0.08 : 0);
+    const baseRadius = a.dive ? DEFENSE_CONTROL.diveRange : DEFENSE_CONTROL.pullContactRange;
     const duckRadiusMult = duckVulnerable ? 1 + EVASION_CONFIG.duckFlagRadiusBoost : 1;
     const radius = Math.max(0.75, (baseRadius - evasionShrink) * duckRadiusMult);
     const relVel = { x: carrier.velocity.x - p.velocity.x, z: carrier.velocity.z - p.velocity.z };
-    const minDot = isAwayRusher ? 0.15 : -0.30;
+    const minDot = a.dive || isAwayRusher ? .15 : -.30;
     const carrierBlocked = Boolean(carrier.isBlockedByDefenders);
-    const closePull = distance <= DEFENSE_CONTROL.pullRange;
-    const baseAcc = carrierBlocked
-      ? COLLISION_CONFIG.blockedPullAccuracy
-      : closePull
-        ? EVASION_CONFIG.closePullAccuracy
-        : 0.88;
-    const effectiveAcc = Math.min(1, baseAcc + (duckVulnerable ? EVASION_CONFIG.duckFlagAccuracyBoost : 0));
+    const accuracy = carrierBlocked ? COLLISION_CONFIG.blockedPullAccuracy
+      : a.dive ? DEFENSE_CONTROL.diveAccuracy : EVASION_CONFIG.closePullAccuracy;
+    const effectiveAcc = duckVulnerable && !carrierBlocked
+      ? Math.min(a.dive ? .95 : .96, accuracy + EVASION_CONFIG.duckFlagAccuracyBoost) : accuracy;
     const effectiveRadius = carrierBlocked ? Math.max(radius, 1.55) : radius;
-    const accuracyPass = carrierBlocked
-      ? this.random() < effectiveAcc
-      : a.assistedOwner !== undefined || !isAwayRusher
-        ? true
-        : this.random() < effectiveAcc;
     const hit =
       (carrierBlocked || dot > minDot) &&
       (distance <= effectiveRadius || sweptFlagContact({ x: dx, z: dz }, relVel, effectiveRadius, 1 / 60, 0.1)) &&
-      accuracyPass;
+      this.random() < effectiveAcc;
     if (hit) {
       const dodgeActive = !duckVulnerable && !carrierBlocked && (carrier.evadeUntil > this.totalTime || inActiveEvasionWindow);
-      const evaded = dodgeActive && this.random() < EVASION_CONFIG.dodgeRate;
+      const repeated = this.totalTime - (carrier.lastDodge ?? -Infinity) < EVASION_CONFIG.dodgeDecaySeconds;
+      const evaded = dodgeActive && this.random() < EVASION_CONFIG.dodgeRate * (repeated ? EVASION_CONFIG.repeatDodgeMultiplier : 1);
+      if (evaded) carrier.lastDodge = this.totalTime;
       if (!evaded) {
         // Codex Wave 1 two-flag pull state machine with anatomical left/right waist anchors!
         const rightX = Math.cos(carrier.yaw);
@@ -2147,7 +2162,7 @@ export class MatchRules {
             });
             this.flagPullSeq++;
             this.onStatEvent?.({ id: `play${this.playSerial}:fp${this.flagPullSeq}:${ev.side}`, type: 'flag_pull', playerId: this.stablePlayerId(a.player) });
-            this.onAudioCue?.('flag', a.player);
+            this.onRecordedCue?.('velcro', a.player);
             if (a.dive) this.onDiveJuice?.('flag_pull', a.player);
           }
         }
@@ -3105,6 +3120,7 @@ export class MatchRules {
     if (
       this.totalTime < this.rbFeintWait ||
       runner.action ||
+      runner.duck ||
       runner.cooldown > 0 ||
       runner.skillLockUntil > this.totalTime ||
       steer.inOpenField
@@ -3113,7 +3129,7 @@ export class MatchRules {
     }
     if (steer.nearestThreatDist >= 1.95) return;
     const tier = STARS[runner.stars - 1];
-    if (steer.nearestThreatDist < 1.55 && runner.stars >= 3 && !runner.duck && runner.duckWalkCooldownRemaining <= 0 && this.totalTime >= runner.duckCooldownUntil && this.random() < 0.25) {
+    if (steer.nearestThreatDist < 1.55 && runner.stars >= 3 && !runner.duck && !runner.duckWalkUsedThisDown && runner.duckWalkCooldownRemaining <= 0 && this.totalTime >= runner.duckCooldownUntil && this.random() < 0.25) {
       runner.duck = true;
       runner.duckWalkUsedThisDown = true;
       runner.duckClock = 0;
@@ -3164,7 +3180,7 @@ export class MatchRules {
     }
   }
 
-  private ai(i: number, out: PlayerIntent, dt: number): void {
+  private ai(i: number, out: PlayerIntent, dt: number, movementOnly = false): void {
     const p = this.players[i],
       d = this.direction(),
       attack = p.team === this.possession;
@@ -3243,7 +3259,7 @@ export class MatchRules {
             const stepUpZ = clamp(this.los - d * 1.35, -FIELD.goal + 1.5, FIELD.goal - 1.5);
             target = { x: evadeX, z: stepUpZ };
             // Auto-dodge flag pull if rusher closes inside 2.65m (respects strict skill cooldown)
-            if (p.recovery <= 0 && nearestDist < 2.65 && p.cooldown <= 0 && p.skillLockUntil <= this.totalTime && !p.action && !this.pendingPass) {
+            if (!movementOnly && p.recovery <= 0 && nearestDist < 2.65 && p.cooldown <= 0 && p.skillLockUntil <= this.totalTime && !p.action && !this.pendingPass) {
               const kind: MotionKind = awayX < 0 ? 'juke' : 'hop_right';
               p.action = { kind, elapsed: 0, startYaw: p.yaw, origin: { ...p.position }, serial: ++p.actionSerial };
               p.cooldown = STARS[p.stars - 1].cooldown;
@@ -3258,7 +3274,7 @@ export class MatchRules {
             if (this.playClock > 3 && !this.pendingPass) this.rbTask = 'cancelled';
           } else if (
             p.recovery <= 0 &&
-            this.returnExchangeAt<0 && !this.pendingPass &&
+            !movementOnly && this.returnExchangeAt<0 && !this.pendingPass &&
             this.snapElapsed >= this.snapReceiveSeconds + 0.18 &&
             (this.playClock > this.aiPassAt || nearestDist < 3.9)
           ) {
@@ -3412,7 +3428,7 @@ export class MatchRules {
         p.maxSpeed=SPEED.defender*SPEED.matchScale;
         if(decision){target=decision.target;p.role=decision.state==='RUSH_QB'?'rusher':'runner';
           coverageMark = decision.primary;
-          p.defenseBackpedal=p.role!=='rusher'&&decision.deep&&(target.z-p.position.z)*d>.15;
+          p.defenseBackpedal=(decision.state==='ZONE_DROP'||decision.state==='DEEP_PROTECTION')&&(target.z-p.position.z)*d>.15;
           p.defenseFacing=d>0?Math.PI:0;
           if(p.role==='rusher') {
             const qb = this.players[this.quarterback];
@@ -3420,12 +3436,7 @@ export class MatchRules {
             // Re-sample the pocket every tick. Coverage assignments retain their normal decision interval.
             target = { x: qb.position.x + qb.velocity.x * 0.18, z: qb.position.z + qb.velocity.z * 0.18 };
           }
-          const holder=this.owner===null?undefined:this.players[this.owner];
-          if(holder&&this.snapElapsed>=this.snapReceiveSeconds&&decision.legalRush&&holder.team!==p.team){
-            const distance=Math.hypot(holder.position.x-p.position.x,holder.position.z-p.position.z);this.flagDebug.lastRange=distance;
-            const radius=STARS[p.stars-1].flagRadius-(p.team==='away'&&p.role==='rusher'?.34:0);
-            if(distance<=radius+.18&&p.cooldown<=0)this.requestFlagPull(i,'up',true);
-          }
+          if (this.interceptionOpportunity?.defender === i) target = this.interceptionOpportunity.point;
         }
       } else {
       // === FF 0.3.4 / 0.3.5 DEFENSE AI ===
@@ -3454,7 +3465,6 @@ export class MatchRules {
         p.role = 'runner';
         p.maxSpeed = SPEED.defender * 1.18 * SPEED.matchScale;
         target = { x: holder.position.x + holder.velocity.x * 0.22, z: holder.position.z + holder.velocity.z * 0.22 };
-        if (Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z) < 2.65 && p.cooldown <= 0) this.requestFlagPull(i, 'up', true);
       } else if (isBlitzer && holder && this.defensiveCoordinator.rules.legalRush(p.id, this.passed, this.handoffDone)) {
         // Blitz / Pass Rush (opponent AI rusher is slower & less oppressive on human QB)
         p.role = 'rusher';
@@ -3465,12 +3475,7 @@ export class MatchRules {
             ? SPEED.defender * (0.48 + 0.24 * clamp((dist - 1) / 5.0, 0, 1)) * SPEED.matchScale
             : SPEED.defender * (0.64 + 0.34 * clamp((dist - 1) / 4.5, 0, 1)) * SPEED.matchScale;
         target = holder.position;
-        if (dist < (p.team === 'away' ? 1.85 : 2.05) && p.cooldown <= 0) this.requestFlagPull(i, 'up', true);
       } else {
-        // Uncontrolled defenders still auto-pull if the ball holder runs right past them!
-        if (holder && Math.hypot(holder.position.x - p.position.x, holder.position.z - p.position.z) < 2.25 && p.cooldown <= 0) {
-          this.requestFlagPull(i, 'up', true);
-        }
         // Coverage: Deep Safety / Zone / Man + 5-yard Close Press
         p.role = 'runner';
         let markIdx = this.offenseBase + OFFENSE_SLOTS.indexOf(assignment?.target ?? 'X');
@@ -3949,12 +3954,14 @@ export class MatchRules {
         }
       }
     }
-    let assistedDefender = -1;
+
     for (let i = 0; i < 10; i++) {
       const p = this.players[i],
         input = this.aiIntents[i];
       const slotHuman=this.externalControllers?this.slotIntents.get(i):undefined;
-      const humanDriven = this.externalControllers ? !!slotHuman : i === this.controlled && !this.autoPlay;
+      const assigned = this.externalControllers ? !!slotHuman : i === this.controlled && !this.autoPlay && !(this.localDefense && this.defenseAutoPilot);
+      const commandHuman = slotHuman ?? human;
+      const humanDriven = assigned && hasActivePlayerMoveInput(commandHuman.move);
       const freezeHumanPasser =
         this.ifafFreezeTriggered &&
         this.phase === 'flight' &&
@@ -3963,7 +3970,6 @@ export class MatchRules {
       if (freezeHumanPasser) {
         this.driveIfafNoScreen(i, input, dt);
       } else if (humanDriven) {
-        const commandHuman=slotHuman??human;
         input.move.x = commandHuman.move.x;
         input.move.z = commandHuman.move.z;
         input.sprint = commandHuman.sprint;
@@ -3971,19 +3977,15 @@ export class MatchRules {
         input.skill = commandHuman.skill;
         input.faceTarget = undefined;
         // Pushing the left stick again cancels any active skill/action/visual and switches straight into running!
-        const canAutoAdvance = !this.networkSnap && i === this.owner && this.phase === 'live'
-          && (this.passed || (this.handoffDone && i !== this.quarterback));
-        const stickMag = Math.hypot(commandHuman.move.x, commandHuman.move.z);
-        const stickActive = stickMag > (canAutoAdvance ? .15 : .25);
         const wasActive=this.externalControllers?(this.slotStickActive.get(i)??false):this.prevHumanStickActive;
-        const freshStickPush = stickActive && !wasActive;
-        if(this.externalControllers)this.slotStickActive.set(i,stickActive);else this.prevHumanStickActive = stickActive;
+        const freshStickPush = !wasActive;
+        if(this.externalControllers)this.slotStickActive.set(i,true);else this.prevHumanStickActive = true;
         const canCancelIntoRun =
-          !p.duck && !(p.attempt?.assistedOwner !== undefined && !p.attempt.done) &&
+          !p.duck && !p.attempt?.dive && !(p.attempt?.assistedOwner !== undefined && !p.attempt.done) &&
           !(i === this.quarterback && (this.pendingPass || this.snapElapsed < this.snapReceiveSeconds));
         if (freshStickPush && canCancelIntoRun) {
           p.action = undefined;
-          p.visual = undefined;
+          if (p.visual?.kind !== 'qb_drop' && p.visual?.kind !== 'qb_snap') p.visual = undefined;
           p.attempt = undefined;
           p.recovery = 0;
           p.hardStopping = false;
@@ -3995,38 +3997,21 @@ export class MatchRules {
         const defenseBoost = p.team !== this.possession && commandHuman.boost ? 1.16 : 1;
         const burstMul = this.carrierBurstMultiplier(i);
         p.maxSpeed = (p.team === this.possession ? SPEED.carrier * burstMul : SPEED.defender * defenseBoost) * SPEED.matchScale;
-        // The 20 Hz adapter supplies local input through slotIntents too.
-        // Below the manual dead zone, resume open-space steering every tick.
-        if (canAutoAdvance && !stickActive) {
-          this.driveOpenSpaceCarrier(i, input, dt);
-        }
-        const isBlitzSlot = this.activeDefensePlan.blitzers.includes(DEF_SLOT_BY_INDEX[p.slot]) || p.slot === 0;
-        if (p.team !== this.possession && isBlitzSlot && !this.passed && this.owner === this.quarterback) {
-          p.role = 'rusher';
-          const qb = this.players[this.quarterback];
-          input.faceTarget = qb.position;
-          const dx = qb.position.x - p.position.x,
-            dz = qb.position.z - p.position.z,
-            length = Math.hypot(dx, dz);
-          if (length > 0.01 && input.move.x * dx + input.move.z * dz < -0.05 && (p.position.z - qb.position.z) * this.direction() >= 0) {
-            const m = Math.hypot(input.move.x, input.move.z) * 0.22;
-            input.move.x = (dx / length) * m;
-            input.move.z = (dz / length) * m;
-          }
-        }
-      } else if (this.slotIntents.has(i)) {
-        const command = this.slotIntents.get(i)!;
-        input.move.x=command.move.x; input.move.z=command.move.z; input.sprint=command.sprint; input.brake=command.brake; input.skill=command.skill; input.faceTarget=undefined;
       } else {
-        this.ai(i, input, dt);
-        if(i===this.controlled)this.guideMove?.(input);
+        if (assigned) {
+          if (this.externalControllers) this.slotStickActive.set(i, false);
+          else this.prevHumanStickActive = false;
+        }
+        // Neutral human input delegates locomotion, preserving pass timing and manual interceptions.
+        this.ai(i, input, dt, assigned);
+        if (assigned && commandHuman.skill) input.skill = commandHuman.skill;
+        if (!assigned && i === this.controlled) this.guideMove?.(input);
       }
 
       const qb = i === this.quarterback;
       const dropTime = this.snapElapsed - this.snapReceiveSeconds;
       const dropClip = qb ? this.specs.get('qb_drop') : undefined;
-      if (qb && humanDriven && !this.qbDropCancelled && dropTime < QB_DROP_SECONDS
-        && Math.hypot(input.move.x, input.move.z) > QB_DROP_CANCEL_INPUT) {
+      if (qb && humanDriven && !this.qbDropCancelled && dropTime < QB_DROP_SECONDS) {
         this.qbDropCancelled = true;
         if (p.visual?.kind === 'qb_drop' || p.visual?.kind === 'qb_snap') {
           // Discard only momentum owned by the automatic drop; the live command starts this tick.
@@ -4145,7 +4130,7 @@ export class MatchRules {
       if (this.defenseAssist && !this.networkSnap && this.phase === 'live' && p.team !== this.possession && this.owner !== null
           && this.snapElapsed >= this.snapReceiveSeconds + .2) {
         const carrier = this.players[this.owner];
-        if (flagAssist(input.move, p.position, carrier.position) && humanDriven) assistedDefender = i;
+        if (!humanDriven) flagAssist(input.move, p.position, carrier.position);
       }
       const preStepYaw = p.yaw;
       const actionStepDt = p.action && p.action.kind !== 'dive' ? dt * 1.65 : dt;
@@ -4289,9 +4274,8 @@ export class MatchRules {
       this.pendingPass.elapsed += dt;
       if (this.pendingPass.elapsed >= this.pendingPass.release) this.releasePass();
     }
-    if (this.defenseAssist && !this.networkSnap && this.phase === 'live' && this.owner !== null) {
+    if (this.phase === 'live' && this.owner !== null) {
       for (let i = this.defenseBase; i < this.defenseBase + 5; i++) {
-        if (i === this.controlled && this.localDefense && !this.autoPlay && !this.defenseAutoPilot && assistedDefender !== i) continue;
         this.autoPullFlag(i);
       }
     }
@@ -4303,16 +4287,12 @@ export class MatchRules {
     if (this.phase === 'live' && this.owner !== null) {
       const p = this.players[this.owner],
         d = this.direction(p.team);
-      if (p.speed > 4.6 && this.totalTime - this.lastSprintCue > 0.42) {
-        this.lastSprintCue = this.totalTime;
-        this.onAudioCue?.('sprint', this.owner);
-      }
       if (p.position.z * d >= FIELD.goal) {
         this.score[p.team] += this.extra ? 1 : 6;
         this.message = this.extra ? '加分成功' : '达阵 +6';
         if (!this.extra) {
           this.onStatEvent?.({ id: `play${this.playSerial}:td`, type: 'touchdown', playerId: this.stablePlayerId(this.owner) });
-          this.onAudioCue?.('touchdown', this.owner);
+          this.onRecordedCue?.('touchdown', this.owner);
           this.onHighlightEvent?.({
             type: 'touchdown',
             actorId: this.stablePlayerId(this.owner),
@@ -4341,7 +4321,6 @@ export class MatchRules {
     const p = this.players[playerIndex];
     if (!p || p.recovery > 0 || p.action?.kind === 'dive') return false;
     p.yaw += side === 'left' ? -0.35 : 0.35;
-    this.onAudioCue?.('fall', playerIndex);
     p.action = { kind: 'dive', elapsed: 0, startYaw: p.yaw, origin: { ...p.position }, serial: ++p.actionSerial };
     p.attempt = {
       player: playerIndex,
